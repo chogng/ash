@@ -1,5 +1,4 @@
 import { bufferedPath } from '../../common/model/canvasPathBuffer.js';
-import { NativeBoard } from '../../common/model/canvasNativeBoard.js';
 import { RunOnceScheduler } from '../../../../../base/common/async.js';
 import type { Constructor } from '../../../../../platform/instantiation/common/descriptors.js';
 import { canvasParentDelta, getCanvasImage, mapCanvasShapes, describeCanvasShape, getCanvasShapeEntries } from '../../common/model/canvasShapes.js';
@@ -668,11 +667,10 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 	/** A panel can resize the viewport. Keep click insertion in the selected frame. */
 	private selectedAssetFrame() {
 		if (!this.selection.ids.size) return undefined;
-		const entries = this.workingCopy.model.shapeEntries;
-		const selected = entries.find(entry => this.selection.ids.has(entry.shape.id));
+		const model = this.workingCopy.model;
+		const selected = model.getShapeEntries(this.selection.ids)[0];
 		if (!selected) return undefined;
-		const frame = selected.world.kind === 'frame' ? selected.world : entries.find(entry =>
-			entry.world.kind === 'frame' && selected.ancestors.includes(entry.shape.id))?.world;
+		const frame = selected.world.kind === 'frame' ? selected.world : selected.ancestors.map(id => model.getShapeEntry(id)?.world).find(shape => shape?.kind === 'frame');
 		return frame?.kind === 'frame' && !frame.instance && frame.component?.kind !== 'set' ? frame : undefined;
 	}
 
@@ -737,7 +735,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 	public async importMedia(kind: 'image' | 'video'): Promise<void> {
 		if (this.workingCopy.isBusy || this.interaction !== 'edit') { return; }
 		this.input.cancelGesture();
-		const selected = this.workingCopy.model.shapeEntries.find(entry => this.selection.ids.has(entry.shape.id));
+		const selected = this.workingCopy.model.getShapeEntries(this.selection.ids)[0];
 		const center = selected?.world.kind === 'frame' ? { x: selected.world.x + selected.world.width / 2, y: selected.world.y + selected.world.height / 2 } : this.viewportCenter();
 		const id = await this.workingCopy.importMedia(center, kind);
 		if (this.isDisposed) { return; }
@@ -848,8 +846,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 			if (preview.length) shapes = resolveCanvasConnectors(shapes);
 		}
 		const entries = this.scene.update(shapes, this.sceneVersion, isCanvasVectorGeometryReady() ? getCanvasVectorContours : undefined);
-		const board = NativeBoard.get(shapes);
-		const selected = board ? board.selection(this.selection.ids) : entries.filter(entry => this.selection.ids.has(entry.shape.id));
+		const selected = this.scene.selection(this.selection.ids);
 		const editPath = this.selection.editingVector && !selected.some(entry => this.commands.components.isInstanceChild(entry.shape.id));
 		this.canvas.render({
 			shapes, camera: this.camera, size: this.canvasSize,
@@ -869,14 +866,13 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		this.vectorSelectionStatus = vectorStatus;
 		this.text.update();
 		if (this.text.editingId) { this.canvas.domNode.querySelector<SVGElement>(`[data-shape-id="${this.text.editingId}"]`)?.setAttribute('visibility', 'hidden'); }
-		this.objectContext.update(board ? board.frame ? [board.entry(0)] : [] : entries, selected);
+		this.objectContext.update(this.scene.selection(new Set(selected.flatMap(entry => entry.ancestors))), selected);
 		const showProperties = this.hasProperties;
 		this.properties.domNode.inert = selected.some(entry => entry.shape.locked);
 		// A properties preview changes the canvas, not the committed anchors addressed by the other editing controls.
 		this.properties.update(showProperties && selected.length === 1 ? this.properties.preview ? this.selectedShape : selected[0].shape : undefined, showProperties, this.pageView?.pages.selectedFrame);
 		const canComment = this.visible && this.interaction !== 'none' && !this.pageView?.pages.isPresenting && !this.workingCopy.isBusy;
-		const activeComment = board && this.comments.view.activeId && board.byId.get(this.comments.view.activeId);
-		const commentEntries = board ? typeof activeComment === 'number' ? [board.entry(activeComment)] : [] : entries;
+		const commentEntries = this.scene.commentEntries(this.comments.view.activeId);
 		this.comments.update(canComment && (this.tool === CanvasTool.Select || this.tool === CanvasTool.Text || this.comments.view.isReviewing) ? commentEntries : [], canComment);
 		for (const feature of this.contributions) feature.afterRender?.(this.camera.scale, shapes, entries);
 		this.viewChange.fire();

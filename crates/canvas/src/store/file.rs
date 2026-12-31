@@ -19,6 +19,7 @@ use super::codec;
 use super::path::PackedPath;
 use super::validate_id;
 use crate::Error;
+use crate::scene::Frame;
 use crate::scene::FrameTree;
 use crate::scene::Kind;
 use crate::scene::Node;
@@ -43,6 +44,15 @@ pub(super) enum Layer {
 }
 
 impl Layer {
+    fn frame(&self) -> Result<Frame, Error> {
+        match self {
+            Self::Primitive { frame, .. } => Ok((*frame).into()),
+            _ => coordinates(self.record().ok_or_else(invalid)?)
+                .map(Frame::from)
+                .ok_or_else(invalid),
+        }
+    }
+
     fn id(&self) -> &str {
         match self {
             Self::Primitive { id, .. } => id,
@@ -185,6 +195,16 @@ fn same_layer_bytes(a: &Layer, b: &Layer) -> bool {
 }
 
 impl super::Checkpoint {
+    /// Layout, bindings and connectors can adjust a few records at open.
+    /// Preserve the other layers and their shared control buffers.
+    pub fn with_layers(&self, changes: &str) -> Result<Self, Error> {
+        Ok(Self(Arc::new(self.0.with_layers(changes)?)))
+    }
+
+    pub fn bind_paths(&self, frames: &mut FrameTree) {
+        frames.paths = self.0.shared_paths();
+    }
+
     /// Construct in ownership order without a host frame table. Boolean
     /// operands and paths needing host stroke outlines use the pane builder.
     pub fn scene(&self) -> Result<Option<Scene>, SceneError> {
@@ -192,10 +212,7 @@ impl super::Checkpoint {
         let mut nodes = Vec::with_capacity(root.layers.len());
         for (slot, layer) in root.layers.iter().enumerate() {
             let fields = layer.record().unwrap_or(&Value::Null);
-            let frame = match layer.as_ref() {
-                Layer::Primitive { frame, .. } => *frame,
-                _ => coordinates(fields).ok_or(SceneError::InvalidScene)?,
-            };
+            let frame = layer.frame().map_err(|_| SceneError::InvalidScene)?;
             let kind = match layer.kind() {
                 "rectangle" => Kind::Rectangle,
                 "ellipse" => Kind::Ellipse,
@@ -219,7 +236,7 @@ impl super::Checkpoint {
             };
             nodes.push(Node {
                 kind,
-                frame: frame.into(),
+                frame,
                 parent: root.index.parents[slot],
                 content_width: fields["contentWidth"].as_f64(),
                 hidden: fields["visible"] == false,
@@ -376,11 +393,29 @@ impl Root {
         Ok(())
     }
 
-    /// Only host projections with unchanged topology and metadata may use this path.
-    /// Match replacements against existing IDs in preorder and retain all ownership edges.
+    /// Retain ownership and controls across same-topology updates. A binding
+    /// change can also replace document metadata in the same transaction.
     pub fn with_layers(&self, input: &str) -> Result<Self, Error> {
-        let updates: Vec<Value> = serde_json::from_str(input).map_err(|_| invalid())?;
+        let mut delta: Value = serde_json::from_str(input).map_err(|_| invalid())?;
         let mut next = self.clone();
+        if delta.is_object() {
+            let mut metadata = Self::resolve(delta["header"].take(), None, true, None, &[])?;
+            if !metadata.layers.is_empty()
+                || metadata.id() != self.id()
+                || metadata.artifact() != self.artifact()
+                || metadata.header["assets"] != self.header["assets"]
+            {
+                return Err(invalid());
+            }
+            let artifact = self.artifact();
+            Arc::make_mut(&mut metadata.header)["artifacts"][artifact]["roots"] =
+                self.header["artifacts"][artifact]["roots"].clone();
+            next.header = metadata.header;
+            delta = delta["layers"].take();
+        }
+        let Value::Array(updates) = delta else {
+            return Err(invalid());
+        };
         let assets = self.header["assets"].as_object().unwrap();
         let mut start = 0;
         for mut change in updates {

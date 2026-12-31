@@ -106,28 +106,44 @@ impl PackedPath {
         })
     }
 
-    pub(super) fn pack(&self, controls: &mut Vec<f64>) -> Value {
-        let mut fields = self.fields.clone();
-        for a in &self.geometry.nodes {
-            controls.extend([
-                a.x.0,
-                a.y.0,
-                a.incoming.x.0,
-                a.incoming.y.0,
-                a.outgoing.x.0,
-                a.outgoing.y.0,
-            ]);
+    pub(super) fn subpaths(&self) -> &[Self] {
+        &self.geometry.subpaths
+    }
+
+    pub(super) fn pack_controls(&self, controls: &mut Vec<u8>) {
+        for path in std::iter::once(self).chain(self.subpaths()) {
+            controls.reserve(path.geometry.nodes.len() * 48);
+            for a in &path.geometry.nodes {
+                for n in [
+                    a.x,
+                    a.y,
+                    a.incoming.x,
+                    a.incoming.y,
+                    a.outgoing.x,
+                    a.outgoing.y,
+                ] {
+                    controls.extend_from_slice(&n.0.to_le_bytes());
+                }
+            }
         }
-        if fields.get("subpaths").is_some() {
-            fields["subpaths"] = Value::Array(
-                self.geometry
-                    .subpaths
-                    .iter()
-                    .map(|p| p.pack(controls))
-                    .collect(),
-            );
+    }
+
+    /// File tiles include unused end handles as well as the rendered cubics.
+    pub(super) fn control_radius(&self) -> [f64; 2] {
+        let mut radius = [0.5_f64; 2];
+        for contour in std::iter::once(self).chain(&self.geometry.subpaths) {
+            for a in &contour.geometry.nodes {
+                for [x, y] in [
+                    [a.x, a.y],
+                    [a.incoming.x, a.incoming.y],
+                    [a.outgoing.x, a.outgoing.y],
+                ] {
+                    radius[0] = radius[0].max((x.0 - 0.5).abs());
+                    radius[1] = radius[1].max((y.0 - 0.5).abs());
+                }
+            }
         }
-        fields
+        radius
     }
 
     pub(super) fn with_fields(&self, fields: Value) -> Self {

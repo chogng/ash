@@ -6,13 +6,13 @@ import { LRUCachedFunction } from '../../../../../base/common/cache.js';
 import type { ArtifactCanvasEdit } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { canvasEdits } from '../commands/canvasEdits.js';
 import { canvasInput, canvasRuntime, type CanvasScene, type CanvasStore, type CanvasWrite } from '../engine/canvasRuntime.js';
-import { CanvasFrameSet, canvasSlotIndex, flattenCanvasShapes, getCanvasShapeEntries, mapCanvasShapes, type ShapeEntry } from './canvasShapes.js';
+import { CanvasFrameSet, canvasSlotIndex, flattenCanvasShapes, CanvasShapeIndex, canvasSlots, mapCanvasShapes, type ShapeEntry } from './canvasShapes.js';
 import type { CanvasTextMeasurer } from './canvasText.js';
 import { CanvasWorkspaceId, type CanvasKind } from '../canvasKinds.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { documentFromShapes, getChangedCanvasOverrides, canPackCanvasPath, snapshotCanvasValue, snapshotShapeEntries, type CanvasAsset, type CanvasDocument, type CanvasPathNode, type CanvasShape } from './canvasDocument.js';
+import { documentFromShapes, getChangedCanvasOverrides, canPackCanvasPath, snapshotCanvasValue, type CanvasAsset, type CanvasDocument, type CanvasPathNode, type CanvasShape } from './canvasDocument.js';
 import { resolveCanvasComponents } from './components.js';
 import { detachEditedBindings, emptyCanvasResources, getCanvasLibraryShapes, resolveCanvasResources, type CanvasResources } from './canvasResources.js';
 import { reconcileInteractionLinks } from './canvasInteractions.js';
@@ -143,19 +143,14 @@ export class CanvasModel extends Disposable {
 	public readonly onDidChange = this.changeEmitter.event;
 
 	// Retain geometry for one committed shape tree. Preview scenes have their own coordinates.
-	private readonly shapeIndex = new LRUCachedFunction((shapes: readonly CanvasShape[]) => {
-		const board = NativeBoard.get(shapes);
-		if (board) return board;
-		const entries = snapshotShapeEntries(shapes, () => getCanvasShapeEntries(shapes));
-		const byId = CanvasFrameSet.get(shapes)?.byId ?? canvasSlotIndex(entries.map(entry => entry.shape));
-		return { entries, byId };
-	});
+	private readonly shapeIndex = new LRUCachedFunction((shapes: readonly CanvasShape[]) =>
+		NativeBoard.get(shapes) ?? CanvasFrameSet.get(shapes)?.index ?? new CanvasShapeIndex(canvasSlots(shapes)));
 
 	public get shapeEntries(): readonly ShapeEntry[] { return this.shapeIndex.get(this.document.shapes).entries; }
 	public getShapeEntry(id: string): ShapeEntry | undefined {
 		const index = this.shapeIndex.get(this.document.shapes);
 		const slot = index.byId.get(id);
-		return slot === undefined ? undefined : index instanceof NativeBoard ? index.entry(slot) : index.entries[slot];
+		return slot === undefined ? undefined : index.entry(slot);
 	}
 
 	/** Keep document order. Editing a container can include its descendants in one operation. */
@@ -166,9 +161,7 @@ export class CanvasModel extends Disposable {
 			const entry = this.getShapeEntry(id);
 			return entry ? [entry] : [];
 		}
-		const board = NativeBoard.get(this.document.shapes);
-		if (board) return board.selection(ids).filter(entry => !options?.rootsOnly || !entry.parent || !ids.has(entry.parent.id));
-		return this.shapeEntries.filter(entry => ids.has(entry.shape.id) && (!options?.rootsOnly || !entry.ancestors.some(id => ids.has(id))));
+		return this.shapeIndex.get(this.document.shapes).selection(ids).filter(entry => !options?.rootsOnly || !entry.ancestors.some(id => ids.has(id)));
 	}
 
 	public isLocked(id: string, includeSelf = true): boolean {
@@ -223,14 +216,19 @@ export class CanvasModel extends Disposable {
 			this.frames.clear();
 			// Existing panes apply the pose delta. A newly opened pane or a
 			// non-adjacent history jump may need the complete checkpoint scene.
+			const frames = new CanvasFrameSet(this.document.shapes);
 			if (NativeBoard.get(this.document.shapes)) {
-				const frames = new CanvasFrameSet(this.document.shapes);
 				frames.attach(() => {
 					using root = this.store.checkpoint();
 					return root.scene()!;
 				});
-				this.frames.value = frames;
+			} else {
+				frames.attachPaths(() => {
+					using root = this.store.checkpoint();
+					return root.bindPaths(frames.frames);
+				});
 			}
+			this.frames.value = frames;
 		}
 		this.content = undefined;
 		this.revision = undefined;
@@ -266,14 +264,19 @@ export class CanvasModel extends Disposable {
 		const entry = openRoots.get(document);
 		const resources = document.resources ?? emptyCanvasResources;
 		const board = NativeBoard.get(document.shapes);
-		const next = board || entry?.fixedLayout ? document : documentFromShapes(
-			this.resolveComponents(resolveCanvasResources(document.shapes, resources), resources), document, document.assets);
+		using native = takeNativeRoot(document);
+		const source = entry?.checkpoint ?? native;
+		const layout = board || entry?.fixedLayout ? document.shapes
+			: this.resolveComponents(resolveCanvasResources(document.shapes, resources), resources);
+		const next = layout === document.shapes && (board || source)
+			? document : documentFromShapes(layout, document, document.assets);
 		const frames = new CanvasFrameSet(next.shapes);
 		try {
 			const cached = next.shapes === document.shapes ? entry : undefined;
-			const native = takeNativeRoot(document);
-			const checkpoint = cached?.checkpoint ?? (next.shapes === document.shapes ? native : undefined);
-			using owned = native;
+			const changes: object[] = [];
+			using adjusted = source && next.shapes !== document.shapes && changedLayers(document.shapes, next.shapes, changes)
+				? source.withLayers(canvasInput(changes)) : undefined;
+			const checkpoint = next.shapes === document.shapes ? source : adjusted;
 			if (checkpoint) {
 				const scene = cached?.scene?.fork() ?? checkpoint.scene();
 				if (scene) {
@@ -530,9 +533,9 @@ export class CanvasModel extends Disposable {
 			...(resources ? { resources } : {}),
 		}, assets);
 		const layers: object[] = [];
-		if (next.assets === this.document.assets && next.resources === this.document.resources && next.coverFrameId === coverFrameId
-			&& changedLayers(this.document.shapes, next.shapes, layers)) {
-			return this.store.prepareLayers(base, canvasInput(layers), next);
+		if (next.assets === this.document.assets && changedLayers(this.document.shapes, next.shapes, layers)) {
+			const delta = next.resources === this.document.resources && next.coverFrameId === coverFrameId ? layers : { header: { ...next, shapes: [] }, layers };
+			return this.store.prepareLayers(base, canvasInput(delta), next);
 		}
 		return this.store.prepare(base, canvasInput(next), next);
 	}
@@ -556,7 +559,7 @@ export class CanvasModel extends Disposable {
 	}
 
 	private commit(next: CanvasDocument): void {
-		using edit = this.store.prepare(this.version, canvasInput(next), next);
+		using edit = this.store.prepareLayers(this.version, canvasInput({ header: { ...next, shapes: [] }, layers: [] }), next);
 		this.commitEdit(edit);
 	}
 

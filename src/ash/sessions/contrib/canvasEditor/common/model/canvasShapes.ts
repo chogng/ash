@@ -1,4 +1,4 @@
-import { NativeBoard } from './canvasNativeBoard.js';
+import { NativeBoard, lazyEntries, selectedEntries } from './canvasNativeBoard.js';
 import { bufferedPath } from './canvasPathBuffer.js';
 import { canvasRuntime, type CanvasFrames, type CanvasScene } from '../engine/canvasRuntime.js';
 import { isFiniteNumber } from '../../../../../base/common/numbers.js';
@@ -87,48 +87,43 @@ function preorder(shapes: readonly CanvasShape[], parents?: (number | undefined)
 	return flat;
 }
 
-/** Keep the full transformed path lazy. Most paths only reach the
- * numeric painter. Selection and editing still receive a complete shape. */
-class PlacedPath implements ShapeEntry {
-	#placed?: CanvasShape;
-	constructor(
-		readonly shape: Extract<CanvasShape, { kind: 'path'; }>,
-		readonly worldFrame: CanvasFrame,
-		readonly parentScale: number,
-		readonly parent: Container,
-		readonly ancestors: readonly string[],
-	) { }
-	get world(): CanvasShape { return this.#placed ??= bufferedPath(this.shape)!.placed(this.worldFrame); }
-}
+/** Entries can outlive the scene that painted them. Resolve just the
+ * requested ancestry with the same Rust placement used by the scene. */
+export class CanvasShapeIndex {
+	private readonly cache: ShapeEntry[] = [];
+	private ids?: ReadonlyMap<string, number>;
+	private all?: readonly ShapeEntry[];
 
-/** A Rust patch lists changed frames in parent-before-child order. */
-export function canvasShapeEntries({ flat, parents }: ReturnType<typeof canvasSlots>, geometry: Float64Array, previous?: readonly ShapeEntry[]): ShapeEntry[] {
-	const next = previous?.slice() ?? [];
-	for (let offset = 0; offset < geometry.length; offset += 7) {
-		const i = geometry[offset], shape = flat[i], parentIndex = parents[i];
-		const parent = parentIndex === undefined ? undefined : next[parentIndex];
-		const parentScale = geometry[offset + 6];
-		const frame = parent && {
-			x: geometry[offset + 1], y: geometry[offset + 2], width: geometry[offset + 3], height: geometry[offset + 4], rotation: geometry[offset + 5],
+	constructor(readonly slots: ReturnType<typeof canvasSlots>, ids?: ReadonlyMap<string, number>) { this.ids = ids; }
+
+	get byId(): ReadonlyMap<string, number> { return this.ids ??= canvasSlotIndex(this.slots.flat); }
+	get entries(): readonly ShapeEntry[] { return this.all ??= lazyEntries(this.slots.flat.length, i => this.entry(i)); }
+
+	get(id: string): ShapeEntry | undefined {
+		const slot = this.byId.get(id);
+		return slot === undefined ? undefined : this.entry(slot);
+	}
+
+	selection(ids: ReadonlySet<string>): ShapeEntry[] { return selectedEntries(this, ids); }
+
+	entry(slot: number): ShapeEntry {
+		if (this.cache[slot]) return this.cache[slot];
+		const shape = this.slots.flat[slot], owner = this.slots.parents[slot];
+		if (owner === undefined) return this.cache[slot] = { shape, world: shape, parentScale: 1, parent: undefined, ancestors: [] };
+		const ancestor = this.entry(owner);
+		const parent = ancestor.shape as Container;
+		const parentScale = ancestor.parentScale * (parent.kind === 'group' ? parent.width / parent.contentWidth : 1);
+		const frame = placeCanvasFrame(ancestor.world, shape, parentScale);
+		let world: CanvasShape | undefined;
+		return this.cache[slot] = {
+			shape, parent, parentScale, ancestors: [...ancestor.ancestors, parent.id],
+			worldFrame: shape.kind === 'path' ? frame : undefined,
+			get world() {
+				return world ??= (shape.kind === 'path' && !shape.motion ? bufferedPath(shape)?.placed(frame) : undefined)
+					?? placeCanvasShape(ancestor.world, shape, parentScale, frame);
+			},
 		};
-		const ancestors = parent ? [...parent.ancestors, parent.shape.id] : [];
-		if (parent && frame && shape.kind === 'path' && bufferedPath(shape)) {
-			next[i] = new PlacedPath(shape, frame, parentScale, parent.shape as Container, ancestors);
-		} else {
-			const world = parent ? placeCanvasShape(parent.world, shape, parentScale, frame) : shape;
-			next[i] = { shape, world, parentScale, parent: parent?.shape as Container | undefined, ancestors };
-		}
 	}
-	if (previous) for (let i = 0; i < parents.length; i++) {
-		const parent = parents[i];
-		const entry = next[i];
-		if (parent !== undefined && entry.parent !== flat[parent]) {
-			next[i] = entry instanceof PlacedPath
-				? new PlacedPath(entry.shape, entry.worldFrame, entry.parentScale, flat[parent] as Container, entry.ancestors)
-				: { ...entry, parent: flat[parent] as Container };
-		}
-	}
-	return next;
 }
 
 export function canvasSlotIndex(flat: readonly CanvasShape[]): ReadonlyMap<string, number> {
@@ -144,8 +139,8 @@ export class CanvasFrameSet {
 
 	static get(shapes: readonly CanvasShape[]) { return this.active.get(shapes); }
 
-	private index?: ReadonlyMap<string, number>;
-	get byId(): ReadonlyMap<string, number> { return this.index ??= canvasSlotIndex(this.slots.flat); }
+	private projection?: CanvasShapeIndex;
+	get index(): CanvasShapeIndex { return this.projection ??= new CanvasShapeIndex(this.slots); }
 
 	constructor(readonly shapes: readonly CanvasShape[], private resolved?: ReturnType<typeof canvasSlots>) { }
 
@@ -174,8 +169,22 @@ export class CanvasFrameSet {
 	}
 
 	private pathSlots?: ReadonlySet<number>;
+	private bind?: () => Uint32Array;
 
-	hasPath(slot: number): boolean { return this.pathSlots?.has(slot) ?? false; }
+	// Existing panes patch in place. Only a new pane needs to bind the
+	// checkpoint controls to a freshly constructed frame table.
+	attachPaths(bind: () => Uint32Array): void {
+		this.bind = bind;
+		CanvasFrameSet.active.set(this.shapes, this);
+	}
+
+	hasPath(slot: number): boolean {
+		if (this.bind) {
+			this.pathSlots = new Set(this.bind());
+			this.bind = undefined;
+		}
+		return this.pathSlots?.has(slot) ?? false;
+	}
 
 	attach(source: Uint32Array | CanvasScene | (() => CanvasScene)): void {
 		if (typeof source === 'function') {
@@ -200,10 +209,7 @@ export class CanvasFrameSet {
 export function getCanvasShapeEntries(shapes: readonly CanvasShape[]): readonly ShapeEntry[] {
 	const board = NativeBoard.get(shapes);
 	if (board) return board.entries;
-	const shared = CanvasFrameSet.get(shapes);
-	using local = shared ? undefined : new CanvasFrameSet(shapes);
-	const set = shared ?? local!;
-	return canvasShapeEntries(set.slots, (set.scene ?? set.frames).geometry());
+	return (CanvasFrameSet.get(shapes)?.index ?? new CanvasShapeIndex(canvasSlots(shapes))).entries;
 }
 
 /** Containers retain the only copy of their children; consumers derive identity lookup from this tree. */

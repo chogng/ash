@@ -15,9 +15,6 @@ impl CanvasFrames {
     pub fn new(rows: &[f64], kinds: &str) -> Result<Self, JsError> {
         Ok(Self(FrameTree::new(rows, kinds)?))
     }
-    pub fn geometry(&self) -> Vec<f64> {
-        self.0.geometry()
-    }
 }
 
 #[wasm_bindgen]
@@ -37,12 +34,8 @@ impl CanvasScene {
         Self(self.0.fork())
     }
 
-    pub fn geometry(&self) -> Vec<f64> {
-        self.0.geometry()
-    }
-
-    pub fn patch(&mut self, input: &str, curves: &[f64]) -> Result<Vec<f64>, JsError> {
-        Ok(self.0.patch_curves(input, curves)?)
+    pub fn patch(&mut self, input: &str, curves: &[f64]) -> Result<(), JsError> {
+        Ok(self.0.update_curves(input, curves, |_| {})?)
     }
 
     #[wasm_bindgen(js_name = coveredBy)]

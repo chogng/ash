@@ -4,9 +4,9 @@ import { isUUID } from '../../../../../base/common/uuid.js';
 import { artifactDigest } from '../../../artifact/common/artifactDigest.js';
 import { CanvasWorkspaceId } from '../canvasKinds.js';
 import { canvasRuntime } from '../engine/canvasRuntime.js';
-import { placeCanvasFrame, type CanvasBounds } from '../canvasGeometry.js';
-import { bufferedPath, NativePath } from './canvasPathBuffer.js';
-import { flattenCanvasShapes, getCanvasShapeEntries, type ShapeEntry } from './canvasShapes.js';
+import type { CanvasBounds } from '../canvasGeometry.js';
+import { bufferedPath } from './canvasPathBuffer.js';
+import { flattenCanvasShapes } from './canvasShapes.js';
 import { documentFromShapes, readCanvasFile, readCanvasHeader, serializeCanvasDocument, type CanvasDocument, type CanvasShape } from './canvasDocument.js';
 
 // The small commit record is also the catalog projection. Object geometry
@@ -98,7 +98,7 @@ function swap(bytes: Uint8Array): void {
 // word describes a value in the original verified buffer. Nothing here
 // points into growable WASM memory or needs a JSON round trip.
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-function readProjection(bytes: Uint8Array, fields: Uint32Array, strings: string[], partial: boolean, saved?: CanvasDocument, compact = true): ReturnType<typeof readCanvasHeader> {
+function readProjection(bytes: Uint8Array, fields: Uint32Array, strings: string[], partial: boolean, saved?: CanvasDocument): ReturnType<typeof readCanvasHeader> {
 	const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 	const controls: Float64Array[] = [];
 	let next = 1, cursor = 0;
@@ -131,29 +131,13 @@ function readProjection(bytes: Uint8Array, fields: Uint32Array, strings: string[
 				return record;
 			}
 			case 9: return Number(data.getBigUint64(n, true));
-			case 12:
-			case 13: {
-				const id = value(), x = value(), y = value(), width = value(), height = value(), rotation = value(), fill = value();
-				return { id, x, y, width, height, rotation, fill, kind: field >>> 28 === 12 ? 'rectangle' : 'ellipse' };
-			}
-			case 11: {
-				// Fixed scalar order from Reader::project_leaf. Zero means no
-				// subpaths property, one means an explicitly empty array.
-				const id = value() as string, x = value() as number, y = value() as number;
-				const width = value() as number, height = value() as number, rotation = value() as number;
-				const fill = value() as string, fillRule = value() as 'evenodd' | 'nonzero' | null;
-				const closed = value() as boolean, strokeWidth = value() as number;
-				const counts = [fields[next++]];
-				for (let i = 1; i < n; i++) counts.push(fields[next++]);
-				return new NativePath({ id, x, y, width, height, rotation, fill, ...(fillRule && { fillRule }) }, closed, strokeWidth, counts, !!n);
-			}
 			default: throw new TypeError('Invalid canvas field');
 		}
 	}
 	let header: unknown, first: Record<string, unknown> | undefined;
-	const rows: Record<string, unknown>[] = [], leaves: (NativeLeaf | number)[] = [];
+	const rows: (Record<string, unknown> | NativeLeaf)[] = [], leaves: (NativeLeaf | number)[] = [];
 	const ids: string[] = [];
-	const fallback = () => readProjection(bytes, fields, strings, partial, saved, false);
+	let compact = true;
 	let base = 0;
 	while (next < fields.length) {
 		const count = fields[next++], start = fields[next++], size = fields[next++];
@@ -167,10 +151,11 @@ function readProjection(bytes: Uint8Array, fields: Uint32Array, strings: string[
 		let range: NativeRange | undefined, control = 0;
 		for (let i = 0; i < count; i++) {
 			const tag = fields[next] >>> 28;
-			if (compact && tag >= 11 && tag <= 13) {
+			if (tag >= 11 && tag <= 13) {
 				range ??= new NativeRange(fields, strings, new DataView(new Uint8Array(bytes.subarray(base, start)).buffer), base, values);
 				const leaf = new NativeLeaf(range, next, control);
-				leaves.push(leaf);
+				rows.push(leaf);
+				if (compact) leaves.push(leaf);
 				if (tag === 11) {
 					control += leaf.length;
 					next += 11 + Math.max(1, leaf.contours);
@@ -181,14 +166,18 @@ function readProjection(bytes: Uint8Array, fields: Uint32Array, strings: string[
 			check(isRecord(row) && typeof row.id === 'string');
 			if (compact) {
 				if (row.kind === 'image' && Object.keys(row).length === 11) leaves.push(ids.length);
-				else if (row.kind !== 'frame' || rows.length || leaves.length || saved || Object.keys(row).some(key =>
-					!['id', 'x', 'y', 'width', 'height', 'rotation', 'fill', 'kind', 'clip', 'children', 'name', 'locked', 'visible', 'opacity'].includes(key))) return fallback();
+				else if (row.kind !== 'frame' || rows.length || saved || Object.keys(row).some(key =>
+					!['id', 'x', 'y', 'width', 'height', 'rotation', 'fill', 'kind', 'clip', 'children', 'name', 'locked', 'visible', 'opacity'].includes(key))) compact = false;
 			}
+			if (row.kind === 'path' && typeof row.nodes === 'number') {
+				control += row.nodes * 6;
+				if (Array.isArray(row.subpaths)) for (const subpath of row.subpaths) control += subpath.nodes * 6;
+			}
+			if (!rows.length) first = row;
 			rows.push(row);
-			first ??= row;
 			if (row !== first || row.kind !== 'frame') ids.push(row.id);
 		}
-		if (compact) check(control === values.length);
+		check(control === values.length);
 		base = start + size;
 	}
 	check(cursor === fields[0] * 8);
@@ -204,8 +193,12 @@ function readProjection(bytes: Uint8Array, fields: Uint32Array, strings: string[
 	const artifact = header.artifacts[header.artifactOrder[0]];
 	check(isRecord(artifact));
 	if (compact && (header.resources !== undefined || artifact.mode === CanvasWorkspaceId.Slides ||
-		first?.kind === 'frame' && (!Array.isArray(artifact.roots) || artifact.roots.length !== 1))) return fallback();
+		first?.kind === 'frame' && (!Array.isArray(artifact.roots) || artifact.roots.length !== 1))) compact = false;
 	artifact.objects = {};
+	if (!compact && partial) {
+		ids.length = 0;
+		for (const row of rows) if (row !== first || first.kind !== 'frame') ids.push(row.id as string);
+	}
 	if (partial || compact) {
 		if (first?.kind === 'frame') {
 			check(partial || Array.isArray(first.children));
@@ -215,8 +208,8 @@ function readProjection(bytes: Uint8Array, fields: Uint32Array, strings: string[
 	}
 	// Rust has validated every compact scalar, control and ownership edge.
 	// The host schema still owns header, frame and image validation.
-	const parsed = readCanvasHeader(header, compact ? [] : controls, rows);
-	if (!compact) return parsed;
+	if (!compact) return readCanvasHeader(header, controls, rows);
+	const parsed = readCanvasHeader(header, [], rows.filter(row => !(row instanceof NativeLeaf)));
 	const roots = parsed.document.shapes;
 	const frame = roots[0]?.kind === 'frame' ? roots[0] : undefined;
 	const images = (frame?.children ?? roots) as readonly Extract<CanvasShape, { kind: 'image'; }>[];
@@ -255,7 +248,10 @@ async function decodeBody(index: CanvasDirectory, read: CanvasBlockReader, block
 			const doc = parsed.document;
 			check(parsed.cacheable && doc.documentId === index.documentId && doc.mode === index.mode && doc.createdAt === index.createdAt
 				&& (partial || !!doc.shapes.length === index.hasContent));
-			nativeRoots.set(doc, archive.checkpoint());
+			// A stale connector can be rerouted or removed during validation.
+			// Its original checkpoint would disagree with the validated graph.
+			if (parsed.routed) archive.free();
+			else nativeRoots.set(doc, archive.checkpoint());
 			return parsed;
 		} catch (error) { archive.free(); throw error; }
 	}
@@ -381,52 +377,9 @@ export function windowCanvasTiles(index: CanvasDirectory, slots: readonly number
 	return doc;
 }
 
-function tileGeometry(entries: readonly ShapeEntry[], slot: number, board?: NativeBoard) {
-	const leaf = board?.leaves[slot - board.start];
-	if (board && leaf instanceof NativeLeaf) {
-		const local = board.positions.get(slot) ?? leaf.frame;
-		const world = board.frame ? placeCanvasFrame(board.frame, local, 1) : local;
-		return { world, parentScale: 1, path: leaf.kind === 'path' ? leaf : undefined };
-	}
-	const { shape, worldFrame, parentScale } = entries[slot];
-	return { world: worldFrame ?? entries[slot].world, parentScale, path: shape.kind === 'path' ? shape : undefined };
-}
-
-/** A block covers a contiguous paint range. Include the hull of all control
- * points, not just the layer frame. A cubic cannot leave that hull. */
-function tileBounds(entries: readonly ShapeEntry[], start: number, end: number, board?: NativeBoard): Tile {
-	let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-	for (let i = start; i < end; i++) {
-		const { world, parentScale, path: shape } = tileGeometry(entries, i, board);
-		const { x, y, width, height, rotation } = world;
-		let rx = .5, ry = .5, pad = 0;
-		if (shape) {
-			pad = (4 * shape.strokeWidth + 4) * parentScale;
-			const path = shape instanceof NativeLeaf ? shape : bufferedPath(shape);
-			if (path) {
-				const length = path.length;
-				for (let n = 0; n < length; n += 2) {
-					rx = Math.max(rx, Math.abs(path.at(n) - .5));
-					ry = Math.max(ry, Math.abs(path.at(n + 1) - .5));
-				}
-			} else if (!(shape instanceof NativeLeaf)) {
-				for (const contour of [shape, ...shape.subpaths ?? []]) for (const node of contour.nodes) {
-					for (const p of [node, node.incoming, node.outgoing]) {
-						rx = Math.max(rx, Math.abs(p.x - .5));
-						ry = Math.max(ry, Math.abs(p.y - .5));
-					}
-				}
-			}
-		}
-		const sin = Math.abs(Math.sin(rotation * Math.PI / 180)), cos = Math.abs(Math.cos(rotation * Math.PI / 180));
-		const dx = cos * width * rx + sin * height * ry + pad + 1;
-		const dy = sin * width * rx + cos * height * ry + pad + 1;
-		left = Math.min(left, x + width / 2 - dx);
-		right = Math.max(right, x + width / 2 + dx);
-		top = Math.min(top, y + height / 2 - dy);
-		bottom = Math.max(bottom, y + height / 2 + dy);
-	}
-	return [start, end, Math.floor(left), Math.floor(top), Math.ceil(right), Math.ceil(bottom)];
+function tileBounds(root: NativeRoot, start: number, end: number): Tile {
+	const [left, top, right, bottom] = root.tileBounds(start, end);
+	return [start, end, left, top, right, bottom];
 }
 
 export function canvasTileIndices(index: CanvasDirectory, view?: CanvasBounds): number[] {
@@ -507,13 +460,11 @@ export async function encodeNativePackage(snapshot: NativeSnapshot, name: string
 		const selected = new Set(previous.slots);
 		let cursor = previous.index.tiles[0][0];
 		tasks.push(Promise.resolve(previous.index.blocks[0]));
-		let entries: readonly ShapeEntry[] | undefined;
 		for (const [i, tile] of previous.index.tiles.entries()) {
 			const [first, last] = tile;
 			const end = cursor + last - first;
 			if (selected.has(i + 1) && !root.unchanged(previous.root, cursor, end)) {
-				entries ??= getCanvasShapeEntries(document.shapes);
-				const [, , left, top, right, bottom] = tileBounds(entries, cursor, end, board);
+				const [, , left, top, right, bottom] = tileBounds(root, cursor, end);
 				tiles.push([first, last, left, top, right, bottom]);
 				tasks.push(chunk(root.binary(cursor, end, undefined, empty)));
 			} else {
@@ -524,18 +475,19 @@ export async function encodeNativePackage(snapshot: NativeSnapshot, name: string
 		}
 		check(cursor === length);
 	} else if (start !== undefined) {
-		tasks.push(chunk(root.binary(0, start, document.documentId, empty)));
-		let entries: readonly ShapeEntry[] | undefined;
+		const sameFrame = !start || !!previous?.root && root.unchanged(previous.root, 0, start);
+		const sameHeader = sameFrame && previous?.root && previous.index.documentId === document.documentId
+			&& previous.index.tiles?.[0]?.[0] === start && root.sameOrder(previous.root);
+		tasks.push(sameHeader ? Promise.resolve(previous.index.blocks[0]) : chunk(root.binary(0, start, document.documentId, empty)));
 		for (let first = start; first < length; first += 64) {
 			const end = Math.min(first + 64, length);
 			const old = previous?.index.tiles?.[tiles.length];
 			if (old && old[0] === first && old[1] === end && previous?.root && root.unchanged(previous.root, first, end)
-				&& (!start || root.unchanged(previous.root, 0, start))) {
+				&& sameFrame) {
 				tasks.push(Promise.resolve(previous.index.blocks[tiles.length + 1]));
 				tiles.push(old);
 			} else {
-				entries ??= getCanvasShapeEntries(document.shapes);
-				tiles.push(tileBounds(entries, first, end, board));
+				tiles.push(tileBounds(root, first, end));
 				tasks.push(chunk(root.binary(first, end, undefined, empty)));
 			}
 		}

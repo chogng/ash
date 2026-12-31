@@ -661,6 +661,18 @@ fn packed_paths_preserve_handle_order_and_validate_before_publication() {
         assert_eq!(frames.paths.len(), 1);
     }
     let saved = store.checkpoint();
+    let bytes = saved.binary(0, 2, Some(DOC), &[]).unwrap();
+    let reopened = super::Archive::read(&bytes, false).unwrap().checkpoint;
+    assert_eq!(reopened.binary(0, 2, Some(DOC), &[]).unwrap(), bytes);
+    assert_eq!(reopened.0.encode(None), expected);
+    let rich = Store::open(&input.to_string(), ()).unwrap().checkpoint();
+    let bounds = saved.tile_bounds(1, 2).unwrap();
+    assert_eq!(bounds, rich.tile_bounds(1, 2).unwrap());
+    assert_eq!(bounds, reopened.tile_bounds(1, 2).unwrap());
+    // The unused end handles at -1 and 2 and the stroke expand both axes.
+    assert!(bounds[2] - bounds[0] >= 62. && bounds[3] - bounds[1] >= 62.);
+    assert!(saved.tile_bounds(1, 1).is_err());
+    assert!(saved.tile_bounds(1, 3).is_err());
     let mut delta = input["shapes"][0]["children"][0].clone();
     delta["nodes"] = Value::Null;
     delta["subpaths"] = Value::Null;

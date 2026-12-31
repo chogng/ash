@@ -70,19 +70,39 @@ impl Writer {
                     self.value(v, depth + 1)?;
                 }
             }
-            Value::Object(o) => {
-                self.bytes.push(8);
-                self.count(o.len())?;
-                for (key, v) in o {
-                    if let Some(index) = self.keys.get(key) {
-                        self.bytes.extend(index.to_le_bytes());
-                    } else {
-                        self.bytes.extend(0u32.to_le_bytes());
-                        self.text(key)?;
-                        self.keys.insert(key.clone(), self.keys.len() as u32 + 1);
-                    }
-                    self.value(v, depth + 1)?;
+            Value::Object(o) => self.object(o, depth, None)?,
+        }
+        Ok(())
+    }
+
+    // Packed contours keep their scalar records separate from the parent.
+    // Emit them in field order without reconstructing a temporary JSON tree.
+    fn object(
+        &mut self,
+        o: &Map<String, Value>,
+        depth: u8,
+        path: Option<&PackedPath>,
+    ) -> Result<(), Error> {
+        self.bytes.push(8);
+        self.count(o.len())?;
+        for (key, v) in o {
+            if let Some(index) = self.keys.get(key) {
+                self.bytes.extend(index.to_le_bytes());
+            } else {
+                self.bytes.extend(0u32.to_le_bytes());
+                self.text(key)?;
+                self.keys.insert(key.clone(), self.keys.len() as u32 + 1);
+            }
+            if key == "subpaths"
+                && let Some(path) = path
+            {
+                self.bytes.push(7);
+                self.count(path.subpaths().len())?;
+                for contour in path.subpaths() {
+                    self.value(&contour.fields, depth + 2)?;
                 }
+            } else {
+                self.value(v, depth + 1)?;
             }
         }
         Ok(())
@@ -288,7 +308,7 @@ impl<'a> Reader<'a, '_> {
 
 // An ordinary edited path can be a rich record until the next reopen.
 // Only strip fields that the packed representation reproduces exactly.
-fn pack_rich(shape: &Value, controls: &mut Vec<f64>) -> Option<Value> {
+fn pack_rich(shape: &Value, controls: &mut Vec<u8>) -> Option<Value> {
     if shape["kind"] != "path" || shape.get("network").is_some() {
         return None;
     }
@@ -314,7 +334,8 @@ fn pack_rich(shape: &Value, controls: &mut Vec<f64>) -> Option<Value> {
                 {
                     return None;
                 }
-                controls.extend([point["x"].as_f64()?, point["y"].as_f64()?]);
+                controls.extend_from_slice(&point["x"].as_f64()?.to_le_bytes());
+                controls.extend_from_slice(&point["y"].as_f64()?.to_le_bytes());
             }
         }
         path["nodes"] = Value::from(nodes.len());
@@ -356,10 +377,12 @@ impl Checkpoint {
         writer.count(0)?;
         if let Some(id) = document {
             validate_id(id)?;
-            let mut header = root.header.as_ref().clone();
-            header["documentId"] = Value::from(id);
+            let mut header = std::borrow::Cow::Borrowed(root.header.as_ref());
+            if header["documentId"] != id {
+                header.to_mut()["documentId"] = Value::from(id);
+            }
             if start != 0 {
-                let artifact = &mut header["artifacts"][root.artifact()];
+                let artifact = &mut header.to_mut()["artifacts"][root.artifact()];
                 artifact
                     .as_object_mut()
                     .ok_or_else(invalid)?
@@ -394,7 +417,16 @@ impl Checkpoint {
                 value
             } else {
                 match item.as_ref() {
-                    Layer::Path(path) => path.pack(&mut controls),
+                    Layer::Path(path) => {
+                        writer.object(
+                            path.fields.as_object().ok_or_else(invalid)?,
+                            0,
+                            Some(path),
+                        )?;
+                        path.pack_controls(&mut controls);
+                        count += 1;
+                        continue;
+                    }
                     Layer::Rich(value) => {
                         let offset = controls.len();
                         if let Some(fields) = pack_rich(value, &mut controls) {
@@ -416,7 +448,7 @@ impl Checkpoint {
             return Err(invalid());
         }
         let offset = writer.bytes.len().next_multiple_of(8);
-        let size = offset + controls.len() * 8;
+        let size = offset + controls.len();
         if size > LIMIT {
             return Err(invalid());
         }
@@ -424,10 +456,68 @@ impl Checkpoint {
         writer.bytes[4..8].copy_from_slice(&(size as u32).to_le_bytes());
         writer.bytes[8..12].copy_from_slice(&(offset as u32).to_le_bytes());
         writer.bytes[12..16].copy_from_slice(&count.to_le_bytes());
-        for n in controls {
-            writer.bytes.extend(n.to_le_bytes());
-        }
+        writer.bytes.extend_from_slice(&controls);
         Ok(writer.bytes)
+    }
+
+    /// Conservative file bounds for independent leaves, in document space.
+    /// Walk only the changed range of the pinned root. No scene or editor
+    /// projection is needed for saving, including after a viewport change.
+    pub fn tile_bounds(&self, start: usize, end: usize) -> Result<[f64; 4], Error> {
+        let root = &self.0;
+        let layers = root
+            .layers
+            .get(start..end)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(invalid)?;
+        let mut left = f64::INFINITY;
+        let mut top = f64::INFINITY;
+        let mut right = f64::NEG_INFINITY;
+        let mut bottom = f64::NEG_INFINITY;
+        for (index, layer) in layers.iter().enumerate() {
+            let mut frame = layer.frame()?;
+            if let Some(parent) = root.index.parents[start + index] {
+                if parent != 0 || root.layers[parent].kind() != "frame" {
+                    return Err(invalid());
+                }
+                frame = frame.placed(root.layers[parent].frame()?, 1.);
+            }
+            let [x, y, w, h, angle] = frame.values();
+            let (radius, pad) = match layer.as_ref() {
+                Layer::Path(path) => (
+                    path.control_radius(),
+                    path.fields["strokeWidth"].as_f64().ok_or_else(invalid)? * 4. + 4.,
+                ),
+                Layer::Rich(shape) if shape["kind"] == "path" => {
+                    let mut radius = [0.5_f64; 2];
+                    for path in std::iter::once(shape)
+                        .chain(shape["subpaths"].as_array().into_iter().flatten())
+                    {
+                        for node in path["nodes"].as_array().ok_or_else(invalid)? {
+                            for p in [node, &node["incoming"], &node["outgoing"]] {
+                                for (i, key) in ["x", "y"].iter().enumerate() {
+                                    radius[i] = radius[i]
+                                        .max((p[*key].as_f64().ok_or_else(invalid)? - 0.5).abs());
+                                }
+                            }
+                        }
+                    }
+                    (
+                        radius,
+                        shape["strokeWidth"].as_f64().ok_or_else(invalid)? * 4. + 4.,
+                    )
+                }
+                _ => ([0.5; 2], 0.),
+            };
+            let (sin, cos) = (angle * std::f64::consts::PI / 180.).sin_cos();
+            let dx = cos.abs() * w * radius[0] + sin.abs() * h * radius[1] + pad + 1.;
+            let dy = sin.abs() * w * radius[0] + cos.abs() * h * radius[1] + pad + 1.;
+            left = left.min(x + w / 2. - dx);
+            top = top.min(y + h / 2. - dy);
+            right = right.max(x + w / 2. + dx);
+            bottom = bottom.max(y + h / 2. + dy);
+        }
+        Ok([left.floor(), top.floor(), right.ceil(), bottom.ceil()])
     }
 
     /// Reuse complete native layers when the viewport moves. Only new

@@ -646,3 +646,76 @@ export async function comparePackages(rounds) {
 	if (storage && codec.encodeNativePackage) rows.push(await (await packageFixture(false, 1536)).measurePan(rounds));
 	return rows;
 }
+
+// Use the same ASH4 package, camera and document operations on both builds.
+// A connector with an arrow exercises the mixed host/Rust hit-region path.
+export async function compareComplex(rounds) {
+	const doc = parseCanvasDocument(text);
+	const [frame] = doc.shapes;
+	const id = n => '22334455-1234-4888-9555-' + String(n).padStart(12, '0');
+	const groups = Array.from({ length: 5 }, (_, i) => ({
+		kind: 'group', id: id(i), x: 0, y: 0, width: 2430, height: 1620, contentWidth: 2700, contentHeight: 1800,
+		rotation: i % 2 ? -4 : 4, fill: '#ffffff',
+		children: frame.children.slice(i * 100, i * 100 + 100).map(child => ({ ...child, y: child.y - i * 1800 })),
+	}));
+	const stack = {
+		...frame, id: id(6), rotation: 0, width: 2600, height: 9800, y: 100, children: groups,
+		autoLayout: {
+			direction: 'vertical', gap: 50, align: 'center', justify: 'center', width: 'fixed', height: 'fixed',
+			padding: { top: 0, bottom: 0, left: 0, right: 0 }
+		},
+	};
+	const path = frame.children[0];
+	const link = {
+		...path, id: id(7), closed: false, subpaths: undefined, nodes: [path.nodes[0], { ...path.nodes[1], endpoint: 'triangle-arrow' }],
+		connector: { from: groups[1].id, to: groups[3].id },
+	};
+	const rows = [];
+	for (const linked of [false, true]) {
+		const writer = new CanvasModel();
+		writer.replace(parseCanvasDocument(serializeCanvasDocument({ ...doc, shapes: [{ ...frame, children: linked ? [stack, link] : [stack] }] })));
+		const snapshot = writer.nativeSnapshot();
+		const { index, blocks } = await codec.encodeNativePackage(snapshot, 'Complex');
+		const expected = writer.serialized;
+		snapshot.root.free();
+		writer.dispose();
+		const samples = [];
+		for (let i = -2; i < rounds; i++) {
+			const start = performance.now();
+			const { document: parsed } = await codec.decodeCanvasPackage(index, async hash => blocks.get(hash));
+			const decoded = performance.now();
+			const model = new CanvasModel();
+			model.replace(parsed);
+			const scene = new WasmCanvasScene();
+			const roots = model.value.shapes;
+			scene.update(roots, model.version);
+			const ready = performance.now();
+			const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+			document.body.append(svg);
+			const board = new Board(svg, scene);
+			const view = { x: (frame.width - width) / 2, y: (frame.height - height) / 2, width, height };
+			const paint = () => {
+				board.render(roots, new Map(), view, 1);
+				if (!svg.getBBox().width || !svg.querySelector('canvas')) throw new Error('Missing nested layer');
+			};
+			paint();
+			const shown = performance.now();
+			const target = model.getShapeEntry(groups[2].children[55].id);
+			const point = { x: target.world.x + target.world.width / 2, y: target.world.y + target.world.height / 2 };
+			if (!scene.hit(point, true, false)) throw new Error('Missing nested target');
+			const selected = performance.now();
+			for (let j = 0; j < 12; j++) { view.x += 160; paint(); }
+			const end = performance.now();
+			if (i >= 0) samples.push({ decode: decoded - start, model: ready - decoded, draw: shown - ready, open: shown - start, select: selected - shown, pan: end - selected });
+			if (model.serialized !== expected) throw new Error('Changed layout or connector');
+			svg.remove();
+			scene.dispose();
+			model.dispose();
+		}
+		rows.push({
+			linked, ...Object.fromEntries(Object.keys(samples[0]).map(key =>
+				[key, +samples.map(s => s[key]).sort((a, b) => a - b)[Math.floor(rounds / 2)].toFixed(3)]))
+		});
+	}
+	return rows;
+}

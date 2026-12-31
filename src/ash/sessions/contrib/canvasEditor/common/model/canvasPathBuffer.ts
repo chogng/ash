@@ -1,41 +1,55 @@
 import { isFiniteNumber } from '../../../../../base/common/numbers.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import type { CanvasFrame } from '../canvasGeometry.js';
-import type { CanvasPathNode, CanvasShapeGeometry } from './canvasDocument.js';
+import type { NativeLeaf } from './canvasNativeBoard.js';
+import type { CanvasShape, CanvasPathNode, CanvasShapeGeometry } from './canvasDocument.js';
 import type { CanvasPathContour, CanvasPath } from './canvasVector.js';
 
 type Fields = CanvasShapeGeometry & Pick<CanvasPath, 'closed' | 'strokeWidth'>;
-/** Only ASH4 can supply this row. Rust has checked the scalar fields,
- * contour counts and controls before returning the projection. */
-export class NativePath {
-	readonly kind = 'path';
-	get id(): string { return this.style.id; }
-	constructor(
-		readonly style: CanvasShapeGeometry & Pick<CanvasPath, 'fillRule'>,
-		readonly closed: boolean, readonly strokeWidth: number,
-		readonly counts: readonly number[], readonly hasSubpaths: boolean,
-	) { }
-}
+export const nativeLeaves = new WeakMap<CanvasShape, NativeLeaf>();
 
 const paths = new WeakMap<CanvasPath, BufferedPath>();
 const anchors = new WeakMap<readonly CanvasPathNode[] | readonly CanvasPathContour[], BufferedPath>();
 
 /** File paths and their immutable pose changes share a single buffer. */
 export function bufferedPath(shape: CanvasPath): BufferedPath | undefined {
-	return paths.get(shape);
+	const known = paths.get(shape);
+	if (known) return known;
+	const leaf = nativeLeaves.get(shape);
+	if (!leaf) return;
+	const path = paths.get(leaf.read() as CanvasPath)!;
+	paths.set(shape, path);
+	return path;
 }
 
 export function samePathContours(a: CanvasPath, b: CanvasPath): boolean {
-	const first = paths.get(a), second = paths.get(b);
+	const first = bufferedPath(a), second = bufferedPath(b);
 	if (first && second) return first === second;
 	return a.nodes === b.nodes && a.subpaths === b.subpaths;
 }
 
 export function pathGeometryKey(shape: CanvasPath): object {
-	return paths.get(shape) ?? anchors.get(shape.nodes) ?? shape.nodes;
+	return bufferedPath(shape) ?? anchors.get(shape.nodes) ?? shape.nodes;
 }
 
 export function isBufferedContour(nodes: readonly CanvasPathNode[] | readonly CanvasPathContour[]): boolean { return anchors.has(nodes); }
+
+interface ContourSink {
+	moveTo(x: number, y: number): void;
+	bezierCurveTo(x1: number, y1: number, x2: number, y2: number, x: number, y: number): void;
+	closePath(): void;
+}
+
+// Keep the controls local. Moving, rotating or recoloring a layer never
+// serializes the path, reparses SVG or rebuilds its browser geometry.
+export function traceContour(path: ContourSink, values: Float64Array, start: number, count: number, width: number, height: number, closed: boolean): void {
+	path.moveTo(values[start] * width, values[start + 1] * height);
+	for (let i = 0; i < count - (closed ? 0 : 1); i++) {
+		const a = start + i * 6, b = start + ((i + 1) % count) * 6;
+		path.bezierCurveTo(values[a + 4] * width, values[a + 5] * height, values[b + 2] * width, values[b + 3] * height, values[b] * width, values[b + 1] * height);
+	}
+	if (closed) path.closePath();
+}
 
 function unpack(values: Float64Array, start: number, count: number): readonly CanvasPathNode[] {
 	const nodes: CanvasPathNode[] = [];
@@ -128,7 +142,6 @@ class BufferedPath {
 	}
 	span(length: number): Float64Array { return new Float64Array(this.values.buffer, this.values.byteOffset, length); }
 	copyTo(target: Float64Array, offset: number): void { target.set(this.values, offset); }
-	at(index: number): number { return this.values[index]; }
 }
 
 function writeNodes(items: unknown[], target: Float64Array, offset: number): boolean {
@@ -189,22 +202,31 @@ export class CanvasPathReader {
 		return this.register(new BufferedPath(values, counts, style, value.subpaths !== undefined, closed, strokeWidth));
 	}
 
-	readNative({ counts, style, closed, strokeWidth, hasSubpaths }: NativePath): CanvasPath {
+	readNative(style: CanvasShapeGeometry, closed: boolean, strokeWidth: number, counts: readonly number[], hasSubpaths: boolean): CanvasPath {
 		let size = 0;
 		for (const count of counts) size += count;
 		return this.register(new BufferedPath(this.take(size * 6), counts, style, hasSubpaths, closed, strokeWidth));
 	}
 
+	skip(length: number): void {
+		this.advance(length);
+		this.offset += length;
+	}
+
 	private take(length: number): Float64Array {
+		const start = this.segmentOffset;
+		return this.advance(length).subarray(start, start + length);
+	}
+
+	private advance(length: number): Float64Array {
 		const group = this.cached instanceof Float64Array ? this.cached : this.cached?.[this.segment];
 		if (!group || group.length < this.segmentOffset + length) throw new Error('Truncated canvas controls');
-		const values = group.subarray(this.segmentOffset, this.segmentOffset + length);
 		this.segmentOffset += length;
 		if (this.segmentOffset === group.length && !(this.cached instanceof Float64Array)) {
 			this.segment++;
 			this.segmentOffset = 0;
 		}
-		return values;
+		return group;
 	}
 
 	private register(path: BufferedPath): CanvasPath {

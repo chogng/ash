@@ -9,7 +9,8 @@ execFileSync(process.execPath, ['build/python.ts', '-B', '-c',
 	'from build.browser_wasm import CANVAS, prepare; prepare(CANVAS)'], { stdio: 'inherit' });
 const wasm = readFileSync('.build/canvas/web/ash_canvas_bg.wasm');
 const packages = process.argv.includes('--package');
-const board = packages || process.argv.includes('--board');
+const complex = process.argv.includes('--complex');
+const board = complex || packages || process.argv.includes('--board');
 const hasBoard = existsSync('src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasBoard.ts');
 const pipeline = process.argv.includes('--pipeline');
 const bundle = await build({
@@ -45,7 +46,11 @@ try {
 	const smoke = process.argv.includes('--smoke');
 	const saved = process.argv.includes('--saved');
 	console.log({ cpu: cpus()[0].model, chromium: browser.version(), wasmBytes: wasm.length, baseline: historical?.baseline });
-	if (packages) {
+	if (complex) {
+		const rows = await page.evaluate(async rounds => (await import('/page.js')).compareComplex(rounds), smoke ? 1 : 9);
+		console.table(rows);
+		console.log('COMPLEX', JSON.stringify(rows));
+	} else if (packages) {
 		const rows = await page.evaluate(async rounds => (await import('/page.js')).comparePackages(rounds), smoke ? 1 : 9);
 		console.table(rows);
 		console.log('PACKAGES', JSON.stringify(rows));

@@ -140,7 +140,8 @@ function layoutContents(input: CanvasShape, previous: CanvasShape | undefined, i
 		if (oldFrame && old && (oldFrame.width !== frame.width || oldFrame.height !== frame.height)) {
 			const [x, width] = constrain(child.x, child.width, oldFrame.width, frame.width, child.constraints?.horizontal ?? 'start');
 			const [y, height] = constrain(child.y, child.height, oldFrame.height, frame.height, child.constraints?.vertical ?? 'start');
-			resized = { ...moveCanvasShape(child, x, y), width, height };
+			const moved = moveCanvasShape(child, x, y);
+			resized = width === moved.width && height === moved.height ? moved : { ...moved, width, height };
 		}
 		// A former flow child can have an imposed size and needs a fresh measurement.
 		if (context.reuse && resized === old && (!oldFrame?.autoLayout || old.layoutPositioning === 'absolute')) return resized;

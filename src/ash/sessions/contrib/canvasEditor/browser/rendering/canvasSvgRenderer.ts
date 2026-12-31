@@ -55,7 +55,7 @@ export function renderCanvasShape(shape: CanvasShape, previous?: SVGGraphicsElem
 	// Retain a container only when every child is also independent of these inputs.
 	if (retained && !shape.effects && !shape.fills && !shape.blendMode && shape.kind !== 'image' && shape.kind !== 'text'
 		&& !(shape.kind === 'group' && shape.booleanOperation)
-		&& (shape.kind !== 'frame' && shape.kind !== 'group' || !layers?.direct && shape.children.every((child, i) => retained.get(element.children[i + (shape.kind === 'frame' ? 1 : 0)]) === child))) {
+		&& (shape.kind !== 'frame' && shape.kind !== 'group' || !layers && shape.children.every((child, i) => retained.get(element.children[i + (shape.kind === 'frame' ? 1 : 0)]) === child))) {
 		retained.set(element, shape);
 	}
 	return element;

@@ -80,7 +80,7 @@ impl Formatter for &mut CanvasFormat {
 
 pub(super) const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
-#[derive(PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub(super) struct Coordinate(pub f64);
 
 impl Serialize for Coordinate {

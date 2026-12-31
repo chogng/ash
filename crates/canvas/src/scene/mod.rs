@@ -232,7 +232,7 @@ impl RTreeObject for Bounds {
 }
 
 #[derive(Clone, Copy)]
-struct Placement {
+pub(crate) struct Placement {
     world: Frame,
     scale: f64,
     bounds: Bounds,
@@ -532,6 +532,19 @@ impl Scene {
     }
 
     pub fn patch_curves(&mut self, input: &str, data: &[f64]) -> Result<Vec<f64>, SceneError> {
+        let mut output = Vec::new();
+        self.update_curves(input, data, |placement| placement.write(&mut output))?;
+        Ok(output)
+    }
+
+    // The browser only consumes visible draw rows. Native callers can
+    // additionally collect the exact changed placements for diagnostics.
+    pub(crate) fn update_curves(
+        &mut self,
+        input: &str,
+        data: &[f64],
+        mut changed: impl FnMut(Placement),
+    ) -> Result<(), SceneError> {
         let mut curves = Curves::new(data);
         let mut edits: Vec<(usize, Node)> =
             serde_json::from_str(input).map_err(|_| SceneError::InvalidScene)?;
@@ -567,7 +580,7 @@ impl Scene {
             return Err(SceneError::InvalidScene);
         }
         if edits.is_empty() {
-            return Ok(Vec::new());
+            return Ok(());
         }
         self.apply_translation();
         let node_at = |i: usize| match edits.binary_search_by_key(&i, |edit| edit.0) {
@@ -602,7 +615,6 @@ impl Scene {
         for (slot, node) in edits {
             spatial.nodes[slot] = node;
         }
-        let mut output = Vec::with_capacity(pending.len() * 7);
         for placement in pending {
             let slot = placement.bounds.slot;
             let previous = &mut spatial.placements[slot];
@@ -611,9 +623,9 @@ impl Scene {
                 spatial.index.insert(placement.bounds);
             }
             *previous = placement;
-            placement.write(&mut output);
+            changed(placement);
         }
-        Ok(output)
+        Ok(())
     }
 
     /// The camera can pan over an already complete backing store without

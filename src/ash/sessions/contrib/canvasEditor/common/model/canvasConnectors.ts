@@ -1,7 +1,8 @@
+import { structuralEquals } from '../../../../../base/common/equals.js';
 import { canvasPointFromCenter, rotateCanvasDelta, cubicBezierPoint, toCanvasLocal, type CanvasPoint } from '../canvasGeometry.js';
 import type { CanvasShape } from './canvasDocument.js';
 import { canvasPathGeometry, type CanvasPath } from './canvasVector.js';
-import { getCanvasShapeEntries } from './canvasShapes.js';
+import { CanvasShapeIndex, canvasSlots } from './canvasShapes.js';
 
 export interface CanvasConnector {
 	readonly from: string;
@@ -73,20 +74,30 @@ export function connectorRoute(from: CanvasShape, to: CanvasShape): readonly Can
 export function resolveCanvasConnectors(shapes: readonly CanvasShape[]): readonly CanvasShape[] {
 	const hasConnector = (shape: CanvasShape): boolean => isCanvasConnector(shape) || ((shape.kind === 'group' || shape.kind === 'frame') && shape.children.some(hasConnector));
 	if (!shapes.some(hasConnector)) { return shapes; }
-	const entries = new Map(getCanvasShapeEntries(shapes).map(entry => [entry.shape.id, entry]));
-	const resolve = (shape: CanvasShape): CanvasShape[] => {
-		if (shape.kind === 'frame' || shape.kind === 'group') {
-			const children = shape.children.flatMap(resolve);
-			return children.length || shape.kind === 'frame' ? [{ ...shape, children }] : [];
+	const entries = new CanvasShapeIndex(canvasSlots(shapes));
+	const siblings = (items: readonly CanvasShape[]): readonly CanvasShape[] => {
+		let next: CanvasShape[] | undefined;
+		for (let i = 0; i < items.length; i++) {
+			const shape = resolve(items[i]);
+			if (shape !== items[i]) next ??= items.slice(0, i);
+			if (shape) next?.push(shape);
 		}
-		if (!isCanvasConnector(shape)) { return [shape]; }
+		return next ?? items;
+	};
+	const resolve = (shape: CanvasShape): CanvasShape | undefined => {
+		if (shape.kind === 'frame' || shape.kind === 'group') {
+			const children = siblings(shape.children);
+			if (children === shape.children) return shape;
+			return children.length || shape.kind === 'frame' ? { ...shape, children } : undefined;
+		}
+		if (!isCanvasConnector(shape)) { return shape; }
 		if (shape.closed || shape.network || shape.subpaths) {
 			// Explicit conversion to a different vector type ends automatic routing.
 			const { connector: _connector, ...path } = shape;
-			return [path];
+			return path;
 		}
 		const from = entries.get(shape.connector.from)?.world, to = entries.get(shape.connector.to)?.world;
-		if (!from || !to || isCanvasConnector(from) || isCanvasConnector(to)) { return []; }
+		if (!from || !to || isCanvasConnector(from) || isCanvasConnector(to)) { return undefined; }
 		const entry = entries.get(shape.id)!;
 		const parent = entry.parent && entries.get(entry.parent.id)!.world;
 		const points = connectorRoute(from, to).map(point => {
@@ -94,7 +105,10 @@ export function resolveCanvasConnectors(shapes: readonly CanvasShape[]): readonl
 			const local = toCanvasLocal(parent, point);
 			return { x: local.x / entry.parentScale, y: local.y / entry.parentScale };
 		});
-		return [{ ...shape, ...canvasPathGeometry(points, shape.nodes[0]?.endpoint, shape.nodes.at(-1)?.endpoint) }];
+		const geometry = canvasPathGeometry(points, shape.nodes[0]?.endpoint, shape.nodes.at(-1)?.endpoint);
+		if (geometry.x === shape.x && geometry.y === shape.y && geometry.width === shape.width && geometry.height === shape.height &&
+			geometry.rotation === shape.rotation && structuralEquals(geometry.nodes, shape.nodes)) return shape;
+		return { ...shape, ...geometry };
 	};
-	return shapes.flatMap(resolve);
+	return siblings(shapes);
 }

@@ -1,10 +1,11 @@
+import { NativeLeaf } from './canvasNativeBoard.js';
 import { snapshots, snapshotCanvasValue } from './canvasSnapshot.js';
-import { bufferedPath, CanvasPathReader, isBufferedContour, NativePath } from './canvasPathBuffer.js';
+import { bufferedPath, CanvasPathReader, isBufferedContour } from './canvasPathBuffer.js';
 import { canvasInput, canvasRuntime } from '../engine/canvasRuntime.js';
 import { isFiniteNumber, isPositiveSafeInteger } from '../../../../../base/common/numbers.js';
 import { structuralEquals } from '../../../../../base/common/equals.js';
 import { isCanvasColor, canvasBlendModes, parseCanvasPaints, type CanvasBlendMode, type CanvasPaint } from './canvasPaint.js';
-import { isCanvasOption, isCanvasPoint, isCanvasVertex, type CanvasVertex, type ShapeEntry, flattenCanvasShapes, mapCanvasShapes } from './canvasShapes.js';
+import { isCanvasOption, isCanvasPoint, isCanvasVertex, type CanvasVertex, flattenCanvasShapes, mapCanvasShapes } from './canvasShapes.js';
 import { resolveCanvasConnectors, type CanvasConnector } from './canvasConnectors.js';
 import type { CanvasEffects } from './canvasEffects.js';
 import { parseCanvasVectorNetwork, canvasNetworkStrokeContours, type CanvasVectorNetwork } from './canvasVectorNetwork.js';
@@ -162,6 +163,10 @@ export function translateCanvasMotion(motion: CanvasMotion, from: Pick<CanvasFra
 /** Layout, duplication and grouping move the entire animation with the base artwork. */
 export function moveCanvasShape<T extends CanvasShape>(shape: T, x: number, y: number, rotation = shape.rotation): T {
 	if (shape.x === x && shape.y === y && shape.rotation === rotation) return shape;
+	if (shape.kind === 'path' && !shape.motion) {
+		const block = bufferedPath(shape);
+		if (block) return block.placed({ x, y, width: shape.width, height: shape.height, rotation }) as T;
+	}
 	const moved = { ...shape, x, y, rotation };
 	return shape.motion ? { ...moved, motion: translateCanvasMotion(shape.motion, shape, moved) } : moved;
 }
@@ -306,19 +311,6 @@ export function canPackCanvasPath(shape: CanvasShape): shape is Extract<CanvasSh
 		&& !shape.subpaths?.some(contour => !plainContours.has(contour.nodes));
 }
 
-// Panes and the command model can share the projection of an immutable tree.
-// History retains the document, but must not keep an index per undo step alive.
-const projections = new WeakMap<readonly CanvasShape[], WeakRef<readonly ShapeEntry[]>>();
-
-export function snapshotShapeEntries(shapes: readonly CanvasShape[], resolve: () => readonly ShapeEntry[]): readonly ShapeEntry[] {
-	if (!snapshots.has(shapes)) return resolve();
-	const previous = projections.get(shapes)?.deref();
-	if (previous) return previous;
-	const entries = resolve();
-	projections.set(shapes, new WeakRef(entries));
-	return entries;
-}
-
 function prepareShape(shape: CanvasShape): CanvasShape | undefined {
 	if (snapshots.has(shape)) return undefined;
 	if (shape.kind === 'text') {
@@ -353,10 +345,16 @@ export function canvasPreviewScene(document: CanvasDocument): CanvasDocument {
 	return frame ? { ...document, shapes: [frame] } : document;
 }
 
-export function documentFromShapes(shapes: readonly CanvasShape[], identity: Pick<CanvasDocument, 'documentId' | 'artifactId'> & Partial<Pick<CanvasDocument, 'mode' | 'resources' | 'background' | 'title' | 'createdAt' | 'commentPins' | 'coverFrameId'>> = { documentId: generateUuid(), artifactId: generateUuid() }, assets: readonly CanvasAsset[] = []): CanvasDocument {
+type CanvasIdentity = Pick<CanvasDocument, 'documentId' | 'artifactId'> & Partial<Pick<CanvasDocument, 'mode' | 'resources' | 'background' | 'title' | 'createdAt' | 'commentPins' | 'coverFrameId'>>;
+
+export function documentFromShapes(shapes: readonly CanvasShape[], identity: CanvasIdentity = { documentId: generateUuid(), artifactId: generateUuid() }, assets: readonly CanvasAsset[] = []): CanvasDocument {
+	return snapshotDocument(resolveCanvasConnectors(shapes), identity, assets);
+}
+
+function snapshotDocument(shapes: readonly CanvasShape[], identity: CanvasIdentity, assets: readonly CanvasAsset[]): CanvasDocument {
 	return snapshotCanvasValue<CanvasDocument>({
 		schemaVersion: 2, ...identity, mode: identity.mode ?? CanvasWorkspaceId.Design,
-		shapes: mapCanvasShapes(resolveCanvasConnectors(shapes), prepareShape), assets,
+		shapes: mapCanvasShapes(shapes, prepareShape), assets,
 	});
 }
 
@@ -388,7 +386,8 @@ export function readCanvasFile(content: string) {
 
 export function readCanvasHeader(value: unknown, controls?: Float64Array | readonly Float64Array[], rows?: readonly unknown[]) {
 	const reader = new CanvasPathReader(controls);
-	const document = readDocument(value, true, reader, rows);
+	const native = rows && { rows, routed: false };
+	const document = readDocument(value, true, reader, native);
 	if (controls) {
 		let length = 0;
 		for (const segment of controls instanceof Float64Array ? [controls] : controls) {
@@ -399,10 +398,11 @@ export function readCanvasHeader(value: unknown, controls?: Float64Array | reado
 		}
 		if (reader.length !== length) throw new Error('Invalid cached canvas size');
 	}
-	return { document, header: value, reader, cacheable: isRecord(value) && value.schemaVersion === 2 };
+	return { document, header: value, reader, routed: native?.routed, cacheable: isRecord(value) && value.schemaVersion === 2 };
 }
 
-function readDocument(value: unknown, allowLibraries: boolean, reader?: CanvasPathReader, rows?: readonly unknown[]): CanvasDocument {
+function readDocument(value: unknown, allowLibraries: boolean, reader?: CanvasPathReader, native?: { rows: readonly unknown[]; routed: boolean; }): CanvasDocument {
+	const rows = native?.rows;
 	if (!isRecord(value)) { throw new TypeError(localize('sessions.design.invalidDocument', 'Invalid design document')); }
 	const ids = new Set<string>();
 	if (value.version === 1) {
@@ -445,11 +445,12 @@ function readDocument(value: unknown, allowLibraries: boolean, reader?: CanvasPa
 		if (typeof id !== 'string' || !isUUID(id) || ids.has(id)) { throw new TypeError(localize('sessions.design.invalidObjectOwnership', 'Invalid design object ownership')); }
 		const object = rows ? rows[cursor++] : objects[id];
 		if (!isRecord(object) || object.id !== id) { throw new TypeError(localize('sessions.design.invalidObjectReference', 'Invalid design object reference')); }
-		if (rows && reader && object instanceof NativePath) {
-			const path = reader.readNative(object);
+		if (rows && reader && object instanceof NativeLeaf) {
+			if (object.kind === 'path') reader.skip(object.length);
+			const shape = object.view();
 			ids.add(id);
-			snapshots.add(path);
-			return path;
+			snapshots.add(shape);
+			return shape;
 		}
 		if ((object.kind === 'group' || object.kind === 'frame') && !Array.isArray(object.children)) { throw new TypeError(localize('sessions.design.invalidContainer', 'Invalid design container')); }
 		return parseShape(object, ids, readObject, reader);
@@ -506,7 +507,9 @@ function readDocument(value: unknown, allowLibraries: boolean, reader?: CanvasPa
 	const allShapes = [...shapes, ...libraryShapes];
 	validateCanvasComponents(allShapes);
 	if (resources) validateCanvasShapeResources(allShapes, resources);
-	return documentFromShapes(shapes, { documentId: value.documentId, artifactId, mode: mode as CanvasWorkspaceId, ...(coverFrameId ? { coverFrameId } : {}), ...(commentPins?.length ? { commentPins } : {}), ...(value.title === undefined ? {} : { title: value.title }), ...(value.createdAt === undefined ? {} : { createdAt: value.createdAt as number }), ...(artifact.background === undefined ? {} : { background: artifact.background as string }), ...(resources ? { resources } : {}) }, assets);
+	const routed = resolveCanvasConnectors(shapes);
+	if (native) native.routed = routed !== shapes;
+	return snapshotDocument(routed, { documentId: value.documentId, artifactId, mode: mode as CanvasWorkspaceId, ...(coverFrameId ? { coverFrameId } : {}), ...(commentPins?.length ? { commentPins } : {}), ...(value.title === undefined ? {} : { title: value.title }), ...(value.createdAt === undefined ? {} : { createdAt: value.createdAt as number }), ...(artifact.background === undefined ? {} : { background: artifact.background as string }), ...(resources ? { resources } : {}) }, assets);
 }
 
 function isPositiveNumber(value: unknown): value is number {
@@ -574,8 +577,11 @@ function parsePath(value: Record<string, unknown>, geometry: CanvasShapeGeometry
 		});
 	}
 	if (reader) {
-		const shape = reader.read(value, { ...geometry, ...properties, closed: value.closed as boolean, strokeWidth: value.strokeWidth });
+		const fields = { ...geometry, ...properties, closed: value.closed as boolean, strokeWidth: value.strokeWidth };
+		const shape = reader.read(value, typeof value.nodes === 'number' && !Object.keys(value).every(key => simplePathKeys.has(key))
+			? snapshotCanvasValue(fields) : fields);
 		if (shape) {
+			if (shape.widthPoints?.some(point => point.contour > (shape.subpaths?.length ?? 0))) throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path'));
 			if (shape.subpaths) snapshots.add(shape.subpaths);
 			return shape;
 		}
@@ -645,7 +651,7 @@ function parseShape(value: unknown, ids: Set<string>, readObject?: (id: unknown)
 		case 'path':
 			keys.push(...contourKeys, 'network', 'dashArray', 'widthPoints');
 			if (value.connector !== undefined) keys.push('connector');
-			shape = parsePath(value, geometry);
+			shape = parsePath(value, geometry, typeof value.nodes === 'number' ? reader : undefined);
 			break;
 		case 'image': {
 			if (typeof value.assetId !== 'string' || !isUUID(value.assetId) || typeof value.assetVersionId !== 'string' || !isUUID(value.assetVersionId) || !isRecord(value.crop)) { throw new TypeError(localize('sessions.design.invalidImage', 'Invalid design image')); }

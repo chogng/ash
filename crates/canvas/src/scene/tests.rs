@@ -388,3 +388,31 @@ fn viewport_preserves_order_ancestors_overflow_and_offscreen_hits() {
         Some(vec![])
     );
 }
+
+#[test]
+fn visible_rows_preserve_nested_scale_and_refresh_after_parent_edits() {
+    let mut group = node("group", 60, Some(0));
+    group["contentWidth"] = json!(20);
+    group["frame"][4] = json!(90);
+    let mut nodes = [
+        node("frame", 10, None),
+        group,
+        node("path", 50, Some(1)),
+        node("rectangle", 800, Some(1)),
+    ];
+    let mut pane = scene(&nodes);
+    let before = pane.draw([40., 105.], [90., 160.]);
+    assert_eq!(before.len(), 33);
+    assert_eq!([before[0], before[11], before[22]], [0., 1., 2.]);
+    assert_eq!(&before[23..27], &[70., 140., 40., 40.]);
+    assert!(before[27].abs() < 1e-12);
+    assert_eq!(before[28], 2.);
+    nodes[0]["frame"][0] = json!(510);
+    let patch = json!([[0, nodes[0]]]).to_string();
+    pane.update_curves(&patch, &[], |_| {}).unwrap();
+    assert!(pane.draw([40., 105.], [90., 160.]).is_empty());
+    assert_eq!(
+        pane.draw([540., 105.], [590., 160.]),
+        scene(&nodes).draw([540., 105.], [590., 160.])
+    );
+}

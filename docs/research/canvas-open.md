@@ -28,8 +28,7 @@ the order ID, x, y, width, height, rotation, fill, optional fill rule, closed
 and stroke width. The last words are the primary and additional anchor counts.
 Tags 12 and 13 carry the first seven scalar fields for plain rectangles
 and ellipses. Rust only emits these forms for known scalar keys and
-compatible contours. The
-browser consumes rows in preorder, validates remaining schema rules and takes
+compatible contours. The browser consumes rows in preorder, validates remaining schema rules and takes
 packed controls from the verified input. Each group owns its control buffer
 so a retained path cannot pin every other group's coordinates. These field
 descriptors are private to the WASM boundary. The on-disk format is unchanged.
@@ -88,8 +87,8 @@ an exact hit candidate needs sampled contours, shared by fill and stroke.
 
 ### Visible draw data and editing
 
-On independent ASH4 boards, Rust returns eleven f64 values per visible slot
-in paint order. Each row contains the slot, world center, local width and
+Rust returns eleven f64 values per visible slot for both independent ASH4
+boards and nested scenes in paint order. Each row contains the slot, world center, local width and
 height, scaled cosine and sine, and four world ink bounds. The query includes
 the parent of an overflowing child. The SVG frame still owns clipping. The
 [canvas painter](../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasPathLayers.ts)
@@ -113,12 +112,37 @@ slot. Moving another leaf folds the previous change into a private index.
 The writer keeps the original history boundary and commits a single layer.
 Other panes continue to see the committed version.
 
-This path accepts a flat list or one plain frame containing packed paths,
-plain rectangles, ellipses and basic images. Scoped slides, resource graphs,
-text layout, instances, rich strokes and compositing dependencies use the
-general schema and layout path. Incompatible edits also take that path.
-The stored scene is reused only when layout and resource resolution leave
-the shape tree intact.
+### Layout and dependencies
+
+A flat list or one plain frame can use the independent translation and
+range-loading path. Nested boards load the ownership graph and validate
+layout, resource, component and interaction records. They retain compact
+leaves alongside those records in a single pass. The layout pass uses local frames.
+Paint properties and contours retain accessors into the verified fields. The [editing index](../../src/ash/sessions/contrib/canvasEditor/common/model/canvasShapes.ts)
+resolves only a requested slot and its ancestors. A connector looks up its
+two ports and its parent. Unchanged routes preserve child identity.
+When layout or bindings change records without changing ownership, the
+writer can apply a layer delta to the checkpoint. Changes to resources and
+the layers they affect share an undo boundary.
+
+The painter groups visible row offsets by parent. SVG ancestors preserve
+clipping, order and opacity while the canvas batches use world transforms
+and ink bounds from Rust. An ancestor move invalidates a cached draw even
+when the child is unchanged. Boolean paths keep all their operands. Custom
+outlines can supply host hit regions alongside shared Rust controls.
+Effects, backdrop blending and animated opacity still use full SVG.
+The host still resolves text metrics and dependencies before drawing.
+A detached scope can bind cubic controls without creating anchor objects.
+
+### Saving a checkpoint
+
+The writer emits compound contour fields in order and writes each control
+directly as little-endian bytes. Rust computes conservative tile bounds
+from the pinned layers, including the unused end handles of open curves.
+The directory can reuse the header block when the document ID, header,
+order and owning frame still match. New blocks use exclusive creation.
+A collision requires a length-limited read and a matching digest before
+publishing the manifest. An invalid existing block is never overwritten.
 
 ### Paired file-to-board and save results
 
@@ -378,6 +402,71 @@ The untimed `--board --smoke` comparison checks the native package and JSON
 against the same SVG reference at center and fit. Opening, panning, preview,
 commit and undo produced the same mean absolute pixel errors for the two
 renderers, with no RGB channel difference above 128.
+
+### Stage 9 measurements
+
+The comparison uses `dd54bfc065` as the parent. It includes the interaction
+tools added after stage 8. Both trees used the same [benchmark modules](../../test/benchmarks/canvas/board.mjs)
+and built their own WASM on Apple M5 with Chromium 149.0.7827.55.
+Run `node test/benchmarks/canvas/run.mjs --package` and
+`node test/benchmarks/canvas/run.mjs --complex` in each tree.
+After smoke warmups, the run order was AB, BA, AB, BA, AB.
+The tables report the median of five run medians in milliseconds,
+parent → stage 9. Each run kept nine samples after warmup.
+
+The new complex workload places 500 compound paths in five rotated,
+scaled groups inside a vertical auto-layout stack and a rotated clip.
+The linked variant connects two different groups with an arrow.
+The timer starts with the ASH4 blocks in memory, includes digest checks
+and ends after the first forced SVG layout. Model includes scene setup.
+Selection includes the ID lookup and hit test. Pan measures twelve
+160-pixel moves. Each iteration checks that the saved content is unchanged.
+
+| Layout | Decode        | Model         | Draw          | Open          | Open change | Select        | Pan           |
+| ------ | ------------- | ------------- | ------------- | ------------- | ----------- | ------------- | ------------- |
+| Nested | 1.890 → 1.870 | 0.735 → 0.720 | 0.565 → 0.630 | 3.315 → 3.270 | -1.4%       | 0.140 → 0.150 | 2.045 → 2.125 |
+| Linked | 1.920 → 1.850 | 2.725 → 0.835 | 0.600 → 0.590 | 5.245 → 3.265 | -37.8%      | 0.120 → 0.125 | 2.015 → 1.930 |
+
+The original package workload uses the same OPFS fixtures and camera
+positions as stage 8. Ready includes decoding visible media. The save
+workload imports the original document, saves it, moves one path twice
+and verifies each committed package against the writer.
+
+| Operation            | Time            | Change |
+| -------------------- | --------------- | ------ |
+| First save           | 4.060 → 3.390   | -16.5% |
+| Incremental save     | 1.540 → 1.280   | -16.9% |
+| Save with retirement | 1.860 → 1.600   | -14.0% |
+| 23 moves             | 65.145 → 63.165 | -3.0%  |
+| Return to start      | 2.995 → 2.885   | -3.7%  |
+
+| Fixture | View   | First ready   | Memory ready  | Restart ready |
+| ------- | ------ | ------------- | ------------- | ------------- |
+| Paths   | Center | 2.090 → 2.160 | 1.020 → 1.070 | 2.145 → 2.155 |
+| Paths   | Fit    | 4.045 → 4.060 | 1.305 → 1.375 | 4.100 → 4.125 |
+| Media   | Center | 5.510 → 5.175 | 4.075 → 4.120 | 5.530 → 5.195 |
+| Media   | Fit    | 8.725 → 8.350 | 5.825 → 5.775 | 8.805 → 8.845 |
+
+| View   | Exact hit     | First drag    | Further samples | Commit        | Undo          |
+| ------ | ------------- | ------------- | --------------- | ------------- | ------------- |
+| Center | 0.115 → 0.110 | 0.060 → 0.050 | 0.023 → 0.023   | 0.060 → 0.055 | 0.025 → 0.025 |
+| Fit    | 0.100 → 0.095 | 0.085 → 0.080 | 0.043 → 0.043   | 0.080 → 0.075 | 0.040 → 0.040 |
+
+The linked board spent 1.890 ms less in model and scene setup. The
+unlinked board opened 0.045 ms faster overall, while its first draw took
+0.065 ms longer. On independent path boards, memory reopen increased
+by 0.050 ms at center and 0.070 ms at fit. Continued drag costs were
+unchanged. First and incremental saves improved by 16.5% and 16.9%.
+
+Both builds wrote 518,839 bytes across nine blocks and the manifest on
+first save, then 64,718 bytes with one replacement block per edit. The
+1,536-path sweep still read 1,525,632 bytes, with at most 256 resident
+leaves and 196,608 control bytes. The 500-path field and string payload
+remained 74,304 bytes. The WASM module grew from 650,489 to 654,069 bytes
+(+0.55%) and from 235,219 to 236,559 bytes with `gzip -9n` (+0.57%).
+The untimed `--board --smoke` SVG comparison found no RGB channel
+difference above 128 across the mixed fixture and 20 board states.
+Small changes close to the timer resolution can vary between runs.
 
 ## Earlier v3 package reads
 

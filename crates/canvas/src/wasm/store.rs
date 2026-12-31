@@ -9,6 +9,12 @@ use crate::store;
 use crate::store::Prepared;
 use crate::store::Store;
 
+impl CanvasFrames {
+    fn path_slots(&self) -> Vec<u32> {
+        self.0.paths.iter().map(|(slot, _)| *slot as u32).collect()
+    }
+}
+
 #[wasm_bindgen]
 pub struct CanvasStore(Store<JsValue>);
 
@@ -126,12 +132,7 @@ impl CanvasStore {
         frames: &mut CanvasFrames,
     ) -> Result<Vec<u32>, JsError> {
         self.0.reopen(base, &saved.0, &mut frames.0, projection)?;
-        Ok(frames
-            .0
-            .paths
-            .iter()
-            .map(|(slot, _)| *slot as u32)
-            .collect())
+        Ok(frames.path_slots())
     }
 
     pub fn replace(
@@ -144,12 +145,7 @@ impl CanvasStore {
     ) -> Result<Vec<u32>, JsError> {
         self.0
             .replace_geometry(base, input, &mut frames.0, controls, projection)?;
-        Ok(frames
-            .0
-            .paths
-            .iter()
-            .map(|(slot, _)| *slot as u32)
-            .collect())
+        Ok(frames.path_slots())
     }
 
     pub fn undo(&mut self, base: &str) -> Result<bool, JsError> {
@@ -250,6 +246,17 @@ pub fn manual_size(
 
 #[wasm_bindgen]
 impl CanvasCheckpoint {
+    #[wasm_bindgen(js_name = withLayers)]
+    pub fn with_layers(&self, changes: &str) -> Result<Self, JsError> {
+        Ok(Self(self.0.with_layers(changes)?))
+    }
+
+    #[wasm_bindgen(js_name = bindPaths)]
+    pub fn bind_paths(&self, frames: &mut CanvasFrames) -> Vec<u32> {
+        self.0.bind_paths(&mut frames.0);
+        frames.path_slots()
+    }
+
     pub fn scene(&self) -> Result<Option<super::CanvasScene>, JsError> {
         Ok(self.0.scene()?.map(super::CanvasScene))
     }
@@ -274,6 +281,11 @@ impl CanvasCheckpoint {
     #[wasm_bindgen(js_name = sameOrder)]
     pub fn same_order(&self, previous: &CanvasCheckpoint) -> bool {
         self.0.same_order(&previous.0)
+    }
+
+    #[wasm_bindgen(js_name = tileBounds)]
+    pub fn tile_bounds(&self, start: usize, end: usize) -> Result<Vec<f64>, JsError> {
+        Ok(self.0.tile_bounds(start, end)?.to_vec())
     }
 
     pub fn unchanged(&self, previous: &CanvasCheckpoint, start: usize, end: usize) -> bool {

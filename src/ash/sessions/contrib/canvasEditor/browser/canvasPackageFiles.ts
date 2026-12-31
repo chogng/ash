@@ -3,7 +3,7 @@ import type { ArtifactWriteLease } from '../../../../platform/artifactCatalog/co
 import type { CanvasBounds } from '../common/canvasGeometry.js';
 import { URI } from '../../../../base/common/uri.js';
 import { dirname } from '../../../../base/common/resources.js';
-import { FileNotFoundError, type IFileContent, type IFileService } from '../../../../platform/files/common/files.js';
+import { FileSystemProviderErrorCode, toFileSystemProviderErrorCode, type IFileContent, type IFileService } from '../../../../platform/files/common/files.js';
 import { localize } from '../../../../nls.js';
 import { artifactDigest } from '../../artifact/common/artifactStorage.js';
 import type { CanvasDocument, CanvasVideoSource } from '../common/model/canvasDocument.js';
@@ -161,15 +161,17 @@ export async function writeCanvasPackage(files: IFileService, resource: URI, sna
 	check();
 	await files.createDirectory(folder);
 	const pending = [...blocks];
-	for (let i = 0; i < pending.length; i += 8) {
-		const results = await Promise.allSettled(pending.slice(i, i + 8).map(async ([hash, bytes]) => {
+	for (let i = 0; i < pending.length; i += 16) {
+		const results = await Promise.allSettled(pending.slice(i, i + 16).map(async ([hash, bytes]) => {
 			const target = folder.joinPathSegment(hash);
+			// Immutable blocks can race with another save or a failed attempt.
+			// Create exclusively and verify the winner only on collision.
 			try {
+				await files.writeFileBytes(target, bytes, { create: true, overwrite: false, ...check() });
+			} catch (error) {
+				if (toFileSystemProviderErrorCode(error as Error) !== FileSystemProviderErrorCode.FileExists) throw error;
 				const prior = await files.readFileBytes(target, { size: bytes.length });
 				if (await artifactDigest(prior.bytes) !== hash) throw new Error('Invalid existing canvas block');
-			} catch (error) {
-				if (!(error instanceof FileNotFoundError)) throw error;
-				await files.writeFileBytes(target, bytes, { create: true, overwrite: false, ...check() });
 			}
 		}));
 		for (const result of results) if (result.status === 'rejected') throw result.reason;

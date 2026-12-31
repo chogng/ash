@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { URI } from '../../../../../base/common/uri.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
+import { FileService } from '../../../../../platform/files/common/fileService.js';
+import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
+import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { artifactDigest } from '../../../artifact/common/artifactStorage.js';
 import { CanvasDocumentCache } from '../../browser/canvasDocumentCache.js';
-import { CanvasPackageMedia, readCanvasPackage } from '../../browser/canvasPackageFiles.js';
+import { CanvasPackageMedia, readCanvasPackage, writeCanvasPackage } from '../../browser/canvasPackageFiles.js';
 import { WasmCanvasScene } from '../../common/engine/wasmCanvasScene.js';
 import { CanvasWorkspaceId } from '../../common/canvasKinds.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
@@ -372,4 +375,141 @@ test('Rotated compound curves are picked exactly after loading just the candidat
 	assert.equal(scene.hit({ x, y: 50 }, true, true), undefined);
 	assert.equal(scene.hit({ x, y: 120 }, true, true)?.id, paths[140].id);
 	assert.deepEqual((await tiles.expand()).shapes, paths);
+});
+
+test('Nested native rows preserve scale, ownership and controls through clipping, previews and history', async () => {
+	const near = { ...path(4), x: 0, y: 0, rotation: 0 };
+	const styled = { ...path(5), x: 450, name: 'Named curve', stroke: '#00ff00', dashArray: [2, 4] };
+	const far = { ...path(7), x: 900, rotation: 0 };
+	const group = {
+		id: generateUuid(), kind: 'group' as const, x: 0, y: 0, width: 2000, height: 200, contentWidth: 1000, contentHeight: 100,
+		rotation: 0, fill: '#ffffff', children: [near, styled, far]
+	};
+	const frame = { id: generateUuid(), kind: 'frame' as const, x: 0, y: 0, width: 2000, height: 200, rotation: 90, clip: true, fill: '#ffffff', children: [group] };
+	const { index, blocks, source } = await fixture([frame]);
+	const { document } = await decodeCanvasPackage(index, async hash => blocks.get(hash)!);
+	assert.equal(NativeBoard.get(document.shapes), undefined);
+	const parent = document.shapes[0];
+	assert.ok(parent.kind === 'frame');
+	const nested = parent.children[0];
+	assert.ok(nested.kind === 'group');
+	const untouched = NativeLeaf.get(nested.children[2])!;
+	assert.ok(untouched instanceof NativeLeaf);
+	Object.freeze(untouched);
+	using model = new CanvasModel();
+	model.replace(document);
+	using pane = new WasmCanvasScene();
+	const update = () => pane.update(model.value.shapes, model.version);
+	const area = { x: 915, y: -910, width: 230, height: 240 };
+	const before = update();
+	const draw = pane.draw(area)!;
+	assert.deepEqual(Array.from(draw.rows.filter((_, i) => i % 11 === 0)), [0, 1, 2]);
+	assert.deepEqual(draw.siblings?.get(nested), [22]);
+	const selected = model.getShapeEntries(new Set([near.id, group.id]), { rootsOnly: true });
+	assert.deepEqual(selected.map(entry => entry.shape.id), [group.id]);
+	const entry = model.getShapeEntry(near.id)!;
+	assert.equal(entry, before[2]);
+	assert.deepEqual(entry.ancestors, [frame.id, group.id]);
+	assert.equal(entry.parentScale, 2);
+	assert.equal(entry.world.x + entry.world.width / 2, draw.rows[23]);
+	assert.equal(entry.world.y + entry.world.height / 2, draw.rows[24]);
+	assert.equal(pane.hit({ x: 1030, y: -810 }, true, false)?.id, near.id);
+	assert.ok(entry.shape.kind === 'path');
+	assert.deepEqual(entry.shape.nodes, near.kind === 'path' && near.nodes);
+	const named = model.getShapeEntry(styled.id)!.shape;
+	assert.ok(named.kind === 'path' && Object.isFrozen(named.dashArray));
+	assert.equal(bufferedPath(named)?.materialized, false);
+	assert.equal(model.serialized, source);
+	using detached = new WasmCanvasScene();
+	detached.update([nested], 'scope');
+	assert.equal(detached.hit({ x: 1890, y: 130 }, true, false)?.id, far.id);
+	const shifted = { ...parent, y: 100 };
+	pane.update([shifted], model.version);
+	assert.equal(pane.draw(area)!.rows[24], draw.rows[24] + 100);
+	assert.equal(before[2].world.y, entry.world.y);
+	model.replaceShape(shifted);
+	update();
+	assert.equal(pane.draw(area)!.rows[24], draw.rows[24] + 100);
+	model.undo();
+	update();
+	assert.deepEqual(pane.draw(area)!.rows, draw.rows);
+	assert.equal(model.serialized, source);
+	// The visible window can now reach the last slot without a full read.
+	assert.equal(pane.draw({ ...area, y: 900 })!.rows[22], 4);
+	using fresh = new WasmCanvasScene();
+	fresh.update(model.value.shapes, model.version);
+	assert.deepEqual(fresh.draw(area)!.rows, draw.rows);
+});
+
+test('Resolved variable gaps move connector ports without expanding unrelated native paths', async () => {
+	const box = (x: number) => ({ id: generateUuid(), kind: 'rectangle' as const, x, y: 0, width: 50, height: 50, rotation: 0, fill: '#123456' });
+	const a = box(0), b = box(90), other = path(10);
+	const stack: CanvasShape = {
+		...box(0), kind: 'frame', clip: false, children: [a, b], autoLayout: {
+			direction: 'horizontal', gap: 40, align: 'start', justify: 'start', width: 'hug', height: 'hug', padding: { top: 0, bottom: 0, left: 0, right: 0 },
+		}
+	};
+	const line = path(2);
+	assert.ok(line.kind === 'path');
+	using writer = new CanvasModel();
+	writer.applyEdit([stack, { ...line, closed: false, connector: { from: a.id, to: b.id } }, other]);
+	const resources = new DocumentCommands(writer).resources;
+	const collection = resources.addCollection('Layout');
+	const mode = resources.value.collections[0].defaultMode;
+	const gap = resources.addVariable(collection, 'Gap', 'number');
+	resources.setVariableValue(gap, mode, 40);
+	resources.bind(new Set([stack.id]), 'gap', gap);
+	const snapshot = writer.nativeSnapshot();
+	using root = snapshot.root;
+	const { index, blocks } = await encodeNativePackage(snapshot, 'Layout');
+	const { document } = await decodeCanvasPackage(index, async hash => blocks.get(hash)!);
+	const untouched = NativeLeaf.get(document.shapes[2])!;
+	assert.ok(untouched);
+	Object.freeze(untouched);
+	using model = new CanvasModel();
+	model.replace(document);
+	using pane = new WasmCanvasScene();
+	const width = () => {
+		pane.update(model.value.shapes, model.version);
+		const draw = pane.draw({ x: 0, y: 0, width: 400, height: 400 })!;
+		const link = pane.entry(line.id);
+		assert.equal(link.world.width, draw.rows[3 * 11 + 3]);
+		return link.world.width;
+	};
+	assert.equal(width(), 40);
+	new DocumentCommands(model).resources.setVariableValue(gap, mode, 80);
+	assert.equal(width(), 80);
+	const next = model.nativeSnapshot();
+	using saved = next.root;
+	const encoded = await encodeNativePackage(next, 'Layout', { index, root });
+	const restored = await decodeCanvasPackage(encoded.index, async hash => encoded.blocks.get(hash) ?? blocks.get(hash)!);
+	using reopened = new CanvasModel();
+	reopened.replace(restored.document);
+	assert.equal(reopened.serialized, model.serialized);
+	assert.equal(reopened.getShapeEntry(line.id)!.world.width, 80);
+	model.undo();
+	assert.equal(width(), 40);
+	assert.equal(model.serialized, writer.serialized);
+});
+
+test('An exclusive save verifies existing immutable blocks and leaves a corrupt collision unpublished', async () => {
+	using provider = new InMemoryFileSystemProvider();
+	using service = new FileService();
+	using registration = service.registerProvider('file', provider);
+	using model = new CanvasModel();
+	model.replace(documentFromShapes([path(8)]));
+	const snapshot = model.nativeSnapshot();
+	using pinned = snapshot.root;
+	await service.createDirectory(root);
+	const save = (revision?: string) => writeCanvasPackage(service, root, snapshot, 'Sample', revision, () => ({}));
+	const first = await save();
+	const second = await save(first.revision);
+	assert.deepEqual(second.index.blocks, first.index.blocks);
+	const [hash, length] = second.index.blocks[0];
+	const block = URI.joinPath(root, 'blocks', hash);
+	const corrupted = new Uint8Array(length);
+	await service.writeFileBytes(block, corrupted, { create: false, overwrite: true });
+	await assert.rejects(save(second.revision), /Invalid existing canvas block/);
+	assert.deepEqual((await service.readFileBytes(block)).bytes, corrupted);
+	assert.equal((await service.readFile(root.joinPathSegment('manifest.json'))).revision, second.revision);
 });

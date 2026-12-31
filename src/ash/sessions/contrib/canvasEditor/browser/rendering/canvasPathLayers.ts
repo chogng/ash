@@ -3,7 +3,7 @@ import { svg } from '../../../../../base/browser/dom.js';
 import type { CanvasBounds } from '../../common/canvasGeometry.js';
 import type { WasmCanvasScene } from '../../common/engine/wasmCanvasScene.js';
 import type { CanvasShape } from '../../common/model/canvasDocument.js';
-import { bufferedPath, pathGeometryKey } from '../../common/model/canvasPathBuffer.js';
+import { bufferedPath, pathGeometryKey, traceContour } from '../../common/model/canvasPathBuffer.js';
 import { canvasPathStrokeContours, needsCanvasPathGroup, sameCanvasPathGeometry, type CanvasPath } from '../../common/model/canvasVector.js';
 
 export interface PaintArea extends CanvasBounds {
@@ -13,37 +13,20 @@ export interface PaintArea extends CanvasBounds {
 
 function eligible(shape: CanvasShape): shape is CanvasPath {
 	return shape.kind === 'path' && shape.visible !== false && (shape.opacity ?? 1) === 1
-		&& !shape.fills && !shape.effects && !shape.blendMode && (bufferedPath(shape) ? !shape.strokeAlignment || shape.strokeAlignment === 'center' : !needsCanvasPathGroup(shape));
-}
-
-// Keep the controls local. Moving, rotating or recoloring a layer never
-// serializes the path, reparses SVG or rebuilds its browser geometry.
-function trace(path: Path2D, values: Float64Array, start: number, count: number, width: number, height: number, closed: boolean): void {
-	path.moveTo(values[start] * width, values[start + 1] * height);
-	for (let i = 0; i < count - (closed ? 0 : 1); i++) {
-		const a = start + i * 6, b = start + ((i + 1) % count) * 6;
-		path.bezierCurveTo(values[a + 4] * width, values[a + 5] * height, values[b + 2] * width, values[b + 3] * height, values[b] * width, values[b + 1] * height);
-	}
-	if (closed) path.closePath();
+		&& !shape.fills && !shape.effects && !shape.blendMode && (bufferedPath(shape) ? !shape.widthPoints?.length && (!shape.strokeAlignment || shape.strokeAlignment === 'center') : !needsCanvasPathGroup(shape));
 }
 
 function compile(shape: CanvasPath) {
 	const path = new Path2D();
 	const { width, height } = shape;
-	let rx = width / 2, ry = height / 2;
 	const block = bufferedPath(shape);
 	if (block) {
 		let start = 0;
 		for (const count of block.counts) {
-			trace(path, block.span(block.length), start, count, width, height, shape.closed);
-			for (let i = 0; i < count; i++) {
-				const a = start + i * 6;
-				rx = Math.max(rx, width * Math.max(Math.abs(block.at(a) - .5), Math.abs(block.at(a + 2) - .5), Math.abs(block.at(a + 4) - .5)));
-				ry = Math.max(ry, height * Math.max(Math.abs(block.at(a + 1) - .5), Math.abs(block.at(a + 3) - .5), Math.abs(block.at(a + 5) - .5)));
-			}
+			traceContour(path, block.span(block.length), start, count, width, height, shape.closed);
 			start += count * 6;
 		}
-		return { shape, path, rx, ry };
+		return { shape, path };
 	}
 	for (const { nodes, closed } of canvasPathStrokeContours(shape)) {
 		if (!nodes.length) continue;
@@ -51,36 +34,28 @@ function compile(shape: CanvasPath) {
 		for (let i = 0; i < nodes.length - (closed ? 0 : 1); i++) {
 			const a = nodes[i].outgoing, b = nodes[(i + 1) % nodes.length], c = b.incoming;
 			path.bezierCurveTo(a.x * width, a.y * height, c.x * width, c.y * height, b.x * width, b.y * height);
-			rx = Math.max(rx, width * Math.max(Math.abs(a.x - .5), Math.abs(c.x - .5), Math.abs(b.x - .5)));
-			ry = Math.max(ry, height * Math.max(Math.abs(a.y - .5), Math.abs(c.y - .5), Math.abs(b.y - .5)));
 		}
-		rx = Math.max(rx, Math.abs(nodes[0].x - .5) * width);
-		ry = Math.max(ry, Math.abs(nodes[0].y - .5) * height);
 		if (closed) path.closePath();
 	}
-	return { shape, path, rx, ry };
+	return { shape, path };
 }
 
 type Geometry = ReturnType<typeof compile>;
 
-function place(geometry: Geometry, shape: CanvasPath, scene: WasmCanvasScene, area: PaintArea) {
-	const entry = scene.entry(shape.id);
-	const { parentScale } = entry, world = entry.worldFrame ?? entry.world;
-	const radians = world.rotation * Math.PI / 180, scale = area.pixels * parentScale;
-	const a = scale * Math.cos(radians), b = scale * Math.sin(radians);
-	const x = (world.x + world.width / 2 - area.x) * area.pixels;
-	const y = (world.y + world.height / 2 - area.y) * area.pixels;
-	const pad = shape.strokeWidth * scale * 2 + 1;
-	const dx = Math.abs(a) * geometry.rx + Math.abs(b) * geometry.ry + pad;
-	const dy = Math.abs(b) * geometry.rx + Math.abs(a) * geometry.ry + pad;
-	return {
-		shape, world, path: geometry.path, a, b, x, y,
-		left: Math.floor(x - dx), top: Math.floor(y - dy), right: Math.ceil(x + dx), bottom: Math.ceil(y + dy)
-	};
-}
-
 type Paint = Pick<CanvasPath, 'width' | 'height' | 'fill' | 'fillRule' | 'closed' | 'stroke' | 'strokeWidth' | 'strokeCap' | 'strokeJoin' | 'dashArray'>;
-type Draw = Omit<ReturnType<typeof place>, 'shape' | 'world'> & { shape: Paint; world: object; };
+interface Draw {
+	readonly shape: Paint;
+	readonly path: Path2D;
+	readonly source: object;
+	readonly a: number;
+	readonly b: number;
+	readonly x: number;
+	readonly y: number;
+	readonly left: number;
+	readonly top: number;
+	readonly right: number;
+	readonly bottom: number;
+}
 
 function compileNative(leaf: NativeLeaf, width: number, height: number) {
 	const { range, closed, fill, fillRule, strokeWidth } = leaf;
@@ -88,7 +63,7 @@ function compileNative(leaf: NativeLeaf, width: number, height: number) {
 	let start = leaf.control;
 	for (let i = 0; i < Math.max(1, leaf.contours); i++) {
 		const count = leaf.count(i);
-		trace(path, range.controls, start, count, width, height, closed);
+		traceContour(path, range.controls, start, count, width, height, closed);
 		start += count * 6;
 	}
 	return { path, shape: { width, height, closed, fill, fillRule, strokeWidth } };
@@ -155,7 +130,7 @@ class PathLayer {
 			left = top = 0; right = width; bottom = height;
 		} else {
 			for (let i = 0; i < Math.max(draws.length, this.draws.length); i++) {
-				if (this.draws[i]?.world === draws[i]?.world) continue;
+				if (this.draws[i] === draws[i]) continue;
 				if (this.draws[i]) include(this.draws[i]);
 				if (draws[i]) include(draws[i]);
 			}
@@ -199,14 +174,11 @@ export class CanvasPathLayers {
 
 	end(): void { this.layers.length = this.used; }
 
-	get direct(): boolean { return !!this.native; }
-
-	// A single SVG frame may wrap the leaf stream. All other containers
-	// take the general SVG path, including scoped and animated scenes.
 	count(parent?: CanvasShape): number | undefined {
 		const native = this.native;
 		if (!native) return;
-		const { board, rows } = native;
+		const { board, rows, siblings } = native;
+		if (!board) return siblings.get(parent)?.length ?? 0;
 		if (board.frame && !parent) return rows.length ? 1 : 0;
 		return rows.length / 11 - board.start;
 	}
@@ -214,67 +186,69 @@ export class CanvasPathLayers {
 	shape(i: number, parent?: CanvasShape): CanvasShape | undefined {
 		const native = this.native;
 		if (!native) return;
-		const { board, rows } = native;
+		const { board, rows, siblings, flat } = native;
+		if (!board) return flat[rows[siblings.get(parent)![i]]];
 		if (board.frame && !parent) return board.frame;
 		return board.shape(rows[(i + board.start) * 11]);
 	}
 
-	private directDraws(draws: Draw[], start: number, area: PaintArea, layer?: PathLayer): void {
-		const { rows, board } = this.native!;
-		const { pixels } = area;
-		for (let i = (start + board.start) * 11; i < rows.length; i += 11) {
-			const slot = rows[i], leaf = board.leaves[slot - board.start];
-			if (!(leaf instanceof NativeLeaf) || leaf.kind !== 'path') break;
-			const world = board.positions.get(slot) ?? leaf;
-			const previous = layer?.previous(draws.length, area);
-			if (previous?.world === world) {
-				draws.push(previous);
-				continue;
-			}
-			let compiled = this.compiled.get(leaf);
-			if (!compiled) {
-				compiled = compileNative(leaf, rows[i + 3], rows[i + 4]);
-				this.compiled.set(leaf, compiled);
-			}
-			draws.push({
-				shape: compiled.shape, path: compiled.path, world,
-				x: (rows[i + 1] - area.x) * pixels, y: (rows[i + 2] - area.y) * pixels,
-				a: rows[i + 5] * pixels, b: rows[i + 6] * pixels,
-				left: Math.floor((rows[i + 7] - area.x) * pixels) - 1, top: Math.floor((rows[i + 8] - area.y) * pixels) - 1,
-				right: Math.ceil((rows[i + 9] - area.x) * pixels) + 1, bottom: Math.ceil((rows[i + 10] - area.y) * pixels) + 1,
-			});
+	private path(shape: CanvasPath) {
+		const key = pathGeometryKey(shape);
+		let geometry = this.geometry.get(key);
+		if (!geometry || geometry.shape !== shape && !sameCanvasPathGeometry(geometry.shape, shape)) {
+			geometry = compile(shape);
+			this.geometry.set(key, geometry);
 		}
+		return { shape, path: geometry.path };
 	}
 
-	batch(start: number, parent?: Extract<CanvasShape, { kind: 'frame' | 'group'; }>, roots?: readonly CanvasShape[]) {
+	batch(start: number, parent?: Extract<CanvasShape, { kind: 'frame' | 'group'; }>) {
 		const { area, scene, native } = this;
-		if (!area || native?.board.frame && !parent) return;
-		const shapes = native ? undefined : parent?.children ?? roots;
-		if (shapes && shapes[start].kind !== 'path') return;
+		if (!native || !area || native.board?.frame && !parent) return;
+		const { rows, board, flat, siblings } = native;
+		const offsets = siblings?.get(parent);
+		const first = board?.start ?? 0;
+		const offset = (i: number) => offsets ? offsets[i] : (i + first) * 11;
+		const at = (slot: number) => board ? board.leaves[slot - first] : flat![slot];
+		const initial = at(rows[offset(start)]);
+		if (initial.kind !== 'path') return;
 		// Bound backing store memory for interleaved documents and high DPI displays.
-		const w = Math.ceil(area.width * area.pixels), h = Math.ceil(area.height * area.pixels);
+		const { pixels } = area;
+		const w = Math.ceil(area.width * pixels), h = Math.ceil(area.height * pixels);
 		if (this.used >= 8 || w > 8192 || h > 8192 || (this.used + 1) * w * h > 16 * 1024 * 1024) return undefined;
 		let layer = this.layers[this.used]?.parentId === parent?.id ? this.layers[this.used] : undefined;
 		const draws: Draw[] = [];
-		if (!shapes) this.directDraws(draws, start, area, layer);
-		else for (let i = start; i < shapes.length; i++) {
-			const shape = shapes[i];
-			const previous = layer?.previous(i - start, area);
-			if (previous && previous.shape === shape) {
-				const entry = scene.entry(shape.id);
-				if (previous.world === (entry.worldFrame ?? entry.world)) {
-					draws.push(previous);
-					continue;
+		const end = offsets?.length ?? rows.length / 11 - first;
+		for (let j = start; j < end; j++) {
+			const i = offset(j), slot = rows[i], item = at(slot);
+			if (item.kind !== 'path') break;
+			const source = board?.positions.get(slot) ?? item;
+			const x = (rows[i + 1] - area.x) * pixels, y = (rows[i + 2] - area.y) * pixels;
+			const a = rows[i + 5] * pixels, b = rows[i + 6] * pixels;
+			const previous = layer?.previous(draws.length, area);
+			// The same leaf can move when only an ancestor was edited.
+			if (previous?.source === source && previous.x === x && previous.y === y && previous.a === a && previous.b === b) {
+				draws.push(previous);
+				continue;
+			}
+			const leaf = item instanceof NativeLeaf ? item : NativeLeaf.get(item);
+			let compiled: { shape: Paint; path: Path2D; };
+			if (leaf) {
+				let path = this.compiled.get(leaf);
+				if (!path) {
+					path = compileNative(leaf, rows[i + 3], rows[i + 4]);
+					this.compiled.set(leaf, path);
 				}
+				compiled = path;
+			} else {
+				if (item instanceof NativeLeaf || !eligible(item)) break;
+				compiled = this.path(item);
 			}
-			if (!eligible(shape)) break;
-			const key = pathGeometryKey(shape);
-			let geometry = this.geometry.get(key);
-			if (!geometry || geometry.shape !== shape && !sameCanvasPathGeometry(geometry.shape, shape)) {
-				geometry = compile(shape);
-				this.geometry.set(key, geometry);
-			}
-			draws.push(place(geometry, shape, scene, area));
+			draws.push({
+				shape: compiled.shape, path: compiled.path, source, x, y, a, b,
+				left: Math.floor((rows[i + 7] - area.x) * pixels) - 1, top: Math.floor((rows[i + 8] - area.y) * pixels) - 1,
+				right: Math.ceil((rows[i + 9] - area.x) * pixels) + 1, bottom: Math.ceil((rows[i + 10] - area.y) * pixels) + 1,
+			});
 		}
 		if (!draws.length) return undefined;
 		if (!layer) {
@@ -284,7 +258,6 @@ export class CanvasPathLayers {
 		}
 		this.used++;
 		layer.render(draws, area, parent, scene);
-		const id = shapes ? shapes[start].id : native!.board.leaves[native!.rows[(start + native!.board.start) * 11] - native!.board.start].id;
-		return { id, element: layer.element, count: draws.length };
+		return { id: initial.id, element: layer.element, count: draws.length };
 	}
 }

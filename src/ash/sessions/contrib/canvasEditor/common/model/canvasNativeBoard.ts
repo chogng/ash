@@ -1,7 +1,7 @@
 import { placeCanvasFrame } from '../canvasGeometry.js';
 import { snapshotCanvasValue } from './canvasSnapshot.js';
 import type { CanvasDocument, CanvasShape } from './canvasDocument.js';
-import { bufferedPath, CanvasPathReader, NativePath } from './canvasPathBuffer.js';
+import { bufferedPath, nativeLeaves, CanvasPathReader } from './canvasPathBuffer.js';
 import type { ShapeEntry } from './canvasShapes.js';
 import type { CanvasPath } from './canvasVector.js';
 
@@ -33,6 +33,7 @@ export class NativeRange {
 /** A slot is a reference into the ASH4 field stream. Only explicit object
  * reads allocate the frozen editor shape and install contour accessors. */
 export class NativeLeaf {
+	static get(shape: CanvasShape): NativeLeaf | undefined { return nativeLeaves.get(shape); }
 	private resolved?: CanvasShape;
 	constructor(readonly range: NativeRange, readonly offset: number, readonly control: number) { }
 
@@ -46,7 +47,6 @@ export class NativeLeaf {
 		for (let i = 1; i < this.contours; i++) count += this.count(i);
 		return count * 6;
 	}
-	at(index: number): number { return this.range.controls[this.control + index]; }
 	get fill(): string { return this.range.text(this.offset + 7); }
 	get fillRule(): CanvasPath['fillRule'] { return this.range.text(this.offset + 8) as CanvasPath['fillRule'] || undefined; }
 	get closed(): boolean { return this.range.fields[this.offset + 9] === 2 << 28; }
@@ -57,6 +57,28 @@ export class NativeLeaf {
 		return { x: range.number(offset + 2), y: range.number(offset + 3), width: range.number(offset + 4), height: range.number(offset + 5), rotation: range.number(offset + 6) };
 	}
 
+	/** Rich containers need stable child identities, but layout reads only
+	 * local scalars. Share descriptors across all slots of the same kind. */
+	view(): CanvasShape {
+		const { id, kind } = this;
+		const { x, y, width, height, rotation } = this.frame;
+		const view = { id, x, y, width, height, rotation };
+		Object.defineProperty(view, 'fill', fillField);
+		if (kind === 'path') {
+			if (this.fillRule) Object.defineProperty(view, 'fillRule', fillRuleField);
+			if (this.contours) Object.defineProperty(view, 'subpaths', subpathsField);
+		}
+		Object.assign(view, { kind });
+		if (kind === 'path') {
+			Object.defineProperty(view, 'nodes', nodesField);
+			Object.defineProperty(view, 'closed', closedField);
+			Object.defineProperty(view, 'strokeWidth', strokeWidthField);
+		}
+		const shape = Object.freeze(view) as CanvasShape;
+		nativeLeaves.set(shape, this);
+		return shape;
+	}
+
 	read(): CanvasShape {
 		if (this.resolved) return this.resolved;
 		const style = { id: this.id, ...this.frame, fill: this.fill };
@@ -65,9 +87,20 @@ export class NativeLeaf {
 		for (let i = 1; i < this.contours; i++) counts.push(this.count(i));
 		const fillRule = this.fillRule;
 		const reader = new CanvasPathReader(this.range.controls.subarray(this.control));
-		return this.resolved = reader.readNative(new NativePath({ ...style, ...(fillRule && { fillRule }) }, this.closed, this.strokeWidth, counts, !!this.contours));
+		return this.resolved = reader.readNative({ ...style, ...(fillRule && { fillRule }) }, this.closed, this.strokeWidth, counts, !!this.contours);
 	}
 }
+
+function field(read: (leaf: NativeLeaf) => unknown): PropertyDescriptor {
+	return { enumerable: true, get(this: CanvasShape) { return read(NativeLeaf.get(this)!); } };
+}
+
+const fillField = field(l => l.fill);
+const fillRuleField = field(l => l.fillRule);
+const subpathsField = field(l => (l.read() as CanvasPath).subpaths);
+const nodesField = field(l => (l.read() as CanvasPath).nodes);
+const closedField = field(l => l.closed);
+const strokeWidthField = field(l => l.strokeWidth);
 
 // Keep normal array semantics for export, tools and explicit tree operations.
 // A frozen accessor array also works with structured clone and Object.keys.
@@ -75,6 +108,25 @@ function indexed<T>(length: number, read: (slot: number) => T): readonly T[] {
 	const items = new Array<T>(length);
 	for (let i = 0; i < length; i++) Object.defineProperty(items, i, { enumerable: true, get: () => read(i) });
 	return Object.freeze(items);
+}
+
+export function lazyEntries(length: number, read: (slot: number) => ShapeEntry): readonly ShapeEntry[] {
+	return new Proxy(new Array<ShapeEntry>(length), {
+		get: (target, key, receiver) => {
+			if (typeof key === 'string' && +key < target.length && +key >= 0 && String(+key) === key && Number.isInteger(+key)) return read(+key);
+			return Reflect.get(target, key, receiver);
+		},
+		has: (target, key) => typeof key === 'string' && +key >= 0 && +key < target.length && String(+key) === key && Number.isInteger(+key) || Reflect.has(target, key),
+	});
+}
+
+export function selectedEntries(index: { readonly byId: ReadonlyMap<string, number>; entry(slot: number): ShapeEntry; }, ids: ReadonlySet<string>): ShapeEntry[] {
+	const slots: number[] = [];
+	for (const id of ids) {
+		const slot = index.byId.get(id);
+		if (slot !== undefined) slots.push(slot);
+	}
+	return slots.sort((a, b) => a - b).map(i => index.entry(i));
 }
 
 type Leaf = NativeLeaf | Image;
@@ -98,13 +150,7 @@ export class NativeBoard {
 	get entries(): readonly ShapeEntry[] {
 		// A pane can update without reading a single entry. Defer even the
 		// array accessors until a caller asks for the editing projection.
-		return this.all ??= new Proxy(new Array<ShapeEntry>(this.length), {
-			get: (target, key, receiver) => {
-				if (typeof key === 'string' && +key < target.length && +key >= 0 && String(+key) === key && Number.isInteger(+key)) return this.entry(+key);
-				return Reflect.get(target, key, receiver);
-			},
-			has: (target, key) => typeof key === 'string' && +key >= 0 && +key < target.length && String(+key) === key && Number.isInteger(+key) || Reflect.has(target, key),
-		});
+		return this.all ??= lazyEntries(this.length, i => this.entry(i));
 	}
 	get byId(): ReadonlyMap<string, number> {
 		if (!this.index) {
@@ -152,12 +198,7 @@ export class NativeBoard {
 	}
 
 	selection(ids: ReadonlySet<string>): ShapeEntry[] {
-		const slots: number[] = [];
-		for (const id of ids) {
-			const slot = this.byId.get(id);
-			if (slot !== undefined) slots.push(slot);
-		}
-		return slots.sort((a, b) => a - b).map(i => this.entry(i));
+		return selectedEntries(this, ids);
 	}
 
 	// A drag sample, commit and undo can all address the same changed slot.
