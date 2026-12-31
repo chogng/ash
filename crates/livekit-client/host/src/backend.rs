@@ -147,9 +147,12 @@ impl MediaRoom {
     ) -> Result<Self, MediaError> {
         livekit_client::validate_url(server_url)?;
         crate::transport::install()?;
-        let (rtc, join, receiver) = timeout(DEADLINE, RtcTransport::connect(server_url, token))
-            .await
-            .map_err(|_| MediaError::Timeout)??;
+        let (rtc, join, receiver) = timeout(
+            DEADLINE,
+            RtcTransport::connect(server_url, token, publish != AudioPublication::Meeting),
+        )
+        .await
+        .map_err(|_| MediaError::Timeout)??;
         let rtc = Arc::new(rtc);
         let (event_tx, events) = mpsc::channel(64);
         let (audio_tx, audio) = mpsc::channel(128);
@@ -157,7 +160,11 @@ impl MediaRoom {
         let (stop, stopped) = oneshot::channel();
         let (ready, connected) = oneshot::channel();
         let mut required = HashSet::from([proto::SignalTarget::Subscriber]);
-        if publish != AudioPublication::SubscribeOnly {
+        let publishes = matches!(
+            publish,
+            AudioPublication::Microphone | AudioPublication::Agent
+        );
+        if publishes {
             required.insert(proto::SignalTarget::Publisher);
         }
         let pending: Publications = Arc::new(Mutex::new(HashMap::new()));
@@ -202,7 +209,7 @@ impl MediaRoom {
             screen_worker: None,
             screen_cleanup: None,
         };
-        if publish != AudioPublication::SubscribeOnly {
+        if publishes {
             let name = if publish == AudioPublication::Agent {
                 "agent"
             } else {

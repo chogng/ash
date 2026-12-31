@@ -224,6 +224,11 @@ impl CallClient {
             .await
     }
 
+    /// Only the call owner in App Server handles the private recorder lease and media ticket.
+    pub async fn meeting<T: DeserializeOwned>(&self, body: Value) -> Result<T, CallError> {
+        self.member_request("meeting", body).await
+    }
+
     async fn member_request<T: DeserializeOwned>(
         &self,
         operation: &str,

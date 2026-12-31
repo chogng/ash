@@ -52,6 +52,7 @@ pub(super) enum WorkspaceCollabAsyncMethod {
     DirectoryGrantsForget,
     Call(ClientMethod),
     Channel(ClientMethod),
+    MeetingGenerate(ClientMethod),
     GitHubSandbox,
     GitHub(ClientMethod),
     GitHubAccount(ClientMethod),
@@ -233,6 +234,17 @@ async fn dispatch_async<'r>(
                 .call_processor()
                 .call_operation(connection, method, &request.params)
                 .await
+        }
+        WorkspaceCollabAsyncMethod::MeetingGenerate(method) => {
+            super::super::meeting_summary::generate(
+                method,
+                &server.channels,
+                connection,
+                &request.params,
+                server.model.as_ref(),
+                cancellation,
+            )
+            .await
         }
         WorkspaceCollabAsyncMethod::Channel(method) => {
             channel_operations::execute(&server.channels, connection, method, &request.params).await

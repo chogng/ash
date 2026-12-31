@@ -26,6 +26,15 @@ pub(super) async fn execute(
         ));
     }
     match method {
+        ClientMethod::MeetingAssign => result(
+            &account
+                .assign_meeting(decode(params)?)
+                .await
+                .map_err(failure)?,
+        ),
+        ClientMethod::MeetingHistory => {
+            result(&account.meetings(decode(params)?).await.map_err(failure)?)
+        }
         ClientMethod::ChannelMessages => {
             result(&account.messages(decode(params)?).await.map_err(failure)?)
         }
@@ -69,7 +78,7 @@ pub(super) async fn execute(
         _ => Err(RpcError::new(-32601, AppServerErrorName::MethodNotFound)),
     }
 }
-fn failure(error: ChannelError) -> RpcError {
+pub(super) fn failure(error: ChannelError) -> RpcError {
     let name = match error {
         ChannelError::Invalid => AppServerErrorName::ChannelInvalid,
         ChannelError::Denied => AppServerErrorName::ChannelDenied,

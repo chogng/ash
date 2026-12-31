@@ -7,6 +7,8 @@ pub enum AudioPublication {
     Microphone,
     Agent,
     SubscribeOnly,
+    /// Passive recorder. The meeting authority selects microphone tracks on the SFU.
+    Meeting,
 }
 
 /// Decoded mono PCM at 48 kHz, with its authenticated transport source preserved.

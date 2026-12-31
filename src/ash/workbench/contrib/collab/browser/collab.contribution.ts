@@ -13,11 +13,22 @@ import { ViewContainerLocation, type WorkbenchViewRegistry, ViewsRegistry } from
 import { IViewsService } from '../../../services/views/common/viewsService.js';
 import { registerEditorPane } from '../../../browser/editor.js';
 import { EditorPaneMatch } from '../../../browser/parts/editor/editorPane.js';
-import { CHANNEL_NOTES_EDITOR_ID, CHANNEL_NOTES_SCHEME, CHANNELS_VIEW_ID, COLLAB_CONTAINER_ID } from '../common/collab.js';
+import { CHANNEL_NOTES_EDITOR_ID, CHANNEL_NOTES_SCHEME, CHANNELS_VIEW_ID, COLLAB_CONTAINER_ID, MEETING_EDITOR_ID, MEETING_SCHEME } from '../common/collab.js';
 import { CollabViewPane } from './collabViewPane.js';
 import { registerCallActions } from '../../call/browser/call.contribution.js';
 import { CallsFocusedContext } from '../../call/browser/callWidget.js';
 
+
+registerEditorPane({
+	id: MEETING_EDITOR_ID,
+	name: localize('meeting.editor', 'Meeting notes'),
+	canOpen: input => input.resource.scheme === MEETING_SCHEME ? EditorPaneMatch.Default : EditorPaneMatch.None,
+	create: async options => {
+		if (!options.instantiationService) throw new Error('Meetings require Workbench services');
+		const { MeetingEditor } = await import('./meetingEditor.js');
+		return options.instantiationService.createInstance(MeetingEditor);
+	},
+});
 
 registerEditorPane({
 	id: CHANNEL_NOTES_EDITOR_ID,

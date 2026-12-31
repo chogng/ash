@@ -10,6 +10,7 @@ import { DisposableTracker, installDisposableTracker } from '../../../../base/co
 class Transport implements AppServerTransport {
 	private readonly listeners = new Map<string, Set<(value: unknown) => void>>();
 	public readonly pending: number[] = [];
+	public readonly meetings: { method: string; params: unknown; }[] = [];
 	public readonly documentRequests: CallDocumentParams[] = [];
 	public status: CallStatus = { resourceId: '', sequence: 1, connection: 'connected', call: { id: 'call', revision: 1, mediaEpoch: 1, mediaRoom: 'room', mediaState: { state: 'ready' }, members: [{ id: 'owner', role: 'owner' }], documents: [] }, memberId: 'owner', participants: [], muted: true, deafened: false, microphoneAllowed: true, screenSharing: false, error: null };
 	public on(event: string, listener: (value: unknown) => void): void { const listeners = this.listeners.get(event) ?? new Set(); listeners.add(listener); this.listeners.set(event, listeners); }
@@ -50,6 +51,24 @@ class Transport implements AppServerTransport {
 			} satisfies Omit<ServerCapabilities, 'contracts'>;
 			result = { serverInfo: { name: 'ash-app-server', version: '1' }, protocolVersion: { major: APP_SERVER_PROTOCOL_MAJOR }, schemaHash: APP_SERVER_SCHEMA_HASH, capabilities: { ...capabilities, contracts: { memoryDiagnostics: { version: 1 } } }, slashCommands: [] } satisfies InitializeResult;
 		} else if (request.method === 'call/start') { this.status.resourceId = request.params.resourceId; result = this.status; }
+		else if (request.method === 'meeting/control' || request.method === 'meeting/history') {
+			this.meetings.push({ method: request.method, params: request.params });
+			result = { meetings: [], segments: [], hasMore: false };
+		}
+		else if (request.method === 'meeting/ask' || request.method === 'meeting/ask/cancel' || request.method === 'meeting/assign') {
+			this.meetings.push({ method: request.method, params: request.params });
+			if (request.method === 'meeting/ask' && this.meetings.length > 1) { this.pending.push(request.id); return; }
+			result = request.method === 'meeting/ask' ? { items: [{ kind: 'summary', text: 'Tuesday', sources: [3] }] }
+				: request.method === 'meeting/assign' ? { assignments: [{ version: 1, itemIndex: 2, memberId: 'me', claimId: 'claim', started: false }] } : null;
+		}
+		else if (request.method === 'meeting/summarize' || request.method === 'meeting/summarize/cancel') {
+			this.meetings.push({ method: request.method, params: request.params });
+			if (request.method === 'meeting/summarize' && this.meetings.length > 1) { this.pending.push(request.id); return; }
+			result = request.method === 'meeting/summarize' ? {
+				version: 1, fromSequence: 2, throughSequence: 3, createdAt: 123,
+				items: [{ kind: 'decision', text: 'Ship Tuesday.', sources: [3] }],
+			} : null;
+		}
 		else if (request.method === 'call/document') {
 			const params = request.params as CallDocumentParams;
 			this.documentRequests.push(params);
@@ -133,6 +152,86 @@ test('static shares keep the last frame without repainting or overlapping screen
 	tracker.assertNoLeaks();
 });
 
+test('meeting history is independent of media and consent uses only the current call resource', async () => {
+	const transport = new Transport();
+	const client = new AppServerProtocolClient(transport);
+	await client.connect();
+	const service = new AppServerCallService(client);
+	try {
+		const query = { serverUrl: 'https://example.test', spaceId: 'space', channelId: 'channel', meetingId: null, after: 0, before: 0 };
+		assert.deepEqual(await service.meetingHistory(query), { meetings: [], segments: [], hasMore: false });
+		assert.equal(service.state, undefined);
+		transport.status.call.channelId = 'channel';
+		await service.start({ type: 'local' });
+		const action = { type: 'consent' as const, meetingId: 'first', accept: true };
+		await service.meeting(action);
+		assert.deepEqual(transport.meetings, [
+			{ method: 'meeting/history', params: query },
+			{ method: 'meeting/control', params: { resourceId: transport.status.resourceId, action } },
+		]);
+	} finally { service.dispose(); client.dispose(); }
+});
+
+test('meeting Q&A cancellation and assignment requests remain scoped to the user and operation', async () => {
+	const transport = new Transport();
+	const client = new AppServerProtocolClient(transport);
+	await client.connect();
+	const service = new AppServerCallService(client);
+	try {
+		const ref = { serverUrl: 'https://example.test', channelId: 'channel', spaceId: 'space', meetingId: 'meeting', memberId: 'me' };
+		const question = { ...ref, fromSequence: 1, throughSequence: 3, question: 'When?' };
+		const answer = await service.askMeeting(question, new AbortController().signal);
+		assert.deepEqual(answer, [{ kind: 'summary', text: 'Tuesday', sources: [3] }]);
+		const claim = { ...ref, version: 1, itemIndex: 2, claimId: 'claim', change: 'claim' as const, operationId: 'op' };
+		const assignments = await service.assignMeeting(claim);
+		assert.equal(assignments[0].memberId, 'me');
+		assert.deepEqual(transport.meetings[1], { method: 'meeting/assign', params: claim });
+		const controller = new AbortController();
+		const pending = service.askMeeting(question, controller.signal);
+		await delay(0);
+		controller.abort();
+		transport.reply(transport.pending.shift()!, { items: answer });
+		await assert.rejects(pending);
+		const { operationId } = transport.meetings[2].params as { operationId: string; };
+		assert.ok(operationId);
+		assert.deepEqual(transport.meetings[3], { method: 'meeting/ask/cancel', params: { operationId } });
+	} finally { service.dispose(); client.dispose(); }
+});
+
+test('meeting minutes send only a range and cancellation targets the running operation', async () => {
+	const transport = new Transport();
+	const client = new AppServerProtocolClient(transport);
+	await client.connect();
+	const service = new AppServerCallService(client);
+	try {
+		const query = { serverUrl: 'https://example.test', spaceId: 'space', channelId: 'channel', meetingId: 'meeting', expectedVersion: 0, fromSequence: 2, throughSequence: 3 };
+		const saved = await service.summarizeMeeting(query, new AbortController().signal);
+		assert.deepEqual(saved.items, [{ kind: 'decision', text: 'Ship Tuesday.', sources: [3] }]);
+		const controller = new AbortController();
+		const retry = service.summarizeMeeting({ ...query, expectedVersion: 1 }, controller.signal);
+		await delay(0);
+		controller.abort();
+		// The protocol keeps the request slot until the original operation replies.
+		transport.reply(transport.pending.shift()!, saved);
+		await assert.rejects(retry);
+		await delay(0);
+		const [first, second, cancel] = transport.meetings;
+		const { operationId } = second.params as { operationId: string; };
+		assert.ok(operationId && operationId !== (first.params as { operationId: string; }).operationId);
+		assert.deepEqual(second, { method: 'meeting/summarize', params: { ...query, expectedVersion: 1, operationId } });
+		assert.deepEqual(cancel, { method: 'meeting/summarize/cancel', params: { operationId } });
+
+		const closing = service.summarizeMeeting(query, new AbortController().signal);
+		await delay(0);
+		service.dispose();
+		transport.reply(transport.pending.shift()!, saved);
+		await assert.rejects(closing);
+		assert.equal(transport.meetings.at(-1)?.method, 'meeting/summarize/cancel');
+		await assert.rejects(service.summarizeMeeting(query, new AbortController().signal));
+		assert.equal(transport.meetings.length, 5);
+	} finally { service.dispose(); client.dispose(); }
+});
+
 test('call document changes use the resource and current revision and expose only domain references', async () => {
 	const transport = new Transport();
 	const client = new AppServerProtocolClient(transport);
@@ -173,7 +272,7 @@ test('desktop screen sockets retire on reconnect and reject stale frames and unk
 	const original = Object.getOwnPropertyDescriptor(globalThis, 'WebSocket');
 	const sockets: Socket[] = [];
 	class Socket {
-		public onmessage: ((event: { data: ArrayBuffer }) => void) | undefined;
+		public onmessage: ((event: { data: ArrayBuffer; }) => void) | undefined;
 		public closed = false;
 		public acks = 0;
 		constructor(public readonly url: string, public readonly protocol: string) { sockets.push(this); }

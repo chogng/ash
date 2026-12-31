@@ -45,6 +45,7 @@ type Reply = oneshot::Sender<Result<CallStatus, Failure>>;
 
 pub(super) struct Session {
     pub media: PathBuf,
+    pub meeting: Option<super::meeting::MeetingTask>,
     pub client: CallClient,
     pub state: Arc<Mutex<CallStatus>>,
     pub screens: Arc<Mutex<livekit_client::ScreenTracks>>,
@@ -87,7 +88,7 @@ pub(super) struct Calls {
     executor: tokio::runtime::Handle,
     pub sessions: Mutex<BTreeMap<(u64, String), Session>>,
     local: tokio::sync::Mutex<Weak<LocalDeployment>>,
-    network_policy: OutboundNetworkPolicy,
+    pub(super) network_policy: OutboundNetworkPolicy,
 }
 
 impl Calls {
@@ -398,6 +399,7 @@ impl Calls {
             .insert(
                 (owner, params.resource_id),
                 Session {
+                    meeting: None,
                     media,
                     client,
                     fingerprint,

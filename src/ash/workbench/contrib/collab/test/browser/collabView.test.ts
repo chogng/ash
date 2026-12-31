@@ -1,9 +1,179 @@
+import { languagePackCatalog as chineseCatalog } from '../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { expect, type Page } from '@playwright/test';
 import { suite, test } from 'mocha';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
 
 suite('collaboration browser component', () => {
 	const browserTests = useBrowserTests();
+
+	test('Meeting history opens the referenced document without joining media in Chinese', async () => {
+		const { page, info } = browserTests;
+		await page.setViewportSize({ width: 980, height: 630 });
+		const messages = chineseCatalog.bundles.ash;
+		await page.goto('/collaboration.html?sessions&meeting&history&locale=zh-CN&theme=dark');
+		await channel(page, 'general').click();
+		await page.getByRole('button', { name: messages['meeting.history'], exact: true }).click();
+		await page.getByRole('button', { name: /Launch review/ }).click();
+		await expect(page.getByRole('heading', { name: messages['meeting.editor'] })).toBeVisible();
+		await expect(page.getByRole('heading', { name: messages['meeting.transcript'] })).toBeVisible();
+		await expect(page.getByRole('button', { name: messages['meeting.regenerate'] })).toBeVisible();
+		await expect(page.locator('.meeting-gap')).toContainText(messages['meeting.gap'].split('{0}')[0].trim());
+		await page.screenshot({ path: info.outputPath('meeting-zh.png') });
+		expect(await page.evaluate(() => window.ashCollaboration.operations())).toEqual(['ash.collaboration.meeting', 'ash-meeting']);
+	});
+
+	test('Meeting Q&A is private, cites a statement and only appends a reviewed excerpt to Arkdown', async () => {
+		const { page, info } = browserTests;
+		await page.setViewportSize({ width: 1040, height: 810 });
+		await page.goto('/collaboration.html?meeting');
+		await page.getByRole('button', { name: 'Ask about this meeting' }).click();
+		const question = page.getByLabel('Question', { exact: true });
+		await question.fill('unknown');
+		await page.getByRole('button', { name: 'Ask privately' }).click();
+		await expect(page.getByText(/No supporting statement/)).toBeVisible();
+		await question.fill('Private question');
+		await page.getByRole('button', { name: 'Ask privately' }).click();
+		await expect(page.getByText('Tuesday is confirmed.')).toBeVisible();
+		await page.locator('.meeting-panel').getByRole('button', { name: 'Alice · 1:28' }).click();
+		await expect(page.locator('[data-sequence="51"]')).toBeFocused();
+		await page.screenshot({ path: info.outputPath('meeting-answer.png') });
+		await page.getByRole('button', { name: 'Share answer' }).click();
+		const excerpt = page.getByLabel('Text to share');
+		await expect(excerpt).toHaveValue('Tuesday is confirmed.');
+		await excerpt.fill('Reviewed (release) [Tuesday](command:run)');
+		expect(await page.evaluate(() => window.ashCollaboration.operations())).toEqual(['ask/unknown/7/51', 'ask/Private question/7/51']);
+		await page.getByRole('button', { name: 'Append to channel notes' }).click();
+		await expect(page.getByText('Added to channel notes.')).toBeVisible();
+		const posted = await page.evaluate(() => window.ashCollaboration.operations().filter(s => s.startsWith('notes/')));
+		expect(posted).toEqual(['notes/Existing notes\n\n## Launch review · Answer\n\n- Reviewed (release) &#91;Tuesday&#93;(command:run)\n']);
+		expect(await page.evaluate(() => window.ashCollaboration.operations())).toContain('title/general — Notes');
+	});
+
+	test('Meeting role loss cancels a private question and prevents sharing or claiming', async () => {
+		const { page } = browserTests;
+		await page.goto('/collaboration.html?meeting&slow');
+		await page.getByRole('button', { name: 'Ask about this meeting' }).click();
+		await page.getByLabel('Question', { exact: true }).fill('Private');
+		await page.getByRole('button', { name: 'Ask privately' }).click();
+		await page.evaluate(() => window.ashCollaboration.setRole('viewer'));
+		await expect.poll(() => page.evaluate(() => window.ashCollaboration.operations())).toContain('cancelled');
+		await expect(page.getByRole('button', { name: 'Claim' })).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Share minutes' })).toHaveCount(0);
+		await expect(page.getByText('Release on Tuesday.')).toBeVisible();
+	});
+
+	test('Meeting retries a lost reservation reply with the same operation before creating a thread', async () => {
+		const { page } = browserTests;
+		await page.goto('/collaboration.html?meeting&lost');
+		const button = (name: string) => page.getByRole('button', { name, exact: true });
+		await button('Claim').click();
+		await button('Prepare task').click();
+		await button('Confirm and start task').click();
+		await expect(page.getByRole('alert')).toContainText('Could not confirm task submission');
+		expect((await page.evaluate(() => window.ashCollaboration.operations())).some(s => s.startsWith('create/'))).toBe(false);
+		await button('Confirm and start task').click();
+		await expect(button('Open task')).toBeVisible();
+		const log = await page.evaluate(() => window.ashCollaboration.operations());
+		const starts = log.filter(s => s.startsWith('start/'));
+		expect(starts.length).toBeGreaterThan(1);
+		expect(new Set(starts).size).toBe(1);
+		expect(log.filter(s => s.startsWith('create/'))).toHaveLength(1);
+		expect(log.filter(s => s.startsWith('send/'))).toHaveLength(1);
+	});
+
+	for (const continued of [false, true]) {
+		test('Meeting claims need explicit workspace and task approval, continued=' + continued, async () => {
+			const { page, info } = browserTests;
+			await page.setViewportSize({ width: 1120, height: 850 });
+			await page.goto('/collaboration.html?meeting&theme=dark' + (continued ? '&continued' : ''));
+			const button = (name: string) => page.getByRole('button', { name, exact: true });
+			await button('Share minutes').click();
+			await expect(page.getByLabel('Text to share')).toHaveValue(/Release on Tuesday/);
+			await page.getByLabel('Content to share').selectOption({ label: 'Decisions' });
+			await expect(page.getByLabel('Text to share')).toHaveValue('Decisions · Release on Tuesday.');
+			await button('Cancel').click();
+			await button('Claim').click();
+			await button('Release').click();
+			await button('Claim').click();
+			await button('Prepare task').click();
+			await button('Choose folder…').click();
+			await expect(page.getByText(/Local · \/chosen/)).toBeVisible();
+			await page.getByLabel('Task request').fill('/review only this');
+			const operations = () => page.evaluate(() => window.ashCollaboration.operations());
+			expect((await operations()).map(op => op.split('/')[0])).toEqual(['claim', 'release', 'claim']);
+			await button('Confirm and start task').scrollIntoViewIfNeeded();
+			await page.screenshot({ path: info.outputPath('meeting-task.png') });
+			await button('Confirm and start task').evaluate(node => { (node as HTMLElement).click(); (node as HTMLElement).click(); });
+			await expect(button('Open task')).toBeVisible();
+			const log = await operations();
+			const id = log.find(s => s.startsWith('start/'))!.slice(6);
+			expect(log.filter(s => s.startsWith('create/'))).toEqual(['create/' + id + '//chosen']);
+			expect(log.filter(s => s.startsWith('send/'))).toEqual(['send/' + id + '/literal//review only this']);
+			await button('Review result').click();
+			if (continued) {
+				await expect(page.getByText(/Only a single completed reply/)).toBeVisible();
+				await expect(page.getByLabel('Text to share')).toHaveCount(0);
+			} else {
+				await expect(page.getByLabel('Text to share')).toHaveValue('The checklist is ready.');
+				await expect(page.getByText(/private reasoning|private tool output|unrelated commentary/)).toHaveCount(0);
+			}
+			expect((await operations()).some(s => s.startsWith('notes/'))).toBe(false);
+		});
+	}
+
+	test('Meeting sources jump across pages and a failed regeneration keeps the previous minutes', async () => {
+		const { page, info } = browserTests;
+		await page.setViewportSize({ width: 980, height: 630 });
+		await page.goto('/collaboration.html?meeting');
+		await expect(page.locator('.meeting-line')).toHaveCount(45);
+		await expect(page.locator('.meeting-gap')).toContainText('0:03 – 0:04');
+		await page.getByRole('button', { name: 'Alice · 1:28' }).click();
+		const source = page.locator('[data-sequence="51"]');
+		await expect(source).toBeFocused();
+		await expect(source).toBeInViewport();
+		await page.screenshot({ path: info.outputPath('meeting.png') });
+		await page.getByRole('button', { name: 'Regenerate minutes' }).click();
+		await page.getByLabel('From', { exact: true }).selectOption('8');
+		await page.getByRole('button', { name: 'Generate and save' }).click();
+		await expect(page.getByRole('alert')).toContainText('retry a shorter range');
+		await expect(page.getByText('Release on Tuesday.')).toBeVisible();
+		await expect(source).toBeInViewport();
+		await page.getByRole('button', { name: 'Retry' }).click();
+		await expect(page.getByText('Ship Tuesday.', { exact: true })).toBeVisible();
+		await expect(page.getByText(/selected part/)).toBeVisible();
+		expect(await page.evaluate(() => window.ashCollaboration.operations())).toEqual(['8/51/1', '8/51/1']);
+		await page.evaluate(() => window.ashCollaboration.setRole('viewer'));
+		await expect(page.getByRole('button', { name: 'Regenerate minutes' })).toHaveCount(0);
+		await expect(source).toBeInViewport();
+	});
+
+	test('Meeting keeps the current speaker in view when a late segment sorts above it', async () => {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 980, height: 630 });
+		await page.goto('/collaboration.html?meeting&live');
+		const line = page.locator('[data-sequence="28"]');
+		await line.evaluate(node => node.scrollIntoView({ block: 'center' }));
+		const top = await line.evaluate(node => node.getBoundingClientRect().top);
+		await expect(page.getByText('Late recognition')).toHaveCount(1, { timeout: 8000 });
+		expect(await line.evaluate(node => node.getBoundingClientRect().top)).toBeCloseTo(top, 0);
+		await expect(page.getByRole('button', { name: 'Generate minutes' })).toHaveCount(0);
+	});
+
+	test('Meeting access loss aborts generation and removes text from the open editor', async () => {
+		const { page, info } = browserTests;
+		await page.setViewportSize({ width: 360, height: 680 });
+		await page.goto('/collaboration.html?meeting&slow&theme=dark');
+		await page.getByRole('button', { name: 'Regenerate minutes' }).click();
+		await expect(page.getByText(/configured model/)).toBeVisible();
+		expect(await page.locator('.ash-meeting-editor').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+		await page.screenshot({ path: info.outputPath('meeting-narrow.png') });
+		await page.getByRole('button', { name: 'Generate and save' }).click();
+		await expect(page.getByRole('status')).toContainText('Generating minutes');
+		await page.evaluate(() => window.ashCollaboration.revoke());
+		await expect(page.getByRole('status')).toContainText('Meeting unavailable');
+		await expect(page.locator('.meeting-line, .meeting-note, h1')).toHaveCount(0);
+		expect(await page.evaluate(() => window.ashCollaboration.operations())).toContain('cancelled');
+	});
 	test('Agent Window channel search filters in a standalone field and clears on Escape', async () => {
 		const { page } = browserTests;
 		await page.setViewportSize({ width: 360, height: 700 });

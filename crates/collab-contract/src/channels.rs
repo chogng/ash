@@ -238,3 +238,235 @@ pub struct ChannelMessagePage {
     pub messages: Vec<ChannelMessage>,
     pub has_more: bool,
 }
+
+/// Controls are explicitly scoped to one meeting, even when a channel reuses its call.
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum MeetingAction {
+    Read {
+        meeting_id: Option<String>,
+        #[ts(type = "number")]
+        after: u64,
+    },
+    Start {
+        operation_id: String,
+        title: String,
+    },
+    Consent {
+        meeting_id: String,
+        accept: bool,
+    },
+    Pause {
+        meeting_id: String,
+    },
+    Resume {
+        meeting_id: String,
+    },
+    Stop {
+        meeting_id: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum MeetingState {
+    Waiting,
+    Starting,
+    Recording,
+    Paused,
+    Ended,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MeetingParams {
+    pub resource_id: String,
+    pub action: MeetingAction,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MeetingHistoryParams {
+    pub space_id: String,
+    pub channel_id: String,
+    pub server_url: String,
+    pub meeting_id: Option<String>,
+    #[ts(type = "number")]
+    pub after: u64,
+    #[ts(type = "number")]
+    pub before: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MeetingSegment {
+    #[ts(type = "number")]
+    pub sequence: u64,
+    pub member_id: String,
+    pub speaker: String,
+    #[ts(type = "number")]
+    pub start_ms: u64,
+    #[ts(type = "number")]
+    pub end_ms: u64,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MeetingInfo {
+    pub id: String,
+    #[ts(type = "number")]
+    pub ordinal: u64,
+    pub title: String,
+    pub host: String,
+    #[ts(type = "number")]
+    pub started_at: u64,
+    #[ts(type = "number")]
+    pub ended_at: u64,
+    pub state: MeetingState,
+    pub confirmed: bool,
+    pub can_manage: bool,
+    pub pending: u32,
+    pub can_read: bool,
+    pub failure: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MeetingPage {
+    pub meetings: Vec<MeetingInfo>,
+    pub segments: Vec<MeetingSegment>,
+    pub has_more: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub minutes: Option<MeetingMinutes>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub gaps: Option<Vec<MeetingGap>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reader_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub assignments: Option<Vec<MeetingAssignment>>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MeetingQuestionParams {
+    pub server_url: String,
+    pub space_id: String,
+    pub channel_id: String,
+    pub meeting_id: String,
+    pub member_id: String,
+    pub operation_id: String,
+    pub question: String,
+    #[ts(type = "number")]
+    pub from_sequence: u64,
+    #[ts(type = "number")]
+    pub through_sequence: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MeetingAnswer {
+    pub items: Vec<MeetingNote>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MeetingAssignments {
+    pub assignments: Vec<MeetingAssignment>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MeetingAssignment {
+    pub version: u32,
+    pub item_index: u32,
+    pub member_id: String,
+    pub claim_id: String,
+    pub started: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum MeetingAssignmentChange {
+    Claim,
+    Release,
+    Start,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MeetingAssignmentParams {
+    pub server_url: String,
+    pub space_id: String,
+    pub channel_id: String,
+    pub meeting_id: String,
+    pub member_id: String,
+    pub version: u32,
+    pub item_index: u32,
+    pub claim_id: String,
+    pub change: MeetingAssignmentChange,
+    pub operation_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MeetingGap {
+    #[ts(type = "number")]
+    pub start_ms: u64,
+    #[ts(type = "number")]
+    pub end_ms: u64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum MeetingNoteKind {
+    Summary,
+    Decision,
+    Action,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MeetingNote {
+    pub kind: MeetingNoteKind,
+    pub text: String,
+    #[ts(type = "number[]")]
+    pub sources: Vec<u64>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MeetingMinutes {
+    pub version: u32,
+    #[ts(type = "number")]
+    pub created_at: u64,
+    #[ts(type = "number")]
+    pub from_sequence: u64,
+    #[ts(type = "number")]
+    pub through_sequence: u64,
+    pub items: Vec<MeetingNote>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MeetingSummaryParams {
+    pub server_url: String,
+    pub space_id: String,
+    pub channel_id: String,
+    pub meeting_id: String,
+    pub operation_id: String,
+    pub expected_version: u32,
+    #[ts(type = "number")]
+    pub from_sequence: u64,
+    #[ts(type = "number")]
+    pub through_sequence: u64,
+}

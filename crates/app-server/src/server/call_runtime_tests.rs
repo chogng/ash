@@ -253,6 +253,7 @@ impl RunningCall {
         calls.sessions.lock().unwrap().insert(
             (owner, "resource".into()),
             Session {
+                meeting: None,
                 media: "unused".into(),
                 client,
                 state,

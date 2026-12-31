@@ -7,6 +7,7 @@ use rubato::audioadapter_buffers::direct::InterleavedSlice;
 pub enum AudioRate {
     Voice,
     Room,
+    Recognition,
 }
 
 impl AudioRate {
@@ -14,6 +15,7 @@ impl AudioRate {
         match self {
             Self::Voice => 24_000,
             Self::Room => 48_000,
+            Self::Recognition => 16_000,
         }
     }
 }
@@ -35,7 +37,7 @@ impl AudioResampler {
             1,
             FixedSync::Both,
         )
-        .expect("fixed 24/48 kHz mono resampling is valid");
+        .expect("fixed 16/24/48 kHz mono resampling is valid");
         let buffer = vec![0.0; engine.output_frames_max()];
         Self {
             engine,

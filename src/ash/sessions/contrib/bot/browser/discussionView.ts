@@ -166,6 +166,7 @@ export class DiscussionView extends Disposable {
 			}
 			if (room.channel) {
 				action(localize('sessions.discussions.notes', 'Shared Notes'), Lxicon.fileText, () => this.openResource('notes'));
+				action(localize('sessions.discussions.meetings', 'Meeting History'), Lxicon.clockface, () => this.openResource('history'));
 				const call = action(localize('sessions.discussions.call', 'Call'), Lxicon.voiceMode, () => this.openResource('call'));
 				call.enabled = !isArchivedDirect(room) && this.discussions.canCall;
 				if (!this.discussions.canCall) call.element.title = localize('sessions.discussions.desktopCalls', 'Channel calls are available in the desktop app.');
@@ -181,7 +182,7 @@ export class DiscussionView extends Disposable {
 		this.updateControls();
 	}
 
-	private async openResource(kind: 'notes' | 'call'): Promise<void> {
+	private async openResource(kind: 'notes' | 'call' | 'history'): Promise<void> {
 		await this.commands.executeCommand('sessions.discussions.showSpace');
 		const channel = this.room?.channel;
 		const pane = this.views.getActiveViewWithId<CollabViewPane>(CHANNELS_VIEW_ID);

@@ -48,6 +48,25 @@ pub struct Recognition {
 }
 pub struct Recognizer(ExtensionHostSupervisor, tokio::runtime::Handle);
 impl Recognizer {
+    /// A meeting opens a separate streaming decoder per active microphone.
+    /// Only use an installed package. Never capture the system default device.
+    pub async fn open_meeting(
+        home: &Path,
+        network: &http_client::OutboundNetworkSnapshot,
+    ) -> Result<Self, String> {
+        let root = home.join("dictation-models");
+        let package = crate::DictationModelManager::default()
+            .list(&root)?
+            .into_iter()
+            .find_map(|id| crate::model_package::ModelPackage::read(&root.join(id)).ok())
+            .ok_or_else(|| {
+                "Install a local dictation model in Settings before starting a meeting.".to_owned()
+            })?;
+        package
+            .recognizer(home, network, crate::LocalSpeechMode::Conversation)
+            .await
+    }
+
     pub async fn open(
         executable: &Path,
         encoder: &Path,
@@ -116,7 +135,8 @@ impl Recognizer {
         }
     }
 
-    pub(crate) async fn restart_stream(&self) -> Result<(), String> {
+    /// Create a fresh input stream after finish(), keeping the loaded model.
+    pub async fn restart_stream(&self) -> Result<(), String> {
         match self.request(Request::RestartStream).await? {
             Response::Done => Ok(()),
             Response::Recognition { .. } => Err("invalid media capability response".into()),

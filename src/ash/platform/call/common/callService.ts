@@ -33,10 +33,105 @@ export interface ScreenChunk {
 	readonly key: boolean;
 	readonly rotation: number;
 }
-export type ScreenFrame = { readonly trackId: string; readonly participantId: string } & (
-	| { readonly data: Uint8Array<ArrayBuffer>; readonly chunks?: undefined }
-	| { readonly chunks: readonly ScreenChunk[]; readonly data?: undefined }
+export type ScreenFrame = { readonly trackId: string; readonly participantId: string; } & (
+	| { readonly data: Uint8Array<ArrayBuffer>; readonly chunks?: undefined; }
+	| { readonly chunks: readonly ScreenChunk[]; readonly data?: undefined; }
 );
+export type MeetingAction =
+	| { type: 'read'; meetingId: string | null; after: number; }
+	| { type: 'start'; operationId: string; title: string; }
+	| { type: 'consent'; meetingId: string; accept: boolean; }
+	| { type: 'pause' | 'resume' | 'stop'; meetingId: string; };
+export interface MeetingInfo {
+	readonly id: string;
+	readonly ordinal: number;
+	readonly title: string;
+	readonly host: string;
+	readonly startedAt: number;
+	readonly endedAt: number;
+	readonly state: 'waiting' | 'starting' | 'recording' | 'paused' | 'ended';
+	readonly confirmed: boolean;
+	readonly canManage: boolean;
+	readonly pending: number;
+	readonly canRead: boolean;
+	readonly failure: boolean;
+}
+export interface MeetingSegment {
+	readonly sequence: number;
+	readonly memberId: string;
+	readonly speaker: string;
+	readonly startMs: number;
+	readonly endMs: number;
+	readonly text: string;
+}
+export interface MeetingNote {
+	readonly kind: 'summary' | 'decision' | 'action';
+	readonly text: string;
+	readonly sources: readonly number[];
+}
+export interface MeetingMinutes {
+	readonly version: number;
+	readonly createdAt: number;
+	readonly fromSequence: number;
+	readonly throughSequence: number;
+	readonly items: readonly MeetingNote[];
+}
+export interface MeetingGap {
+	readonly startMs: number;
+	readonly endMs: number;
+}
+export interface MeetingSummaryQuery {
+	readonly serverUrl: string;
+	readonly spaceId: string;
+	readonly channelId: string;
+	readonly meetingId: string;
+	readonly expectedVersion: number;
+	readonly fromSequence: number;
+	readonly throughSequence: number;
+}
+export interface MeetingReference {
+	readonly serverUrl: string;
+	readonly spaceId: string;
+	readonly channelId: string;
+	readonly meetingId: string;
+	readonly memberId: string;
+}
+export interface MeetingQuestion extends MeetingReference {
+	readonly question: string;
+	readonly fromSequence: number;
+	readonly throughSequence: number;
+}
+export interface MeetingAssignment {
+	readonly version: number;
+	readonly itemIndex: number;
+	readonly claimId: string;
+	readonly memberId: string;
+	readonly started: boolean;
+}
+export interface MeetingAssignmentRequest extends MeetingReference {
+	readonly version: number;
+	readonly itemIndex: number;
+	readonly claimId: string;
+	readonly change: 'claim' | 'release' | 'start';
+	readonly operationId: string;
+}
+export interface MeetingPage {
+	readonly readerId?: string;
+	readonly assignments?: readonly MeetingAssignment[];
+	readonly minutes?: MeetingMinutes;
+	readonly gaps?: readonly MeetingGap[];
+	readonly meetings: readonly MeetingInfo[];
+	readonly segments: readonly MeetingSegment[];
+	readonly hasMore: boolean;
+}
+export interface MeetingHistoryQuery {
+	readonly serverUrl: string;
+	readonly spaceId: string;
+	readonly channelId: string;
+	readonly meetingId: string | null;
+	readonly before: number;
+	readonly after: number;
+}
 export interface ICallService {
 	readonly _serviceBrand: undefined;
 	readonly canStart?: boolean;
@@ -45,6 +140,11 @@ export interface ICallService {
 	readonly screens: readonly ScreenFrame[];
 	readonly screenError: string | undefined;
 	readonly state: CallState | undefined;
+	meeting?(action: MeetingAction): Promise<MeetingPage>;
+	askMeeting?(query: MeetingQuestion, signal: AbortSignal): Promise<readonly MeetingNote[]>;
+	assignMeeting?(query: MeetingAssignmentRequest): Promise<readonly MeetingAssignment[]>;
+	summarizeMeeting?(query: MeetingSummaryQuery, signal: AbortSignal): Promise<MeetingMinutes>;
+	meetingHistory?(query: MeetingHistoryQuery): Promise<MeetingPage>;
 	start(deployment: CallDeployment): Promise<void>;
 	mute(muted: boolean): Promise<void>;
 	deafen(deafened: boolean): Promise<void>;

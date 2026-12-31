@@ -1,4 +1,4 @@
-import { channelNotesResource, CHANNEL_NOTES_EDITOR_ID } from '../common/collab.js';
+import { channelNotesInput, meetingResource, MEETING_EDITOR_ID } from '../common/collab.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { ICallService } from '../../../../platform/call/common/callService.js';
@@ -29,11 +29,13 @@ import { WorkbenchObjectTree } from '../../../../platform/list/browser/listServi
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { ViewPane, type IViewPaneOptions } from '../../../browser/parts/views/viewPane.js';
+import { MeetingHistory } from '../../call/browser/meetingWidget.js';
 import { CallsFocusedContext, CallWidget } from '../../call/browser/callWidget.js';
 
 /** Hosts the channel tree and optional call controls in a single sidebar pane. */
 export class CollabViewPane extends ViewPane {
 	readonly callControls: CallWidget | undefined;
+	private readonly history: MeetingHistory | undefined;
 	private readonly busyProgress = this._register(new MutableDisposable());
 	private readonly tree: WorkbenchObjectTree<Channel>;
 	private readonly search: InputBox;
@@ -130,6 +132,19 @@ export class CollabViewPane extends ViewPane {
 		this.selectionToolbar = this._register(new WorkbenchToolBar(selection, menus, { ariaLabel: localize('collaboration.channelActions', 'Channel Actions') }));
 		channels.append(selection);
 		if (this.callService) {
+			const editors = instantiation.invokeFunction(accessor => accessor.getOptional(IEditorService));
+			this.history = this._register(new MeetingHistory(document, this.callService, editors ? (ref, entry) => {
+				const space = this.channelService?.space;
+				if (!space || space.id !== ref.spaceId || space.serverUrl !== ref.serverUrl) return;
+				const resource = meetingResource(space, ref.channelId, entry.id);
+				void editors.openEditor({ resource, editorId: MEETING_EDITOR_ID, label: localize('meeting.editor', 'Meeting notes'), showBreadcrumbs: false },
+					{ pinned: true, revealIfOpened: true }).catch(() => {
+						if (this.isDisposed) return;
+						this.resourceError = localize('meeting.failed', 'Meeting unavailable.');
+						this.render();
+					});
+			} : undefined));
+			channels.append(this.history.element);
 			this.callControls = this._register(instantiation.createInstance(CallWidget, this.contentElement, this.getProgressIndicator()));
 			const callContext = this._register(contextKeys.createScoped(this.callControls.element));
 			CallsFocusedContext.bindTo(callContext).set(true);
@@ -138,6 +153,7 @@ export class CollabViewPane extends ViewPane {
 		this.toolbar = this._register(new WorkbenchToolBar(this.headerActionsElement, menus, { ariaLabel: localize('collaboration.actions', 'Channels Actions') }));
 		this._register(this.tree.onDidChangeSelection(({ elements, browserEvent }) => {
 			if (!browserEvent) return;
+			this.history?.clear();
 			this.selectedId = elements[0]?.id;
 			this.updateActions();
 			if (this.selectedId) this.selection.fire(this.selectedId);
@@ -182,6 +198,7 @@ export class CollabViewPane extends ViewPane {
 			let revision = this.channelService.space?.revision;
 			this._register(this.channelService.onDidChange(() => {
 				const space = this.channelService?.space;
+				if (identity() !== spaceId || revision !== space?.revision || this.channelService?.error) this.history?.clear();
 				if (identity() !== spaceId) { this.connectionGeneration++; this.selectedId = undefined; this.collapsedChannels.clear(); this.search.value = ''; this.resourceError = undefined; }
 				if (revision !== undefined && space && identity() === spaceId && space.revision !== revision) status(localize('collaboration.updated', 'Channels and members updated.'));
 				spaceId = identity(); revision = space?.revision;
@@ -194,6 +211,7 @@ export class CollabViewPane extends ViewPane {
 
 	public selectChannel(id: string | undefined): void {
 		if (id === this.selectedId || (id && !this.channels?.some(c => c.id === id))) return;
+		this.history?.clear();
 		this.selectedId = id;
 		this.tree.setSelection(id && this.tree.model.has(id) ? [id] : []);
 		this.updateActions();
@@ -290,11 +308,12 @@ export class CollabViewPane extends ViewPane {
 		const calls = this.callService;
 		return [
 			{ ...this.action('collaboration.notes', localize('collaboration.notes', 'Open channel notes'), () => this.openResource(id, 'notes')), enabled: enabled && this.canOpenNotes(), icon: Lxicon.fileText },
+			{ ...this.action('collaboration.meetings', localize('meeting.history', 'Meeting history'), () => this.openResource(id, 'history')), enabled: enabled && !!calls?.meetingHistory, icon: Lxicon.clockface },
 			{ ...this.action('collaboration.call', localize('collaboration.call', 'Join or start channel call'), () => this.openResource(id, 'call')), enabled: enabled && !!calls && calls.canStart !== false && !(channel && isArchivedDirect(channel)), tooltip: calls?.canStart === false ? localize('collaboration.desktopCalls', 'Channel calls are available in the desktop app.') : localize('collaboration.call', 'Join or start channel call'), icon: Lxicon.voiceMode },
 		];
 	}
 
-	public async openResource(id: string, kind: 'notes' | 'call'): Promise<void> {
+	public async openResource(id: string, kind: 'notes' | 'call' | 'history'): Promise<void> {
 		const service = this.channelService, space = service?.space;
 		const channel = space?.channels.find(channel => channel.id === id);
 		if (!service || !space || !channel || this.resourceBusy) return;
@@ -302,7 +321,9 @@ export class CollabViewPane extends ViewPane {
 		const reference = { spaceId: space.id, channelId: id, serverUrl: space.serverUrl };
 		this.resourceBusy = true; this.resourceError = undefined; this.updateActions();
 		try {
-			if (kind === 'call') {
+			if (kind === 'history') {
+				await this.history?.open(reference, channel.name);
+			} else if (kind === 'call') {
 				const calls = this.callService;
 				if (!calls || calls.canStart === false) return;
 				if (calls.state && calls.state.connection !== 'ended' && calls.state.connection !== 'failed') {
@@ -315,9 +336,7 @@ export class CollabViewPane extends ViewPane {
 			} else {
 				const editors = this.instantiation.invokeFunction(accessor => accessor.getOptional(IEditorService));
 				if (!editors) return;
-				const resource = channelNotesResource(space, id);
-				const label = localize('collaboration.notesTitle', '{0} — Notes', channel.name);
-				await editors.openEditor({ resource, editorId: CHANNEL_NOTES_EDITOR_ID, label, showBreadcrumbs: false }, { pinned: true, revealIfOpened: true });
+				await editors.openEditor(channelNotesInput(space, channel), { pinned: true, revealIfOpened: true });
 			}
 		} catch (error) {
 			if (!this.isDisposed && generation === this.connectionGeneration && !isCancellationError(error)) {
@@ -350,7 +369,8 @@ export class CollabViewPane extends ViewPane {
 		const channel = this.channels?.find(channel => channel.id === this.selectedId);
 		this.selectionLabel.parentElement!.hidden = !channel;
 		this.selectionLabel.textContent = channel ? this.path(channel) : '';
-		this.selectionToolbar.setActions(channel ? this.resourceActions(channel.id) : [], channel ? this.channelActions(channel.id).slice(2) : []);
+		const resources = channel ? this.resourceActions(channel.id) : [];
+		this.selectionToolbar.setActions(resources, channel ? this.channelActions(channel.id).slice(resources.length) : []);
 	}
 
 	private focusTree(): void {

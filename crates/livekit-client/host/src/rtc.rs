@@ -93,11 +93,13 @@ impl RtcTransport {
     pub(crate) async fn connect(
         url: &str,
         token: &str,
+        auto_subscribe: bool,
     ) -> Result<(Self, proto::JoinResponse, mpsc::Receiver<RtcEvent>), MediaError> {
-        let (signal, join, mut signal_events) =
-            SignalClient::connect(url, token, SignalOptions::default(), None)
-                .await
-                .map_err(|_| MediaError::Connection)?;
+        let mut options = SignalOptions::default();
+        options.auto_subscribe = auto_subscribe;
+        let (signal, join, mut signal_events) = SignalClient::connect(url, token, options, None)
+            .await
+            .map_err(|_| MediaError::Connection)?;
         let signal = Arc::new(signal);
         let (events_tx, events_rx) = mpsc::channel(128);
         let servers = join

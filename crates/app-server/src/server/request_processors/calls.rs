@@ -65,6 +65,17 @@ impl<'a> CallRequestProcessor<'a> {
         }
         let owner = connection.connection_id;
         match method {
+            ClientMethod::MeetingControl => {
+                let page = super::meeting::control(
+                    self.calls,
+                    owner,
+                    self.home.as_ref().map(|home| home.root()),
+                    decode(params)?,
+                )
+                .await
+                .map_err(failure)?;
+                result(&page)
+            }
             ClientMethod::CallScreenSources | ClientMethod::CallScreenFrames => {
                 let params: CallResourceParams = decode(params)?;
                 let (status, screens, media) = {

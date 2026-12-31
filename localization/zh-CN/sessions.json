@@ -559,6 +559,7 @@
     "sessions.discussions.new": "新建讨论",
     "sessions.discussions.noAnswer": "机器人已结束任务，没有返回消息。",
     "sessions.discussions.noReceipt": "服务器未确认消息送达。",
+    "sessions.discussions.meetings": "会议历史",
     "sessions.discussions.notes": "共享笔记",
     "sessions.discussions.open": "打开会话",
     "sessions.discussions.pin": "置顶",

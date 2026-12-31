@@ -268,6 +268,62 @@ impl ChannelAccount {
         })
     }
 
+    pub async fn meetings(
+        &self,
+        params: MeetingHistoryParams,
+    ) -> Result<MeetingPage, ChannelError> {
+        let _operation = self.operations.lock().await;
+        let client = self.load()?.ok_or(ChannelError::Denied)?;
+        if params.server_url != client.url {
+            return Err(ChannelError::Denied);
+        }
+        let mut body = serde_json::to_value(params).map_err(|_| ChannelError::Invalid)?;
+        body["includeMinutes"] = serde_json::Value::Bool(true);
+        body["includeAssignments"] = serde_json::Value::Bool(true);
+        client
+            .request("meetings", client.credential.expose(), Some(body))
+            .await
+    }
+
+    pub async fn assign_meeting(
+        &self,
+        params: MeetingAssignmentParams,
+    ) -> Result<MeetingAssignments, ChannelError> {
+        let _operation = self.operations.lock().await;
+        let client = self.load()?.ok_or(ChannelError::Denied)?;
+        if params.server_url != client.url {
+            return Err(ChannelError::Denied);
+        }
+        let mut body = serde_json::to_value(params).map_err(|_| ChannelError::Invalid)?;
+        body.as_object_mut()
+            .ok_or(ChannelError::Invalid)?
+            .remove("serverUrl");
+        client
+            .request("meeting-assignment", client.credential.expose(), Some(body))
+            .await
+    }
+
+    pub async fn store_minutes(
+        &self,
+        params: &MeetingSummaryParams,
+        items: &[MeetingNote],
+    ) -> Result<MeetingMinutes, ChannelError> {
+        let _operation = self.operations.lock().await;
+        let client = self.load()?.ok_or(ChannelError::Denied)?;
+        if params.server_url != client.url {
+            return Err(ChannelError::Denied);
+        }
+        let body = serde_json::json!({
+            "spaceId": params.space_id, "channelId": params.channel_id,
+            "meetingId": params.meeting_id, "operationId": params.operation_id,
+            "expectedVersion": params.expected_version, "fromSequence": params.from_sequence,
+            "throughSequence": params.through_sequence, "items": items
+        });
+        client
+            .request("meeting-minutes", client.credential.expose(), Some(body))
+            .await
+    }
+
     pub async fn messages(
         &self,
         params: ChannelMessagesParams,

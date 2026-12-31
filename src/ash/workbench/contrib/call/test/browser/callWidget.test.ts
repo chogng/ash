@@ -11,11 +11,12 @@ import { DocumentTypes } from '../../../../services/documentEditor/common/docume
 import type { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { TestConfigurationService } from '../../../../services/configuration/test/common/testServices.js';
 import { emptyEditorServiceState } from '../../../../test/common/testEditorService.js';
+import { MeetingHistory } from '../../browser/meetingWidget.js';
 import { CallWidget } from '../../browser/callWidget.js';
 
 const shared: CallDocument = { serverUrl: 'https://documents.example', roomId: 'document-1', schemaId: 'arkdown-markdown-v1', contentType: 'application/test-document', title: 'Shared notes' };
 
-function fixture() {
+function fixture(meeting?: ICallService['meeting']) {
 	const browser = new JSDOM('<!doctype html><body></body>', { pretendToBeVisual: true });
 	const descriptors = new Map<string, PropertyDescriptor | undefined>();
 	for (const name of ['window', 'document', 'HTMLElement', 'Element', 'Node']) {
@@ -23,7 +24,7 @@ function fixture() {
 		Object.defineProperty(globalThis, name, { configurable: true, value: browser.window[name as 'window'] });
 	}
 	const changed = new Emitter<void>();
-	let state: CallState = { connection: 'connected', muted: true, deafened: false, microphoneAllowed: true, canManage: true, screenSharing: false, screenAllowed: true, participants: [], documents: [shared], error: null };
+	let state: CallState = { channelId: meeting ? 'channel' : undefined, connection: 'connected', muted: true, deafened: false, microphoneAllowed: true, canManage: true, screenSharing: false, screenAllowed: true, participants: [], documents: [shared], error: null };
 	const linked: CallDocument[] = [];
 	const joined: CallDocument[] = [];
 	const opened: IResourceEditorInput[] = [];
@@ -32,7 +33,7 @@ function fixture() {
 	let active: IResourceEditorInput = original;
 	let panes: readonly IEditorPane[] = [{ workingCopy: originalCopy, getCollaborationDocument: () => shared, joinCollaborationDocument: async () => { throw new Error('Must not join into a local dirty file'); } } as unknown as IEditorPane];
 	const calls: ICallService = {
-		_serviceBrand: undefined,
+		_serviceBrand: undefined, meeting,
 		onDidChange: changed.event, onDidChangeScreens: Event.None, screens: [], screenError: undefined,
 		get state() { return state; },
 		start: async () => { }, mute: async () => { }, deafen: async () => { }, selectDevice: async () => { },
@@ -57,7 +58,8 @@ function fixture() {
 	const configuration = new TestConfigurationService();
 	const view = new CallWidget(browser.window.document.body, undefined, calls, configuration, editors);
 	return {
-		browser, view, linked, joined, opened, originalCopy,
+		browser, view, linked, joined, opened, originalCopy, calls,
+		disconnected() { state = { ...state, connection: 'ended' }; changed.fire(); },
 		setOwner(owner: boolean) { state = { ...state, canManage: owner }; changed.fire(); },
 		setScreenSharing(screenSharing: boolean, error: string | null = null) { state = { ...state, screenSharing, error }; changed.fire(); },
 		dispose() {
@@ -131,5 +133,92 @@ test('Calls announces a stopped screen share and offers sharing again in Chinese
 
 		test.setScreenSharing(true);
 		assert.equal(status?.textContent?.includes('屏幕共享已停止'), false);
+	} finally { test.dispose(); resetNlsResolver(); }
+});
+
+const meetingInfo = {
+	id: 'first', ordinal: 1, title: 'Planning', host: 'Alex', startedAt: 1, endedAt: 0,
+	state: 'waiting' as const, confirmed: false, canManage: false, pending: 1, canRead: false, failure: false,
+};
+
+test('Meeting confirmation is explicit and a late response cannot revive a transcript after leave', async () => {
+	const actions: unknown[] = [];
+	let release!: () => void;
+	const pending = new Promise<void>(resolve => { release = resolve; });
+	let received!: () => void;
+	const ready = new Promise<void>(resolve => { received = resolve; });
+	const test = fixture(async action => {
+		actions.push(action);
+		received();
+		if (action.type === 'consent') await pending;
+		return { meetings: [meetingInfo], segments: [], hasMore: false };
+	});
+	try {
+		await ready;
+		await settled();
+		assert.deepEqual(actions, [{ type: 'read', meetingId: null, after: 0 }]);
+		assert.match(test.view.element.textContent!, /No audio is saved/);
+		button(test.view, 'Agree').click();
+		assert.deepEqual(actions[1], { type: 'consent', meetingId: 'first', accept: true });
+		test.disconnected();
+		release();
+		await settled();
+		assert.equal(test.view.element.querySelector('.ash-meeting')?.textContent, '');
+	} finally { test.dispose(); }
+});
+
+test('Meeting history reads without a call and renders overlapping speakers in time order as plain text', async () => {
+	const test = fixture();
+	const history = new MeetingHistory(test.browser.window.document, {
+		...test.calls, start: async () => assert.fail('History must not join a call'),
+		meetingHistory: async query => ({
+			meetings: [{ ...meetingInfo, canRead: true, state: 'ended' }], hasMore: false,
+			segments: query.meetingId ? [
+				{ sequence: 1, memberId: 'b', speaker: 'Bo', startMs: 2400, endMs: 3600, text: '<b>second</b>' },
+				{ sequence: 2, memberId: 'a', speaker: 'Alex', startMs: 1200, endMs: 2800, text: 'first' },
+			] : [],
+		}),
+	});
+	try {
+		const ref = { serverUrl: 'https://example.test', spaceId: 'space', channelId: 'channel' };
+		await history.open(ref, 'Team');
+		assert.match(history.element.textContent!, /Planning/);
+		await history.open(ref, 'Team', 'first');
+		assert.deepEqual([...history.element.querySelectorAll('li')].map(item => item.textContent), ['Alex0:01first', 'Bo0:02<b>second</b>']);
+		assert.equal(history.element.querySelector('b'), null);
+	} finally { history.dispose(); test.dispose(); }
+});
+
+test('Meeting host explicitly confirms before starting and can stop without ending the call in Chinese', async () => {
+	const messages = chineseCatalog.bundles.ash;
+	setNlsMessages('zh-CN', chineseCatalog.bundles);
+	const actions: string[] = [];
+	let received!: () => void;
+	const ready = new Promise<void>(resolve => { received = resolve; });
+	const test = fixture(async action => {
+		actions.push(action.type);
+		received();
+		if (action.type === 'start') assert.equal(action.title, 'Roadmap');
+		return {
+			meetings: action.type === 'start' ? [{ ...meetingInfo, title: action.title, canManage: true, confirmed: true, canRead: true }] : [],
+			hasMore: false, segments: [],
+		};
+	});
+	try {
+		await ready;
+		await settled();
+		button(test.view, messages['meeting.start']).click();
+		assert.ok(test.view.element.textContent?.includes(messages['meeting.notice']));
+		assert.deepEqual(actions, ['read']);
+		const title = test.view.element.querySelector<HTMLInputElement>('.ash-meeting input')!;
+		title.value = 'Roadmap';
+		title.dispatchEvent(new test.browser.window.Event('input'));
+		button(test.view, messages['meeting.confirm']).click();
+		await settled();
+		button(test.view, messages['meeting.stop']).click();
+		await settled();
+		assert.deepEqual(actions, ['read', 'start', 'stop']);
+		assert.equal(test.calls.state?.connection, 'connected');
+		assert.equal(button(test.view, messages['meeting.start']).disabled, false);
 	} finally { test.dispose(); resetNlsResolver(); }
 });

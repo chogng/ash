@@ -1,6 +1,7 @@
 import { type RendererCapture, RendererShare, rendererSource } from './rendererShare.js';
 import { ScreenChannel } from './screenChannel.js';
 import { supportsDirectVideo } from './screenVideo.js';
+import { canceled } from '../../../base/common/errors.js';
 import { Emitter } from '../../../base/common/event.js';
 import { RunOnceScheduler } from '../../../base/common/async.js';
 import { decodeBase64 } from '../../../base/common/buffer.js';
@@ -8,7 +9,7 @@ import { Disposable } from '../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../base/common/uuid.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import { APP_SERVER_METHODS, type CallStatus, type CallControl } from '../../../../../.build/protocol/typescript/index.js';
-import type { CallDeployment, CallDocument, CallInvitation, CallState, ICallService, ScreenChunk, ScreenFrame, ScreenSource, ScreenTarget } from '../common/callService.js';
+import type { CallDeployment, CallDocument, CallInvitation, CallState, ICallService, MeetingAction, MeetingAssignment, MeetingAssignmentRequest, MeetingNote, MeetingQuestion, MeetingHistoryQuery, MeetingMinutes, MeetingPage, MeetingSummaryQuery, ScreenChunk, ScreenFrame, ScreenSource, ScreenTarget } from '../common/callService.js';
 
 const screenInterval = 1000 / 60;
 const idleScreenInterval = 125;
@@ -16,6 +17,7 @@ const byteArray = Uint8Array as Uint8ArrayConstructor & { fromBase64?(encoded: s
 
 export class AppServerCallService extends Disposable implements ICallService {
 	declare readonly _serviceBrand: undefined;
+	private readonly meetingLifetime = new AbortController();
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changed.event;
 	private readonly screensChanged = this._register(new Emitter<void>());
@@ -96,7 +98,7 @@ export class AppServerCallService extends Disposable implements ICallService {
 		const publisher: RendererShare = new RendererShare(channel, () => {
 			if (this.publishing !== publisher) { return; }
 			this.releaseRenderer();
-			void this.stopScreenShare().catch(() => {});
+			void this.stopScreenShare().catch(() => { });
 		});
 		this.publishing = publisher;
 		try {
@@ -104,7 +106,7 @@ export class AppServerCallService extends Disposable implements ICallService {
 		} catch (error) {
 			if (this.publishing === publisher) {
 				this.releaseRenderer();
-				await this.stopScreenShare().catch(() => {});
+				await this.stopScreenShare().catch(() => { });
 			}
 			throw error;
 		}
@@ -114,6 +116,55 @@ export class AppServerCallService extends Disposable implements ICallService {
 		this.publishing = undefined;
 	}
 	public stopScreenShare(): Promise<void> { return this.control({ type: 'stopScreenShare' }); }
+	public meeting(action: MeetingAction): Promise<MeetingPage> {
+		return this.client.request(APP_SERVER_METHODS['meeting/control'], { resourceId: this.requireResource(), action });
+	}
+
+	public meetingHistory(query: MeetingHistoryQuery): Promise<MeetingPage> {
+		return this.client.request(APP_SERVER_METHODS['meeting/history'], query);
+	}
+
+	public async assignMeeting(query: MeetingAssignmentRequest): Promise<readonly MeetingAssignment[]> {
+		const result = await this.client.request(APP_SERVER_METHODS['meeting/assign'], query);
+		return result.assignments;
+	}
+
+	public async askMeeting(query: MeetingQuestion, caller: AbortSignal): Promise<readonly MeetingNote[]> {
+		const result = await this.generateMeeting(caller, 'meeting/ask/cancel', (operationId, signal) =>
+			this.client.request(APP_SERVER_METHODS['meeting/ask'], { ...query, operationId },
+				{ signal, timeoutMs: 600000, timeoutBehavior: 'rejectRequest' }));
+		return result.items;
+	}
+
+	public summarizeMeeting(query: MeetingSummaryQuery, caller: AbortSignal): Promise<MeetingMinutes> {
+		return this.generateMeeting(caller, 'meeting/summarize/cancel', (operationId, signal) =>
+			this.client.request(APP_SERVER_METHODS['meeting/summarize'], { ...query, operationId },
+				{ signal, timeoutMs: 600000, timeoutBehavior: 'rejectRequest' }));
+	}
+
+	private async generateMeeting<T>(caller: AbortSignal, cancelMethod: 'meeting/ask/cancel' | 'meeting/summarize/cancel', request: (id: string, signal: AbortSignal) => Promise<T>): Promise<T> {
+		const signal = AbortSignal.any([caller, this.meetingLifetime.signal]);
+		signal.throwIfAborted();
+		const operationId = generateUuid();
+		const generation = this.client.generation;
+		const cancel = () => {
+			if (generation === this.client.generation && this.client.state === 'ready') {
+				void this.client.request(APP_SERVER_METHODS[cancelMethod], { operationId }, { timeoutBehavior: 'rejectRequest' }).catch(() => undefined);
+			}
+		};
+		signal.addEventListener('abort', cancel, { once: true });
+		try {
+			const result = await request(operationId, signal);
+			if (signal.aborted || generation !== this.client.generation || this.client.state !== 'ready') throw canceled();
+			return result;
+		} catch (error) {
+			if (!signal.aborted) cancel();
+			throw error;
+		} finally {
+			signal.removeEventListener('abort', cancel);
+		}
+	}
+
 	public async invite(): Promise<CallInvitation> {
 		return this.client.request(APP_SERVER_METHODS['call/invite'], { resourceId: this.requireResource(), operationId: generateUuid(), revision: this.revision, role: 'speaker' });
 	}
@@ -166,6 +217,7 @@ export class AppServerCallService extends Disposable implements ICallService {
 	}
 
 	public override dispose(): void {
+		this.meetingLifetime.abort();
 		this.clearScreens();
 		super.dispose();
 	}

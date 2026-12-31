@@ -11,6 +11,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
+import { MeetingWidget } from './meetingWidget.js';
 import './media/call.css';
 
 export const CallsFocusedContext = new RawContextKey<boolean>('callsFocused', false);
@@ -153,7 +154,7 @@ export class CallWidget extends Disposable {
 		this.participantsDomNode.setAttribute('aria-label', localize('call.people', 'People in this call'));
 		this.documentsDomNode = h(document, 'ul');
 		this.documentsDomNode.setAttribute('aria-label', localize({ bundle: 'ash.workbench', key: 'call.document.list' }, 'Documents shared in this call'));
-		this.element.append(this.statusDomNode, this.formDomNode, actions, this.documentsDomNode, this.sourcePickerDomNode, this.screenStatusDomNode, this.screensDomNode, this.invitationDomNode, this.participantsDomNode);
+		this.element.append(this.statusDomNode, this.formDomNode, actions, this._register(new MeetingWidget(document, calls)).element, this.documentsDomNode, this.sourcePickerDomNode, this.screenStatusDomNode, this.screensDomNode, this.invitationDomNode, this.participantsDomNode);
 		this._register(calls.onDidChange(() => this.render()));
 		this._register(calls.onDidChangeScreens(() => this.renderScreens()));
 		this.render();
@@ -258,7 +259,7 @@ export class CallWidget extends Disposable {
 		const document = this.element.ownerDocument;
 		this.participantsDomNode.replaceChildren(...people.map((person, index) => {
 			const item = h(document, 'li');
-			item.textContent = person.muted ? localize('call.participantMuted', 'Participant {0} · microphone off', index + 1) : localize('call.participant', 'Participant {0}', index + 1);
+			item.textContent = person.id.startsWith('meeting-') ? localize('meeting.assistant', 'Meeting assistant · listen only') : person.muted ? localize('call.participantMuted', 'Participant {0} · microphone off', index + 1) : localize('call.participant', 'Participant {0}', index + 1);
 			return item;
 		}));
 	}

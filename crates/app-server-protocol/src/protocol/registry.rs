@@ -707,6 +707,42 @@ use crate::protocol::collaboration::ChannelRole;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::collaboration::ChannelSnapshot;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingAction;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingAnswer;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingAssignment;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingAssignmentChange;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingAssignmentParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingAssignments;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingGap;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingHistoryParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingInfo;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingMinutes;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingNote;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingNoteKind;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingPage;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingQuestionParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingSegment;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingState;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingSummaryParams;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::collaboration::RoomOpenParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::collaboration::RoomOpenResult;
@@ -4463,6 +4499,35 @@ client_methods! {
     ChannelEdit => "channels/edit" { params: ChannelEditParams, response: ChannelConnection, serialization: None, },
     ChannelInvite => "channels/invite" { params: ChannelInviteParams, response: ChannelInvitation, serialization: None, },
     ChannelSignInKey => "channels/signInKey" { params: EmptyParams, response: ChannelInvitation, serialization: None, },
+    MeetingControl => "meeting/control" { params: MeetingParams, response: MeetingPage, serialization: ConnectionExclusive("meeting"), },
+    MeetingAssign => "meeting/assign" {
+        params: MeetingAssignmentParams,
+        response: MeetingAssignments,
+        serialization: ConnectionExclusive("meeting"),
+    },
+    MeetingAsk => "meeting/ask" {
+        params: MeetingQuestionParams,
+        response: MeetingAnswer,
+        serialization: None,
+        cancellation: "operationId",
+    },
+    MeetingAskCancel => "meeting/ask/cancel" {
+        params: FileGlobCancelParams,
+        response: (),
+        serialization: None,
+    },
+    MeetingSummarize => "meeting/summarize" {
+        params: MeetingSummaryParams,
+        response: MeetingMinutes,
+        serialization: None,
+        cancellation: "operationId",
+    },
+    MeetingSummarizeCancel => "meeting/summarize/cancel" {
+        params: FileGlobCancelParams,
+        response: (),
+        serialization: None,
+    },
+    MeetingHistory => "meeting/history" { params: MeetingHistoryParams, response: MeetingPage, serialization: None, },
     ChannelMessages => "channels/messages" { params: ChannelMessagesParams, response: ChannelMessagePage, serialization: None, },
     ChannelNotes => "channels/notes" { params: ChannelResourceParams, response: ChannelResourceAccess, serialization: None, },
     ChannelCall => "channels/call" { params: ChannelResourceParams, response: ChannelResourceAccess, serialization: None, },
@@ -7721,6 +7786,24 @@ typescript_bindings! {
     ChannelEditParams,
     ChannelInviteParams,
     ChannelInvitation,
+    MeetingAction,
+    MeetingGap,
+    MeetingNoteKind,
+    MeetingNote,
+    MeetingMinutes,
+    MeetingSummaryParams,
+    MeetingQuestionParams,
+    MeetingAnswer,
+    MeetingAssignment,
+    MeetingAssignments,
+    MeetingAssignmentChange,
+    MeetingAssignmentParams,
+    MeetingState,
+    MeetingParams,
+    MeetingHistoryParams,
+    MeetingSegment,
+    MeetingInfo,
+    MeetingPage,
     ChannelMessagesParams,
     ChannelMessageAction,
     ChannelMessage,

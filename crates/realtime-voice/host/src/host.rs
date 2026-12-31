@@ -91,6 +91,9 @@ impl RecognitionHost {
                     .collect::<Vec<_>>();
                 resource.stream.accept_waveform(16_000, &waveform);
                 if finished {
+                    // A microphone can stop on the last syllable. Give the streaming
+                    // Paraformer decoder 800 ms of right context to emit that syllable.
+                    resource.stream.accept_waveform(16_000, &[0.0; 12_800]);
                     resource.stream.input_finished();
                 }
                 while resource.recognizer.is_ready(&resource.stream) {

@@ -234,18 +234,26 @@ fn route_client_method(method: ClientMethod) -> ClientRoute {
         | ClientMethod::CallControl
         | ClientMethod::CallLeave
         | ClientMethod::CallEnd
+        | ClientMethod::MeetingControl
         | ClientMethod::CallDocument
         | ClientMethod::CallInvite
         | ClientMethod::CallRemove
         | ClientMethod::CallRole => ClientRoute::Domain(DomainRoute::WorkspaceCollab(
             WorkspaceCollabMethod::Async(WorkspaceCollabAsyncMethod::Call(method)),
         )),
+        ClientMethod::MeetingAsk | ClientMethod::MeetingSummarize => {
+            ClientRoute::Domain(DomainRoute::WorkspaceCollab(WorkspaceCollabMethod::Async(
+                WorkspaceCollabAsyncMethod::MeetingGenerate(method),
+            )))
+        }
         ClientMethod::ChannelConnect
         | ClientMethod::ChannelRead
         | ClientMethod::ChannelEdit
         | ClientMethod::ChannelInvite
         | ClientMethod::ChannelSignInKey
         | ClientMethod::ChannelDisconnect
+        | ClientMethod::MeetingAssign
+        | ClientMethod::MeetingHistory
         | ClientMethod::ChannelMessages
         | ClientMethod::ChannelNotes
         | ClientMethod::ChannelCall => ClientRoute::Domain(DomainRoute::WorkspaceCollab(
@@ -1790,11 +1798,12 @@ fn route_client_method(method: ClientMethod) -> ClientRoute {
         ClientMethod::GitPush => ClientRoute::Domain(DomainRoute::GitWrite(GitWriteMethod::Async(
             GitWriteAsyncMethod::GitPush,
         ))),
-        ClientMethod::InputCompletionsCancel | ClientMethod::DictationCleanupCancel => {
-            ClientRoute::Domain(DomainRoute::SearchTerminal(SearchTerminalMethod::Sync(
-                SearchTerminalSyncMethod::CancelOperation,
-            )))
-        }
+        ClientMethod::InputCompletionsCancel
+        | ClientMethod::DictationCleanupCancel
+        | ClientMethod::MeetingAskCancel
+        | ClientMethod::MeetingSummarizeCancel => ClientRoute::Domain(DomainRoute::SearchTerminal(
+            SearchTerminalMethod::Sync(SearchTerminalSyncMethod::CancelOperation),
+        )),
         ClientMethod::FileFuzzyCancel => ClientRoute::Domain(DomainRoute::SearchTerminal(
             SearchTerminalMethod::Sync(SearchTerminalSyncMethod::FileFuzzyCancel),
         )),

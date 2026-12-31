@@ -175,6 +175,8 @@ mod git_turn_changes_observer;
 #[path = "server/request_processors/git_turn_changes.rs"]
 mod git_turn_changes_operations;
 mod git_turn_changes_runtime;
+mod meeting;
+mod meeting_summary;
 mod semantic_models;
 #[path = "server/request_processors/settings_search.rs"]
 mod settings_search;

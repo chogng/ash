@@ -163,18 +163,17 @@ async fn paraformer_streaming_model_transcribes_real_audio() {
     let directory = std::env::var("ASH_TEST_DICTATION_MODEL_DIR").unwrap();
     let wav = std::env::var("ASH_TEST_DICTATION_WAV").unwrap();
     let imported = tempfile::tempdir().unwrap();
-    tokio::runtime::Runtime::new()
-        .unwrap()
-        .block_on(ModelPackage::import(
-            imported.path(),
-            &test_network(),
-            imported.path(),
-            "verified-import",
-            Path::new(&directory),
-            &async_utils::CancellationSource::new().token(),
-            &|_| {},
-        ))
-        .expect("import and validate real package");
+    ModelPackage::import(
+        imported.path(),
+        &test_network(),
+        imported.path(),
+        "verified-import",
+        Path::new(&directory),
+        &async_utils::CancellationSource::new().token(),
+        &|_| {},
+    )
+    .await
+    .expect("import and validate real package");
     let package = ModelPackage::read(&imported.path().join("verified-import")).unwrap();
     let recognizer = package
         .recognizer(imported.path(), &test_network(), LocalSpeechMode::Dictation)
@@ -182,16 +181,22 @@ async fn paraformer_streaming_model_transcribes_real_audio() {
         .expect("load Paraformer");
     let wave = sherpa_onnx::Wave::read(&wav).expect("read recorded audio");
     assert_eq!(wave.sample_rate(), 16000);
-    for chunk in wave.samples().chunks(3200) {
-        let samples = chunk
-            .iter()
-            .map(|sample| (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16)
-            .collect::<Vec<_>>();
-        recognizer.accept_audio(&samples).await.unwrap();
+    // A meeting can finish a phrase while the same microphone stays connected.
+    for pass in 0..2 {
+        if pass != 0 {
+            recognizer.restart_stream().await.unwrap();
+        }
+        for chunk in wave.samples().chunks(3200) {
+            let samples = chunk
+                .iter()
+                .map(|sample| (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16)
+                .collect::<Vec<_>>();
+            recognizer.accept_audio(&samples).await.unwrap();
+        }
+        let text = recognizer.finish().await.unwrap().text;
+        eprintln!("Recognized fixed test phrase: {text}");
+        assert!(text.contains("了解这个项目的进度"));
     }
-    let text = recognizer.finish().await.unwrap().text;
-    eprintln!("Recognized fixed test phrase: {text}");
-    assert!(text.contains("了解这个项目的进度"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
