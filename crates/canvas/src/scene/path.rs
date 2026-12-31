@@ -165,9 +165,10 @@ pub fn flatten_cubic(controls: [Point; 4], tolerance: f64) -> Vec<Point> {
 /// Subdivide in design pixels. The length test catches backtracking along the chord.
 fn flatten([a, b, c, d]: [Point; 4], tolerance: f64, depth: u8, output: &mut Vec<Point>) {
     if depth >= 12
-        || (distance(a, b) + distance(b, c) + distance(c, d) - distance(a, d) <= tolerance * 0.4
-            && project_segment(b, a, d)[1] <= tolerance
-            && project_segment(c, a, d)[1] <= tolerance)
+        // Reject a distant handle before paying for all four chord lengths.
+        || (project_segment(b, a, d)[1] <= tolerance
+            && project_segment(c, a, d)[1] <= tolerance
+            && distance(a, b) + distance(b, c) + distance(c, d) - distance(a, d) <= tolerance * 0.4)
     {
         output.push(d);
         return;

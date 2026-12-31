@@ -1,3 +1,4 @@
+import { NativeBoard } from './canvasNativeBoard.js';
 import { bufferedPath } from './canvasPathBuffer.js';
 import { canvasRuntime, type CanvasFrames, type CanvasScene } from '../engine/canvasRuntime.js';
 import { isFiniteNumber } from '../../../../../base/common/numbers.js';
@@ -146,11 +147,14 @@ export class CanvasFrameSet {
 	private index?: ReadonlyMap<string, number>;
 	get byId(): ReadonlyMap<string, number> { return this.index ??= canvasSlotIndex(this.slots.flat); }
 
-	constructor(readonly shapes: readonly CanvasShape[], readonly slots = canvasSlots(shapes)) { }
+	constructor(readonly shapes: readonly CanvasShape[], private resolved?: ReturnType<typeof canvasSlots>) { }
+
+	get slots(): ReturnType<typeof canvasSlots> { return this.resolved ??= canvasSlots(this.shapes); }
 
 	private local?: CanvasFrames;
 	private native?: CanvasScene;
-	get scene(): CanvasScene | undefined { return this.native; }
+	private createScene?: () => CanvasScene;
+	get scene(): CanvasScene | undefined { return this.native ??= this.createScene?.(); }
 
 	get frames(): CanvasFrames {
 		if (this.local) return this.local;
@@ -173,8 +177,10 @@ export class CanvasFrameSet {
 
 	hasPath(slot: number): boolean { return this.pathSlots?.has(slot) ?? false; }
 
-	attach(source: Uint32Array | CanvasScene): void {
-		if (source instanceof Uint32Array) {
+	attach(source: Uint32Array | CanvasScene | (() => CanvasScene)): void {
+		if (typeof source === 'function') {
+			this.createScene = source;
+		} else if (source instanceof Uint32Array) {
 			if (source.length) this.pathSlots = new Set(source);
 		} else {
 			this.native = source;
@@ -192,6 +198,8 @@ export class CanvasFrameSet {
 }
 
 export function getCanvasShapeEntries(shapes: readonly CanvasShape[]): readonly ShapeEntry[] {
+	const board = NativeBoard.get(shapes);
+	if (board) return board.entries;
 	const shared = CanvasFrameSet.get(shapes);
 	using local = shared ? undefined : new CanvasFrameSet(shapes);
 	const set = shared ?? local!;

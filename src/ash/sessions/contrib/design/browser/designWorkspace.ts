@@ -13,6 +13,7 @@ import { registerCanvasObjectAction } from '../../canvasEditor/browser/controlle
 import { DesignStartPicker } from './designStartPicker.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import { NativeBoard } from '../../canvasEditor/common/model/canvasNativeBoard.js';
 import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
 import { ActiveArtifactWorkspace, ArtifactWorkspaceCanEdit, CanvasWorkspace, registerCanvasWorkspaceAction } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { CanvasWorkspaceId, CanvasEditorMode } from '../../canvasEditor/common/canvasKinds.js';
@@ -141,6 +142,7 @@ export class DesignWorkspace extends CanvasWorkspace {
 
 	protected override revealInitialShape(id: string): void {
 		super.revealInitialShape(id);
+		if (NativeBoard.get(this.document.model.value.shapes)) return;
 		const animatedShape = flattenCanvasShapes(this.document.model.value.shapes).find(shape => shape.motion);
 		if (animatedShape) { this.editor.selectShape(animatedShape.id); }
 	}

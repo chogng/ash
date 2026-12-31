@@ -1,3 +1,4 @@
+import { NativeBoard } from './canvasNativeBoard.js';
 import { canvasBoardStart, takeNativeRoot, type NativeSnapshot } from './canvasPackage.js';
 import { bufferedPath, samePathContours } from './canvasPathBuffer.js';
 import { structuralEquals } from '../../../../../base/common/equals.js';
@@ -143,6 +144,8 @@ export class CanvasModel extends Disposable {
 
 	// Retain geometry for one committed shape tree. Preview scenes have their own coordinates.
 	private readonly shapeIndex = new LRUCachedFunction((shapes: readonly CanvasShape[]) => {
+		const board = NativeBoard.get(shapes);
+		if (board) return board;
 		const entries = snapshotShapeEntries(shapes, () => getCanvasShapeEntries(shapes));
 		const byId = CanvasFrameSet.get(shapes)?.byId ?? canvasSlotIndex(entries.map(entry => entry.shape));
 		return { entries, byId };
@@ -150,9 +153,9 @@ export class CanvasModel extends Disposable {
 
 	public get shapeEntries(): readonly ShapeEntry[] { return this.shapeIndex.get(this.document.shapes).entries; }
 	public getShapeEntry(id: string): ShapeEntry | undefined {
-		const { byId, entries } = this.shapeIndex.get(this.document.shapes);
-		const slot = byId.get(id);
-		return slot === undefined ? undefined : entries[slot];
+		const index = this.shapeIndex.get(this.document.shapes);
+		const slot = index.byId.get(id);
+		return slot === undefined ? undefined : index instanceof NativeBoard ? index.entry(slot) : index.entries[slot];
 	}
 
 	/** Keep document order. Editing a container can include its descendants in one operation. */
@@ -163,6 +166,8 @@ export class CanvasModel extends Disposable {
 			const entry = this.getShapeEntry(id);
 			return entry ? [entry] : [];
 		}
+		const board = NativeBoard.get(this.document.shapes);
+		if (board) return board.selection(ids).filter(entry => !options?.rootsOnly || !entry.parent || !ids.has(entry.parent.id));
 		return this.shapeEntries.filter(entry => ids.has(entry.shape.id) && (!options?.rootsOnly || !entry.ancestors.some(id => ids.has(id))));
 	}
 
@@ -214,7 +219,19 @@ export class CanvasModel extends Disposable {
 
 	private publish(kind: 'edit' | 'replace' | 'hydrate', beforeNotify?: () => void): void {
 		this.document = this.store.projection(0);
-		if (this.frames.value?.shapes !== this.document.shapes) this.frames.clear();
+		if (this.frames.value?.shapes !== this.document.shapes) {
+			this.frames.clear();
+			// Existing panes apply the pose delta. A newly opened pane or a
+			// non-adjacent history jump may need the complete checkpoint scene.
+			if (NativeBoard.get(this.document.shapes)) {
+				const frames = new CanvasFrameSet(this.document.shapes);
+				frames.attach(() => {
+					using root = this.store.checkpoint();
+					return root.scene()!;
+				});
+				this.frames.value = frames;
+			}
+		}
 		this.content = undefined;
 		this.revision = undefined;
 		beforeNotify?.();
@@ -248,7 +265,8 @@ export class CanvasModel extends Disposable {
 		// still owns inherited fields when loading an externally edited document.
 		const entry = openRoots.get(document);
 		const resources = document.resources ?? emptyCanvasResources;
-		const next = entry?.fixedLayout ? document : documentFromShapes(
+		const board = NativeBoard.get(document.shapes);
+		const next = board || entry?.fixedLayout ? document : documentFromShapes(
 			this.resolveComponents(resolveCanvasResources(document.shapes, resources), resources), document, document.assets);
 		const frames = new CanvasFrameSet(next.shapes);
 		try {
@@ -273,7 +291,7 @@ export class CanvasModel extends Disposable {
 			// Only reuse a layout that resolved to the exact input. Text can
 			// change when a font arrives, including inside library instances.
 			if (cached && cached.fixedLayout === undefined) {
-				cached.fixedLayout = !document.resources && !frames.slots.flat.some(shape => shape.kind === 'text' || shape.kind === 'frame' && shape.instance);
+				cached.fixedLayout = !!board || !document.resources && !frames.slots.flat.some(shape => shape.kind === 'text' || shape.kind === 'frame' && shape.instance);
 			}
 		} catch (error) {
 			frames.dispose();
@@ -287,14 +305,23 @@ export class CanvasModel extends Disposable {
 	 * change keeps all resident ranges until the ownership graph is saved. */
 	public boardPins(before: CanvasDocument, selection?: ReadonlySet<string>): ReadonlySet<string> | undefined {
 		const pins = new Set(selection);
-		const frame = before.shapes[0]?.kind === 'frame' ? before.shapes[0] : undefined;
-		const saved = frame?.children ?? before.shapes;
+		const original = NativeBoard.get(before.shapes);
+		const frame = original ? original.frame : before.shapes[0]?.kind === 'frame' ? before.shapes[0] : undefined;
 		for (let i = 0; ; i++) {
 			const doc: CanvasDocument | undefined = this.store.projection(i);
 			if (!doc) return pins;
 			if (doc.shapes === before.shapes) continue;
+			const board = NativeBoard.get(doc.shapes);
+			if (original && board?.leaves === original.leaves) {
+				for (const [slot, shape] of board.positions) if (original.positions.get(slot) !== shape) pins.add(shape.id);
+				for (const [slot, shape] of original.positions) if (!board.positions.has(slot)) pins.add(shape.id);
+				continue;
+			}
 			const first = doc.shapes[0];
 			if (frame && (doc.shapes.length !== 1 || first.kind !== 'frame' || first.id !== frame.id)) return;
+			// Mixed history can include a structural edit. Compare like-for-like
+			// immutable shapes only after the slot-based comparison no longer applies.
+			const saved = frame?.children ?? before.shapes;
 			const leaves = frame && first.kind === 'frame' ? first.children : doc.shapes;
 			if (leaves.length !== saved.length) return;
 			for (let j = 0; j < leaves.length; j++) {
@@ -309,10 +336,11 @@ export class CanvasModel extends Disposable {
 	public expandBoard(saved: NativeSnapshot, after: CanvasDocument, ready: (root: NativeSnapshot['root']) => void): void {
 		const base = this.version;
 		const before = saved.document;
-		const frame = before.shapes.length === 1 && before.shapes[0].kind === 'frame' ? before.shapes[0] : undefined;
-		const previous = new Set((frame?.children ?? before.shapes).map(shape => shape.id));
-		const all = frame && after.shapes[0].kind === 'frame' ? after.shapes[0].children : after.shapes;
+		const original = NativeBoard.get(before.shapes), target = NativeBoard.get(after.shapes);
+		const frame = original ? original.frame : before.shapes.length === 1 && before.shapes[0].kind === 'frame' ? before.shapes[0] : undefined;
+		const previous = new Set((original?.leaves ?? frame?.children ?? before.shapes).map(shape => shape.id));
 		const merge = (current: readonly CanvasShape[]) => {
+			const all = frame && after.shapes[0].kind === 'frame' ? after.shapes[0].children : after.shapes;
 			const present = new Set(current.map(s => s.id));
 			const additions = new Map<string | undefined, CanvasShape[]>();
 			let pending: CanvasShape[] = [];
@@ -323,11 +351,18 @@ export class CanvasModel extends Disposable {
 			const kept = current.filter(shape => !previous.has(shape.id) || disk.has(shape.id));
 			return [...kept.flatMap(shape => [...additions.get(shape.id) ?? [], shape]), ...pending];
 		};
-		const disk = canvasSlotIndex(flattenCanvasShapes(after.shapes));
+		const disk = target?.byId ?? canvasSlotIndex(flattenCanvasShapes(after.shapes));
 		const plan: number[] = [], views: CanvasDocument[] = [];
 		for (let i = 0; ; i++) {
 			const doc: CanvasDocument | undefined = this.store.projection(i);
 			if (!doc) break;
+			const board = NativeBoard.get(doc.shapes);
+			if (original && target && board?.leaves === original.leaves) {
+				plan.push(target.length);
+				for (const [id, slot] of disk) plan.push(board.byId.get(id) ?? ~slot);
+				views.push(board.rebase(target, original).document(doc));
+				continue;
+			}
 			const shapes = frame ? doc.shapes.map(shape => shape.id === frame.id && shape.kind === 'frame'
 				? { ...shape, children: merge(shape.children) } : shape) : merge(doc.shapes);
 			const next = documentFromShapes(shapes, doc, doc.assets);
@@ -377,7 +412,8 @@ export class CanvasModel extends Disposable {
 
 	/** Font availability changes derived geometry in every history entry, never adds an edit. */
 	public refreshTextLayout(): void {
-		this.rewriteHistory(document => documentFromShapes(resolveCanvasLayout(document.shapes, document.shapes, this.measureText), document, document.assets));
+		this.rewriteHistory(document => NativeBoard.get(document.shapes) ? document :
+			documentFromShapes(resolveCanvasLayout(document.shapes, document.shapes, this.measureText), document, document.assets));
 	}
 
 	public undo(base = this.version): void { this.checkWrite?.(); if (this.store.undo(base)) this.publish('edit'); }
@@ -387,6 +423,13 @@ export class CanvasModel extends Disposable {
 	public replaceShape(shape: CanvasShape, assets?: readonly CanvasAsset[], undoGroup?: object): void {
 		const entry = this.getShapeEntry(shape.id);
 		if (!entry || (shape === entry.shape && (!assets || assets === this.document.assets))) return;
+		const board = (!assets || assets === this.document.assets) && NativeBoard.get(this.document.shapes)?.translated(shape);
+		if (board) {
+			const layer = shape.kind === 'path' ? bufferedPath(shape)!.packed(shape, true) : shape;
+			using edit = this.store.prepareLayers(this.version, canvasInput([layer]), board.document(this.document));
+			this.commitEdit(edit, undoGroup);
+			return;
+		}
 		const replace = (siblings: readonly CanvasShape[], value: CanvasShape) => siblings.map(sibling => sibling.id === value.id ? value : sibling);
 		const leaf = shape;
 		let parent = entry.parent;

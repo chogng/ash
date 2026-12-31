@@ -31,6 +31,48 @@ fn fork_shares_the_index_until_a_valid_patch_and_has_its_own_gesture() {
 }
 
 #[test]
+fn visible_draws_follow_a_leaf_across_views_without_detaching_the_tree() {
+    let mut frame = node("frame", 0, None);
+    frame["frame"] = json!([0, 0, 100, 100, 90]);
+    let mut base = scene(&[
+        frame,
+        node("rectangle", 0, Some(0)),
+        node("ellipse", 120, Some(0)),
+    ]);
+    let mut preview = base.fork();
+    let min = [70., 10.];
+    let max = [90., 30.];
+    let rows = preview.draw(min, max);
+    assert_eq!(rows.len(), 22);
+    assert_eq!(&rows[11..13], &[1., 80.]);
+    assert!((rows[13] - 20.).abs() < 1e-10);
+    assert_eq!(&rows[14..16], &[40., 40.]);
+    assert!(rows[16].abs() < 1e-10);
+    assert_eq!(rows[17], 1.);
+    assert!(rows[18] <= 60. && rows[19] <= 0. && rows[20] >= 100. && rows[21] >= 40.);
+    assert!(preview.begin_drag("v", &[1]).unwrap());
+    preview.translate(1, 140., 0.).unwrap();
+    assert_eq!(preview.draw(min, max).len(), 11);
+    assert_eq!(preview.hit([80., 20.], true, false), Some(0));
+    assert_eq!(preview.hit([80., 170.], true, false), Some(1));
+    assert_eq!(preview.viewport([70., 150.], [90., 170.]), None);
+    assert_eq!(base.hit([80., 20.], true, false), Some(1));
+    assert!(preview.translate(1, f64::NAN, 0.).is_err());
+    assert!(preview.translate(0, 0., 0.).is_err());
+    assert_eq!(preview.hit([80., 170.], true, false), Some(1));
+    assert_eq!(preview.fork().geometry(), preview.geometry());
+    assert!(preview.end_drag("v"));
+    preview.translate(1, 0., 0.).unwrap();
+    assert_eq!(preview.draw(min, max), base.draw(min, max));
+    assert!(std::sync::Arc::ptr_eq(&preview.spatial, &base.spatial));
+    preview.translate(1, 140., 0.).unwrap();
+    preview.translate(2, 0., 0.).unwrap();
+    assert_eq!(preview.hit([80., 20.], true, false), Some(2));
+    assert_eq!(preview.hit([80., 170.], true, false), Some(1));
+    assert_eq!(base.hit([80., 20.], true, false), Some(1));
+}
+
+#[test]
 fn picks_in_reverse_paint_order_and_respects_ancestor_policy() {
     let mut nodes = [
         node("rectangle", 0, None),

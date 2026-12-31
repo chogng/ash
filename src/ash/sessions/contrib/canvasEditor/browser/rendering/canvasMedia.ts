@@ -1,3 +1,4 @@
+import { NativeBoard } from '../../common/model/canvasNativeBoard.js';
 import { VSBuffer } from '../../../../../base/common/buffer.js';
 import { LRUCachedFunction } from '../../../../../base/common/cache.js';
 import { Disposable, DisposableMap, toDisposable } from '../../../../../base/common/lifecycle.js';
@@ -44,7 +45,7 @@ export class CanvasMediaPreview extends Disposable {
 	/** Exports and external library documents need self-contained URLs, independent of the editor lifetime. */
 	static getSources(document: CanvasDocument, read: (version: CanvasAssetVersion) => Uint8Array, preview?: CanvasMediaPreview): ReadonlyMap<string, CanvasImageSource> {
 		const sources = new Map<string, CanvasImageSource>();
-		const shapes = flattenCanvasShapes(document.shapes);
+		const shapes = NativeBoard.get(document.shapes)?.images ?? flattenCanvasShapes(document.shapes);
 		const needsEmbedded = preview && shapes.some(shape => shape.blendMode === 'plus-darker' || !!shape.effects);
 		const used = new Set<string>();
 		for (const shape of shapes) {

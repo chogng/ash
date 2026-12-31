@@ -43,16 +43,22 @@ export class CanvasBoard {
 		if (!opacity) this.retained ??= new WeakMap();
 		const layers = this.layers;
 		layers?.begin(this.area);
-		const visible = this.area ? this.scene.paintShapes(this.area) : shapes;
+		const visible = this.area && !layers?.direct ? this.scene.paintShapes(this.area) : shapes;
 		// Apply animation opacity before rendering so isolated paint groups and filter sources agree.
 		const appearance = (shape: CanvasShape): CanvasShape => ({ ...shape, opacity: opacity?.get(shape.id) ?? shape.opacity, ...(shape.kind === 'frame' || shape.kind === 'group' ? { children: shape.children.map(appearance) } : {}) });
 		const backdrop: SVGGraphicsElement[] = [];
 		const next = new Map<string, SVGGraphicsElement>();
-		for (let i = 0; i < visible.length; i++) {
-			const shape = visible[i];
-			const batch = layers?.batch(visible, i);
-			const element = batch?.element ?? renderCanvasShape(opacity ? appearance(shape) : shape, this.rendered.get(shape.id), images, backdrop, this.retained, layers);
-			if (batch) i += batch.count - 1;
+		const count = layers?.count() ?? visible.length;
+		for (let i = 0; i < count; i++) {
+			const batch = layers?.batch(i, undefined, visible);
+			if (batch) {
+				backdrop.push(batch.element);
+				next.set(batch.id, batch.element);
+				i += batch.count - 1;
+				continue;
+			}
+			const shape = layers?.shape(i) ?? visible[i];
+			const element = renderCanvasShape(opacity ? appearance(shape) : shape, this.rendered.get(shape.id), images, backdrop, this.retained, layers);
 			backdrop.push(element);
 			next.set(shape.id, element);
 		}

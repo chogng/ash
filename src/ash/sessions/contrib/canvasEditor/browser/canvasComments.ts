@@ -1,3 +1,4 @@
+import { NativeBoard } from '../common/model/canvasNativeBoard.js';
 import { CanvasTool } from '../common/canvasKinds.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { shapeCommentThread, type CanvasCommentPin } from '../common/model/canvasDocument.js';
@@ -34,7 +35,7 @@ export class CanvasComments extends Disposable {
 		this.view = this._register(new ArtifactComments(editor.domNode, {
 			title: () => workingCopy.name,
 			list: () => [
-				...workingCopy.model.shapeEntries.flatMap((entry, index) => entry.shape.comments?.length ? [this.target(entry, index)] : []),
+				...(NativeBoard.get(workingCopy.model.value.shapes) ? [] : workingCopy.model.shapeEntries.flatMap((entry, index) => entry.shape.comments?.length ? [this.target(entry, index)] : [])),
 				...(workingCopy.model.value.commentPins ?? []).map(pin => this.pointTarget(pin)),
 			],
 			reveal: target => this.reveal(target.id),
@@ -164,8 +165,10 @@ export class CanvasComments extends Disposable {
 	}
 
 	open(id: string, anchor?: HTMLElement, horizontalAnchor?: HTMLElement, getAnchor?: () => IRectangle): void {
-		const entries = this.editor.workingCopy.model.shapeEntries;
-		const index = entries.findIndex(item => item.shape.id === id);
+		const { model } = this.editor.workingCopy;
+		const entries = model.shapeEntries;
+		const board = NativeBoard.get(model.value.shapes);
+		const index = board ? board.byId.get(id) ?? -1 : entries.findIndex(item => item.shape.id === id);
 		if (index < 0 || this.editor.workingCopy.isBusy || this.editor.commands.components.isInstanceChild(id) && !entries[index].shape.comments?.length) return;
 		this.view.open(this.target(entries[index], index), anchor, horizontalAnchor, getAnchor);
 	}

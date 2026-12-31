@@ -9,6 +9,7 @@ import { WasmCanvasScene } from '../../common/engine/wasmCanvasScene.js';
 import { CanvasWorkspaceId } from '../../common/canvasKinds.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
+import { NativeBoard, NativeLeaf } from '../../common/model/canvasNativeBoard.js';
 import { bufferedPath } from '../../common/model/canvasPathBuffer.js';
 import { canvasDirectory, decodeCanvasPackage, encodeNativePackage } from '../../common/model/canvasPackage.js';
 
@@ -118,6 +119,93 @@ test('Native panes share a rotated compound path without expanding anchors or le
 	first.update(model.value.shapes, model.version);
 	assert.equal(first.hit(point, true, true)?.id, ring.id);
 	assert.equal(block.materialized, false);
+});
+
+test('Native draw and history leave unselected siblings unread across pane-local drags', async () => {
+	const paths = [10, 180, 850].map(x => ({ ...path(6), x, rotation: 0 }));
+	const frame = { id: generateUuid(), kind: 'frame' as const, x: 0, y: 0, width: 1000, height: 200, rotation: 0, fill: '#ffffff', clip: true, children: paths };
+	const { index, blocks } = await fixture([frame]);
+	const { document } = await decodeCanvasPackage(index, async hash => blocks.get(hash)!);
+	const board = NativeBoard.get(document.shapes)!;
+	const untouched = board.leaves[2];
+	assert.ok(untouched instanceof NativeLeaf);
+	// A read would have to cache the shape on this slot.
+	Object.freeze(untouched);
+	using model = new CanvasModel();
+	model.replace(document);
+	using first = new WasmCanvasScene();
+	using second = new WasmCanvasScene();
+	const update = (pane: WasmCanvasScene) => pane.update(model.value.shapes, model.version);
+	const view = { x: 0, y: 0, width: 400, height: 200 };
+	const centers = (pane: WasmCanvasScene) => Array.from(pane.draw(view)!.rows.filter((_, i) => i > 11 && i % 11 === 1));
+	update(first);
+	update(second);
+	assert.deepEqual(centers(first), [55, 225]);
+	assert.equal(first.draw({ ...view, x: 750 })!.rows[11], 3);
+	model.refreshTextLayout();
+	for (const [i, offset] of [30, -10].entries()) {
+		const shape = model.getShapeEntry(paths[i].id)!.shape;
+		assert.equal(shape.fill, paths[i].fill);
+		assert.ok(first.beginDrag(model.version, [shape]));
+		const [moved] = first.preview(model.version, [shape], { x: offset, y: 0 })!;
+		first.update(first.previewRoots(model.value.shapes, moved)!, model.version);
+		assert.equal(centers(first)[i], paths[i].x + 45 + offset);
+		assert.equal(centers(second)[i], paths[i].x + 45);
+		assert.ok(first.endDrag(model.version));
+		model.replaceShape(moved);
+		update(first);
+		update(second);
+		assert.deepEqual(centers(first), centers(second));
+	}
+	assert.deepEqual(centers(first), [85, 215]);
+	assert.deepEqual(model.boardPins(document), new Set(paths.slice(0, 2).map(shape => shape.id)));
+	model.undo();
+	update(first);
+	assert.deepEqual(centers(first), [85, 225]);
+	model.undo();
+	update(second);
+	assert.deepEqual(centers(second), [55, 225]);
+	model.redo();
+	model.redo();
+	using reopened = new WasmCanvasScene();
+	update(reopened);
+	assert.deepEqual(centers(reopened), [85, 215]);
+});
+
+test('Saving a translated primitive reads bounds without projecting other leaves', async () => {
+	const shapes = Array.from({ length: 128 }, (_, i) => ({
+		id: generateUuid(), kind: i % 2 ? 'ellipse' as const : 'rectangle' as const,
+		x: i * 100, y: 0, width: 50, height: 50, rotation: 0, fill: '#884411',
+	}));
+	const { index, blocks } = await fixture(shapes);
+	const { document } = await decodeCanvasPackage(index, async hash => blocks.get(hash)!);
+	using model = new CanvasModel();
+	model.replace(document);
+	const board = NativeBoard.get(document.shapes)!;
+	Object.freeze(board.leaves[0]);
+	const before = model.nativeSnapshot();
+	using original = before.root;
+	const moved = { ...shapes[1], y: -100 };
+	model.replaceShape(moved);
+	const after = model.nativeSnapshot();
+	using current = after.root;
+	const encoded = await encodeNativePackage(after, 'Moved', { index, root: original });
+	assert.equal(encoded.blocks.size, 1);
+	assert.ok(encoded.index.tiles![0][3] <= moved.y);
+	const loaded = await decodeCanvasPackage(encoded.index, async hash => encoded.blocks.get(hash) ?? blocks.get(hash)!);
+	using restored = new CanvasModel();
+	restored.replace(loaded.document);
+	assert.deepEqual(restored.getShapeEntry(moved.id)?.shape, moved);
+	assert.equal(model.serialized, restored.serialized);
+});
+
+test('A frame followed by a root leaf keeps its original ownership', async () => {
+	const frame = { id: generateUuid(), kind: 'frame' as const, x: 0, y: 0, width: 200, height: 200, rotation: 0, fill: '#ffffff', clip: true, children: [path(4)] };
+	const { index, blocks, source } = await fixture([frame, path(4)]);
+	const { document } = await decodeCanvasPackage(index, async hash => blocks.get(hash)!);
+	using model = new CanvasModel();
+	model.replace(document);
+	assert.equal(serializeCanvasDocument(model.value), source);
 });
 
 test('Compact native rows preserve optional fields and reject invalid fill rules', async () => {

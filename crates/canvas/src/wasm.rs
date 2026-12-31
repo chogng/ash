@@ -50,6 +50,14 @@ impl CanvasScene {
         self.0.covered_by([left, top], [right, bottom])
     }
 
+    pub fn translate(&mut self, slot: usize, x: f64, y: f64) -> Result<(), JsError> {
+        Ok(self.0.translate(slot, x, y)?)
+    }
+
+    pub fn draw(&mut self, left: f64, top: f64, right: f64, bottom: f64) -> Vec<f64> {
+        self.0.draw([left, top], [right, bottom])
+    }
+
     pub fn viewport(&mut self, left: f64, top: f64, right: f64, bottom: f64) -> Option<Vec<u32>> {
         self.0.viewport([left, top], [right, bottom])
     }

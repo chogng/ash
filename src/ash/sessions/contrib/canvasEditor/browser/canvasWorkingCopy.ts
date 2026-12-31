@@ -1,3 +1,4 @@
+import { NativeBoard } from '../common/model/canvasNativeBoard.js';
 import { canPatchTiles, type CanvasDirectory, type NativeSnapshot } from '../common/model/canvasPackage.js';
 import { type CanvasTiles, CanvasPackageMedia, readCanvasPackage, writeCanvasPackage } from './canvasPackageFiles.js';
 import { CanvasDocumentCache } from './canvasDocumentCache.js';
@@ -209,7 +210,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		if (mainWindow.document.fonts) { this._register(addDisposableListener(mainWindow.document.fonts, 'loadingdone', () => { clearCanvasTextMeasurements(); if (!this.isReadOnly) this.model.refreshTextLayout(); })); }
 		if (!this.artifact?.shapes?.length && !this.artifact?.resources) this.saved.value = this.model.checkpoint();
 		this.draftHome = artifactFilesRoot(profiles.currentProfile.location);
-		this._register(this.model.onDidChange(kind => { if (kind === 'replace') { this.libraryUpdates.clear(); } if (!isCanvasVectorGeometryReady() && this.model.shapeEntries.some(({ shape }) => shape.kind === 'group' && shape.booleanOperation)) { void loadCanvasVectorGeometry().then(() => { if (!this.isDisposed) { this.changeEmitter.fire({}); } }, error => { if (!this.isDisposed) { this.changeEmitter.fire({ message: String(error) }); } }); } this.contentChange.fire(); this.dirtyChange.fire(); }));
+		this._register(this.model.onDidChange(kind => { if (kind === 'replace') { this.libraryUpdates.clear(); } if (!isCanvasVectorGeometryReady() && !NativeBoard.get(this.model.value.shapes) && this.model.shapeEntries.some(({ shape }) => shape.kind === 'group' && shape.booleanOperation)) { void loadCanvasVectorGeometry().then(() => { if (!this.isDisposed) { this.changeEmitter.fire({}); } }, error => { if (!this.isDisposed) { this.changeEmitter.fire({ message: String(error) }); } }); } this.contentChange.fire(); this.dirtyChange.fire(); }));
 		this._register(this.onDidChange(() => this.dirtyChange.fire()));
 		const check = this._register(new RunOnceScheduler(() => void this.checkExternalChange(), 0));
 		this._register(files.onDidChangeFiles(event => {

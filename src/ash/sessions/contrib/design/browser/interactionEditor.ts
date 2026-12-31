@@ -1,6 +1,7 @@
 import { isCanvasColor } from '../../canvasEditor/common/model/canvasPaint.js';
 import { interactionScrollTargets, interactionScrollRange } from '../common/interactionScroll.js';
 import { interactionVariants, defaultInteractionTransition, flattenInteractionActions, isInteractionUrl, interactionFrames, interactionOwner, type CanvasInteraction, type InteractionStep, type InteractionSpring, interactionExpressionType, type InteractionExpression } from '../../canvasEditor/common/model/canvasInteractions.js';
+import { NativeBoard } from '../../canvasEditor/common/model/canvasNativeBoard.js';
 import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
 import { CanvasEditorMode } from '../../canvasEditor/common/canvasKinds.js';
 import { InteractionCommands } from '../common/interactionCommands.js';
@@ -35,7 +36,7 @@ export class InteractionEditor extends Disposable implements ICanvasEditorContri
 	public afterRender(scale: number, shapes: readonly CanvasShape[]): void {
 		const active = this.context.currentMode === CanvasEditorMode.Design;
 		this.update(scale, active);
-		this.playButtons.update(active && !this.context.workingCopy.isBusy ? shapes : []);
+		this.playButtons.update(active && !this.context.workingCopy.isBusy && !NativeBoard.get(shapes) ? shapes : []);
 	}
 	public readonly previewDomNode: HTMLElement;
 	private readonly fields: HTMLElement;
@@ -72,7 +73,8 @@ export class InteractionEditor extends Disposable implements ICanvasEditorContri
 		const focusKey = this.domNode.contains(focused) ? focused?.dataset.interactionControl : undefined;
 		this.controls.clear(); this.parent = undefined; this.fields.replaceChildren();
 		const doc = this.context.workingCopy.model.value;
-		const frames = interactionFrames(doc.shapes);
+		const board = NativeBoard.get(doc.shapes);
+		const frames = board && !board.frame ? [] : interactionFrames(doc.shapes);
 		const shape = this.context.selection.singleShape;
 		this.button('preview', localize('sessions.design.interactions.preview', 'Play preview'), () => this.showPreview(), !!frames.length);
 		this.check('connections', localize('sessions.design.interactions.connections', 'Show connections'), this.showConnections, value => { this.showConnections = value; this.connections.update(this.scale, this.active && value); });
@@ -82,7 +84,7 @@ export class InteractionEditor extends Disposable implements ICanvasEditorContri
 		}
 		if (!shape) { this.fields.append(h(this.context.ownerDocument, 'p', {}, localize('sessions.design.interactions.selectHotspot', 'Select a layer to add an interaction. Drag its connection handle to a destination screen, or use the fields below.'))); return; }
 		this.renderScroll(shape);
-		const variants = interactionVariants([...doc.shapes, ...getCanvasLibraryShapes(doc.resources)], shape.id);
+		const variants = board ? [] : interactionVariants([...doc.shapes, ...getCanvasLibraryShapes(doc.resources)], shape.id);
 		this.button('add', localize('sessions.design.interactions.add', 'Add interaction'), () => {
 			const owner = interactionOwner(doc.shapes, shape.id);
 			const destination = (owner ? frames.find(frame => frame.id !== owner.id) : undefined) ?? variants[0];
@@ -195,8 +197,8 @@ export class InteractionEditor extends Disposable implements ICanvasEditorContri
 		const edit = (settings: Pick<Partial<CanvasShape>, 'overflowDirection' | 'scrollPosition' | 'layoutPositioning'>): void => this.commands.setScroll(shape.id, settings);
 		if (shape.kind === 'frame') {
 			this.select('overflow', localize('sessions.design.interactions.overflow', 'Overflow scrolling'), shape.overflowDirection ?? 'none', [['none', localize('sessions.design.interactions.noScrolling', 'No scrolling')], ['horizontal', localize('sessions.design.interactions.horizontalScroll', 'Horizontal')], ['vertical', localize('sessions.design.interactions.verticalScroll', 'Vertical')], ['both', localize('sessions.design.interactions.bothScroll', 'Horizontal and vertical')]], value => edit({ overflowDirection: value as CanvasShape['overflowDirection'] }));
-			const range = interactionScrollRange(shape);
-			if (shape.overflowDirection && shape.overflowDirection !== 'none' && !range.x && !range.y) { this.fields.append(h(this.context.ownerDocument, 'p', {}, localize('sessions.design.interactions.noOverflow', 'Content must extend beyond the frame to scroll.'))); }
+			const range = shape.overflowDirection && shape.overflowDirection !== 'none' && interactionScrollRange(shape);
+			if (range && !range.x && !range.y) { this.fields.append(h(this.context.ownerDocument, 'p', {}, localize('sessions.design.interactions.noOverflow', 'Content must extend beyond the frame to scroll.'))); }
 		}
 		if (parent?.kind === 'frame' && parent.autoLayout) { this.check('absolute', localize('sessions.design.interactions.ignoreLayout', 'Ignore auto layout'), shape.layoutPositioning === 'absolute', value => edit({ layoutPositioning: value ? 'absolute' : 'auto' })); }
 		const owner = this.context.workingCopy.model.findAncestor(shape.id, item => item.kind === 'frame' && !!item.overflowDirection && item.overflowDirection !== 'none');

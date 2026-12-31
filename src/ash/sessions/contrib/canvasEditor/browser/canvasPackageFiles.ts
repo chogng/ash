@@ -1,3 +1,4 @@
+import { NativeBoard } from '../common/model/canvasNativeBoard.js';
 import type { ArtifactWriteLease } from '../../../../platform/artifactCatalog/common/artifactWrites.js';
 import type { CanvasBounds } from '../common/canvasGeometry.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -73,7 +74,7 @@ export class CanvasTiles {
 		if (board?.camera) for (const i of canvasTileIndices(this.index, board.camera)) required.add(i);
 		if (pins?.size && board) {
 			const shapes = board.saved.document.shapes;
-			const leaves = shapes[0]?.kind === 'frame' ? shapes[0].children : shapes;
+			const leaves = NativeBoard.get(shapes)?.leaves ?? (shapes[0]?.kind === 'frame' ? shapes[0].children : shapes);
 			let cursor = 0;
 			for (const i of this.slots) {
 				if (!i) continue;

@@ -20,12 +20,15 @@ first group owns the ordered IDs. On read, Rust reconstructs the ownership
 index and immutable layers. The reader emits 32-bit field descriptors and
 a UTF-8 string pool during validation. The high four bits identify the
 field type and the low 28 bits carry a small integer, length, string index
-or byte offset. Strings containing a NUL reference the original bytes.
+or byte offset. Strings containing a NUL and the three common leaf
+kind names reference the original bytes.
 Tag 11 represents an ordinary packed path. Its payload is zero for an
 absent subpath list or one plus the list length. Ten field words follow in
 the order ID, x, y, width, height, rotation, fill, optional fill rule, closed
 and stroke width. The last words are the primary and additional anchor counts.
-Rust only emits this form for known scalar keys and compatible contours. The
+Tags 12 and 13 carry the first seven scalar fields for plain rectangles
+and ellipses. Rust only emits these forms for known scalar keys and
+compatible contours. The
 browser consumes rows in preorder, validates remaining schema rules and takes
 packed controls from the verified input. Each group owns its control buffer
 so a retained path cannot pin every other group's coordinates. These field
@@ -80,25 +83,42 @@ uses the validated parent slots, local frames, kinds and flags directly.
 The [spatial index](../../crates/canvas/src/scene/mod.rs) shares placements,
 the R-tree and hit regions between the bounded file cache and panes with
 the same resolved roots. A camera query or drag start uses private state.
-A pane detaches the index on its first valid nonempty patch. Shared path
-regions stream the normalized anchors to calculate bounds. Only an exact
-hit candidate needs sampled contours, shared by fill and stroke.
+Shared path regions stream normalized anchors to calculate bounds. Only
+an exact hit candidate needs sampled contours, shared by fill and stroke.
 
-TypeScript still owns the immutable editing projection, including the
-resident shape tree, ID lookup and the numeric controls used by Path2D.
-The browser receives placed frames for the resident slots and asks Rust
-for visible slots in paint order. Selection and translation reuse the
-buffer without expanding anchors. Reading the individual nodes or exporting
-JSON materializes them. A translation that retains the same immutable path
-buffer, size, rotation and assets can use a single layer write when the board
-passes the same independence checks as a range save. It still replaces the
-changed ancestors in the editing projection and uses the normal undo group.
-Other edits use the full dependency and layout pass.
+### Visible draw data and editing
 
-The stored scene is only reused when layout and resource resolution leave
-the shape tree intact. Text and instance layout are checked again on reopen.
-Scoped slides, boolean groups, unpacked paths and strokes needing host
-outlines can still use the frame builder.
+On independent ASH4 boards, Rust returns eleven f64 values per visible slot
+in paint order. Each row contains the slot, world center, local width and
+height, scaled cosine and sine, and four world ink bounds. The query includes
+the parent of an overflowing child. The SVG frame still owns clipping. The
+[canvas painter](../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasPathLayers.ts)
+uses the slot to find the verified paint and control offsets. It builds
+Path2D objects only for visible paths and replays overlapping neighbors when
+a region changes.
+
+The [board](../../src/ash/sessions/contrib/canvasEditor/common/model/canvasNativeBoard.ts)
+keeps compact descriptors and control buffers for resident ranges. The host
+validates the document header, optional frame and media records on load.
+Picking or selecting a leaf materializes its immutable shape. The entry
+computes world geometry for that slot and anchor access remains lazy.
+A save reads the control hull of a changed range directly. A full export,
+accessibility description or structural operation can request the tree.
+
+A pane stores a single translation over its shared index. A new pointer
+sample replaces that translation in local coordinates. Viewport and hit
+queries exclude the original bounds and consider the translated bounds.
+Releasing, cancelling and traversing adjacent undo states reuse the same
+slot. Moving another leaf folds the previous change into a private index.
+The writer keeps the original history boundary and commits a single layer.
+Other panes continue to see the committed version.
+
+This path accepts a flat list or one plain frame containing packed paths,
+plain rectangles, ellipses and basic images. Scoped slides, resource graphs,
+text layout, instances, rich strokes and compositing dependencies use the
+general schema and layout path. Incompatible edits also take that path.
+The stored scene is reused only when layout and resource resolution leave
+the shape tree intact.
 
 ### Paired file-to-board and save results
 
@@ -288,6 +308,76 @@ For 500 paths, WASM returned 76,804 bytes of fields and strings, down from
 114,804 (−33.1%). The original file upload and the placed-frame output
 are outside this count. WASM grew from 639,083 to 648,681 bytes (+1.5%),
 or 247,753 to 252,299 bytes with gzip -9 (+1.8%).
+
+### Stage 8 measurements
+
+The baseline was `75cc41448a`. Both trees ran identical copies of
+[the package benchmark](../../test/benchmarks/canvas/board.mjs) with their
+own WASM builds on Apple M5 and Chromium 149.0.7827.55. Run
+`node test/benchmarks/canvas/run.mjs --package` in each tree. After a smoke
+warmup the run order was AB, BA, AB, BA, AB. Each run dropped one warmup
+and kept nine samples. Cells show the median of five run medians in
+milliseconds, baseline → stage 8.
+
+The OPFS fixtures, 1280 × 720 viewport, cache states and timing boundaries
+match the shared scene comparison. Both versions locate the edit target
+by ID. The driver calls the pane's native preview when available and the
+original sibling replacement otherwise. Ready includes layout and decoding
+the visible media. The measurements exclude Electron window startup.
+
+| Fixture | View   | Cache   | Read          | Through scene setup | Ready         | Ready change |
+| ------- | ------ | ------- | ------------- | ------------------- | ------------- | ------------ |
+| paths   | center | first   | 1.410 → 1.280 | 1.540 → 1.405       | 2.130 → 2.030 | -4.7%        |
+| paths   | center | memory  | 0.405 → 0.400 | 0.430 → 0.415       | 1.005 → 0.975 | -3.0%        |
+| paths   | center | restart | 1.450 → 1.285 | 1.600 → 1.415       | 2.130 → 1.960 | -8.0%        |
+| paths   | fit    | first   | 2.705 → 2.490 | 3.165 → 2.895       | 4.135 → 3.895 | -5.8%        |
+| paths   | fit    | memory  | 0.355 → 0.350 | 0.400 → 0.355       | 1.355 → 1.255 | -7.4%        |
+| paths   | fit    | restart | 2.660 → 2.460 | 3.115 → 2.845       | 4.095 → 3.875 | -5.4%        |
+| media   | center | first   | 1.985 → 1.725 | 2.215 → 1.880       | 5.275 → 5.085 | -3.6%        |
+| media   | center | memory  | 0.780 → 0.670 | 0.825 → 0.695       | 4.055 → 3.870 | -4.6%        |
+| media   | center | restart | 1.950 → 1.710 | 2.165 → 1.865       | 5.370 → 5.045 | -6.1%        |
+| media   | fit    | first   | 3.290 → 2.745 | 3.780 → 3.120       | 8.855 → 7.895 | -10.8%       |
+| media   | fit    | memory  | 0.755 → 0.700 | 0.815 → 0.720       | 5.780 → 5.425 | -6.1%        |
+| media   | fit    | restart | 3.230 → 2.795 | 3.735 → 3.185       | 8.870 → 7.880 | -11.2%       |
+
+The first sample includes the press. Further samples average the following
+eleven updates through release. Commit and undo include forced layout.
+The driver checks the exact pick, changed position and restored bytes.
+
+| View   | Exact hit     | First sample  | First change | Further samples | Further change | Commit        | Undo          |
+| ------ | ------------- | ------------- | ------------ | --------------- | -------------- | ------------- | ------------- |
+| center | 0.130 → 0.105 | 0.095 → 0.050 | -47.4%       | 0.034 → 0.023   | -32.4%         | 0.090 → 0.050 | 0.030 → 0.025 |
+| fit    | 0.115 → 0.095 | 0.115 → 0.070 | -39.1%       | 0.059 → 0.040   | -32.2%         | 0.115 → 0.070 | 0.050 → 0.040 |
+
+| Operation            | Time            | Change |
+| -------------------- | --------------- | ------ |
+| 23 moves             | 64.855 → 61.170 | -5.7%  |
+| Return to start      | 2.960 → 2.835   | -4.2%  |
+| First save           | 3.885 → 4.050   | +4.2%  |
+| Incremental save     | 1.440 → 1.475   | +2.4%  |
+| Save with retirement | 1.840 → 1.780   | -3.3%  |
+
+First samples took 39–47% less time and continued drag samples took
+about 32% less. The first save took 0.165 ms longer and the incremental
+save took 0.035 ms longer. These are local medians. Small changes,
+especially near the timer resolution, can vary between runs.
+
+Both 1,536-path sweeps peaked at 256 leaves and 196,608 control bytes and
+read 1,525,632 bytes after opening. Both versions wrote 518,839 bytes on
+the first save and 64,718 bytes on a single-range save. The save workload
+starts with the same imported document in both trees.
+
+For the 500-path fixture the archive field and string payload fell from
+76,804 to 74,304 bytes. The draw query separately returns 88 bytes
+per visible slot including ancestors. The release WASM module fell from
+648,681 to 602,117 bytes (−7.2%), or 252,299 to 221,321 bytes with
+`gzip -9n` (−12.3%). The module uses size optimization across the
+canvas profile with the same link-time optimization.
+
+The untimed `--board --smoke` comparison checks the native package and JSON
+against the same SVG reference at center and fit. Opening, panning, preview,
+commit and undo produced the same mean absolute pixel errors for the two
+renderers, with no RGB channel difference above 128.
 
 ## Earlier v3 package reads
 

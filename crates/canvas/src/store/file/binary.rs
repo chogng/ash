@@ -130,7 +130,7 @@ impl<'a> Reader<'a, '_> {
         let len = self.count()?;
         let bytes = self.bytes.split_off(..len).ok_or_else(invalid)?;
         let s = std::str::from_utf8(bytes).map_err(|_| invalid())?;
-        if bytes.contains(&0) {
+        if bytes.contains(&0) || matches!(s, "path" | "rectangle" | "ellipse") {
             return Ok((s, (10 << 28) | offset));
         }
         self.strings.text.push('\0');
@@ -142,9 +142,15 @@ impl<'a> Reader<'a, '_> {
     // A packed path needs no property names or nested contour records on
     // the wire. Keep the original descriptors for every other shape. The
     // caller still validates the row, coordinates and controls before export.
-    fn project_path(&mut self, start: usize, row: &Value) {
+    fn project_leaf(&mut self, start: usize, row: &Value) {
+        let tag = match row["kind"].as_str() {
+            Some("path") if row["nodes"].is_u64() => 11,
+            Some("rectangle") if row.as_object().unwrap().len() == 8 => 12,
+            Some("ellipse") if row.as_object().unwrap().len() == 8 => 13,
+            _ => return,
+        };
         let mut fields = [0; 11];
-        fields[0] = 11 << 28;
+        fields[0] = tag << 28;
         let mut next = start + 1;
         let mut contours = None;
         for (key, value) in row.as_object().unwrap() {
@@ -189,6 +195,10 @@ impl<'a> Reader<'a, '_> {
             next += 2;
         }
         self.fields.truncate(start);
+        if tag != 11 {
+            self.fields.extend(&fields[..8]);
+            return;
+        }
         self.fields.extend(fields);
         self.fields.push(row["nodes"].as_u64().unwrap() as u32);
         if let Some(items) = contours {
@@ -523,9 +533,7 @@ impl Archive {
             for _ in 0..count {
                 let start = r.fields.len();
                 let row = r.value(0)?;
-                if row["kind"] == "path" && row["nodes"].is_u64() {
-                    r.project_path(start, &row);
-                }
+                r.project_leaf(start, &row);
                 if saved.is_some()
                     && !matches!(
                         row["kind"].as_str(),

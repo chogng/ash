@@ -641,7 +641,18 @@ test('Sessions Design vector booleans keep editable operands, holes, history and
 	await properties.getByRole('button', { name: 'Intersect selection', exact: true }).click(); expect(await inside(10, 10)).toBe(false); expect(await inside(100, 80)).toBe(true);
 	await properties.getByRole('button', { name: 'Exclude selection', exact: true }).click(); expect(await inside(100, 80)).toBe(false);
 	await canvas.press('ControlOrMeta+e');
-	await expect(canvas.locator('.ash-sessions-design-shapes > path[data-shape-id]')).toHaveCount(1);
+	// Flattening moves the compound path into the numeric layer. Check the
+	// painted ring and the transparent hole before editing the second contour.
+	const layer = canvas.locator('.ash-sessions-design-shapes > foreignObject > canvas');
+	await expect(layer).toHaveCount(1);
+	expect(await layer.evaluate((element: HTMLCanvasElement) => {
+		const box = element.getBoundingClientRect();
+		const transform = element.closest<SVGGraphicsElement>('.ash-sessions-design-shapes')!.getScreenCTM()!;
+		return [[10, 10], [100, 80]].map(([x, y]) => {
+			const point = new DOMPoint(x, y).matrixTransform(transform);
+			return element.getContext('2d')!.getImageData((point.x - box.x) * element.width / box.width, (point.y - box.y) * element.height / box.height, 1, 1).data[3] > 0;
+		});
+	})).toEqual([true, false]);
 	await expect(properties.getByRole('combobox', { name: 'Contour', exact: true }).locator('option')).toHaveCount(2);
 	await properties.getByRole('combobox', { name: 'Contour', exact: true }).selectOption('1');
 	const anchor = properties.getByRole('spinbutton', { name: 'Anchor X', exact: true }); const before = Number(await anchor.inputValue());

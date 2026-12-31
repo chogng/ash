@@ -311,6 +311,9 @@ pub struct Scene {
     spatial: Arc<SpatialIndex>,
     paint_marks: Vec<bool>,
     drag: Option<Drag>,
+    // One leaf translation is local to a pane. Keep the shared R-tree intact
+    // through press, repeated previews, commit and cancellation.
+    translated: Option<(Frame, Placement)>,
 }
 
 impl Scene {
@@ -319,6 +322,7 @@ impl Scene {
             spatial: Arc::clone(&self.spatial),
             paint_marks: Vec::new(),
             drag: None,
+            translated: self.translated,
         }
     }
 
@@ -424,14 +428,100 @@ impl Scene {
             }),
             paint_marks: Vec::new(),
             drag: None,
+            translated: None,
         })
+    }
+
+    fn placement(&self, slot: usize) -> Placement {
+        match self.translated {
+            Some((_, p)) if p.bounds.slot == slot => p,
+            _ => self.spatial.placements[slot],
+        }
+    }
+
+    fn local_frame(&self, slot: usize) -> Frame {
+        match self.translated {
+            Some((frame, p)) if p.bounds.slot == slot => frame,
+            _ => self.spatial.nodes[slot].frame,
+        }
+    }
+
+    /// Set an absolute local pose against the immutable source, never against
+    /// the previous pointer sample. A new pose replaces the previous overlay.
+    pub fn translate(&mut self, slot: usize, x: f64, y: f64) -> Result<(), SceneError> {
+        let node = self
+            .spatial
+            .nodes
+            .get(slot)
+            .ok_or(SceneError::InvalidScene)?;
+        if matches!(node.kind, Kind::Frame | Kind::Group) {
+            return Err(SceneError::InvalidScene);
+        }
+        let frame = Frame { x, y, ..node.frame };
+        let parent = node.parent.map(|i| {
+            (
+                self.spatial.placements[i].world,
+                self.spatial.placements[slot].scale,
+            )
+        });
+        let (world, scale) = frame.resolve(parent);
+        let placed = Placement::resolved(slot, node, world, scale)?;
+        let changed = frame != node.frame;
+        if self.translated.is_some_and(|(_, p)| p.bounds.slot != slot) {
+            self.apply_translation();
+        }
+        self.translated = changed.then_some((frame, placed));
+        Ok(())
+    }
+
+    // Only a subsequent edit to another layer needs to fold the previous
+    // translation into this pane's spatial index.
+    fn apply_translation(&mut self) {
+        if let Some((frame, placed)) = self.translated.take() {
+            let spatial = Arc::make_mut(&mut self.spatial);
+            let slot = placed.bounds.slot;
+            spatial.nodes[slot].frame = frame;
+            spatial.index.remove(&spatial.placements[slot].bounds);
+            spatial.index.insert(placed.bounds);
+            spatial.placements[slot] = placed;
+        }
+    }
+
+    /// Paint order, center, local size, affine basis and conservative ink
+    /// bounds. Path controls and paints are addressed by the same slot.
+    pub fn draw(&mut self, min: Point, max: Point) -> Vec<f64> {
+        let visible = self.viewport(min, max);
+        let count = visible.as_ref().map_or(self.spatial.nodes.len(), Vec::len);
+        let mut out = Vec::with_capacity(count * 11);
+        for i in 0..count {
+            let slot = visible.as_ref().map_or(i, |slots| slots[i] as usize);
+            let p = self.placement(slot);
+            let frame = self.spatial.nodes[slot].frame;
+            let (sin, cos) = sin_cos(p.world.rotation);
+            let [left, top] = p.bounds.area.lower();
+            let [right, bottom] = p.bounds.area.upper();
+            out.extend([
+                slot as f64,
+                p.world.x + p.world.width / 2.,
+                p.world.y + p.world.height / 2.,
+                frame.width,
+                frame.height,
+                cos * p.scale,
+                sin * p.scale,
+                left,
+                top,
+                right,
+                bottom,
+            ]);
+        }
+        out
     }
 
     /// Seven numbers per slot, in the same format as the sparse patch response.
     pub fn geometry(&self) -> Vec<f64> {
         let mut output = Vec::with_capacity(self.spatial.nodes.len() * 7);
-        for placement in &self.spatial.placements {
-            placement.write(&mut output);
+        for slot in 0..self.spatial.placements.len() {
+            self.placement(slot).write(&mut output);
         }
         output
     }
@@ -476,6 +566,10 @@ impl Scene {
         if edits.windows(2).any(|pair| pair[0].0 == pair[1].0) {
             return Err(SceneError::InvalidScene);
         }
+        if edits.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.apply_translation();
         let node_at = |i: usize| match edits.binary_search_by_key(&i, |edit| edit.0) {
             Ok(index) => &edits[index].1,
             Err(_) => &self.spatial.nodes[i],
@@ -504,9 +598,6 @@ impl Scene {
                 pending.push(Placement::new(slot, node, parent)?);
             }
         }
-        if edits.is_empty() {
-            return Ok(Vec::new());
-        }
         let spatial = Arc::make_mut(&mut self.spatial);
         for (slot, node) in edits {
             spatial.nodes[slot] = node;
@@ -528,7 +619,21 @@ impl Scene {
     /// The camera can pan over an already complete backing store without
     /// transferring slots or submitting another draw.
     pub fn covered_by(&self, min: Point, max: Point) -> bool {
-        AABB::from_corners(min, max).contains_envelope(&self.spatial.index.root().envelope())
+        let area = AABB::from_corners(min, max);
+        area.contains_envelope(&self.spatial.index.root().envelope())
+            && self
+                .translated
+                .is_none_or(|(_, p)| area.contains_envelope(&p.bounds.area))
+    }
+
+    fn intersecting(&self, view: AABB<Point>) -> impl Iterator<Item = usize> + '_ {
+        let moved = self.translated.map(|(_, p)| p.bounds);
+        self.spatial
+            .index
+            .locate_in_envelope_intersecting(view)
+            .filter(move |item| moved.is_none_or(|b| b.slot != item.slot))
+            .map(|item| item.slot)
+            .chain(moved.filter(|b| view.intersects(&b.area)).map(|b| b.slot))
     }
 
     /// Paint candidates in document order. None keeps the existing full tree.
@@ -543,14 +648,11 @@ impl Scene {
         }
         let view = AABB::from_corners(min, max);
         // Reuse the marks and clear only visited slots on sparse pans.
-        let selected = &mut self.paint_marks;
+        let mut selected = std::mem::take(&mut self.paint_marks);
         selected.resize(self.spatial.nodes.len(), false);
         let mut slots = Vec::new();
         for mut slot in self
-            .spatial
-            .index
-            .locate_in_envelope_intersecting(view)
-            .map(|item| item.slot)
+            .intersecting(view)
             .chain(self.spatial.text.iter().copied())
         {
             while !selected[slot] {
@@ -565,6 +667,7 @@ impl Scene {
         for &slot in &slots {
             selected[slot as usize] = false;
         }
+        self.paint_marks = selected;
         if slots.len() == self.spatial.nodes.len() {
             return None;
         }
@@ -573,12 +676,7 @@ impl Scene {
     }
 
     pub fn hit(&self, point: Point, deep: bool, contours: bool) -> Option<usize> {
-        let mut candidates: Vec<_> = self
-            .spatial
-            .index
-            .locate_in_envelope_intersecting(AABB::from_point(point))
-            .map(|bounds| bounds.slot)
-            .collect();
+        let mut candidates: Vec<_> = self.intersecting(AABB::from_point(point)).collect();
         candidates.sort_unstable_by(|a, b| b.cmp(a));
         candidates
             .into_iter()
@@ -610,7 +708,7 @@ impl Scene {
         if node.hidden {
             return false;
         }
-        let local = node.frame.local(point);
+        let local = self.local_frame(slot).local(point);
         if node.kind == Kind::Path
             || (node.kind == Kind::Group && !deep && contours && node.regions.is_some())
         {

@@ -1,3 +1,4 @@
+import { NativeBoard } from '../model/canvasNativeBoard.js';
 import { canvasRuntime, type CanvasScene } from './canvasRuntime.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import type { CanvasBounds, CanvasPoint } from '../canvasGeometry.js';
@@ -86,7 +87,9 @@ function project(shape: CanvasShape, previous: CanvasShape, parent: number | und
 export class WasmCanvasScene extends Disposable {
 	private scene: CanvasScene | undefined;
 	private roots: readonly CanvasShape[] | undefined;
-	private entries: readonly ShapeEntry[] = [];
+	private localEntries: readonly ShapeEntry[] = [];
+	private board?: NativeBoard;
+	private get entries(): readonly ShapeEntry[] { return this.board?.entries ?? this.localEntries; }
 	private slots: ReadonlyMap<string, number> = new Map();
 	private parents: (number | undefined)[] = [];
 	private version?: string;
@@ -103,11 +106,18 @@ export class WasmCanvasScene extends Disposable {
 		else this.composited.delete(i);
 	}
 
-	get hasExternalContent(): boolean { return this.external.size !== 0; }
+	get hasExternalContent(): boolean { return !!this.board?.images.length || this.external.size !== 0; }
 
 	get requiresFullSvg(): boolean { return this.composited.size !== 0; }
 
-	entry(id: string): ShapeEntry { return this.entries[this.slots.get(id)!]; }
+	entry(id: string): ShapeEntry {
+		return this.board ? this.board.entry(this.board.byId.get(id)!) : this.entries[this.slots.get(id)!];
+	}
+
+	draw({ x, y, width, height }: CanvasBounds) {
+		if (!this.board || !this.scene) return;
+		return { board: this.board, rows: this.scene.draw(x, y, x + width, y + height) };
+	}
 
 	coveredBy({ x, y, width, height }: CanvasBounds): boolean {
 		return !!this.scene?.coveredBy(x, y, x + width, y + height);
@@ -120,7 +130,7 @@ export class WasmCanvasScene extends Disposable {
 		const roots: CanvasShape[] = [];
 		const groups = new Map<number, CanvasShape[]>();
 		for (const slot of slots) {
-			const parent = this.parents[slot];
+			const parent = this.board ? slot && this.board.frame ? 0 : undefined : this.parents[slot];
 			const siblings = parent === undefined ? roots : groups.get(parent)!;
 			const { shape } = this.entries[slot];
 			if (shape.kind === 'frame' || shape.kind === 'group') {
@@ -145,7 +155,8 @@ export class WasmCanvasScene extends Disposable {
 		this.scene = undefined;
 		this.composited.clear();
 		this.external.clear();
-		this.entries = [];
+		this.board = undefined;
+		this.localEntries = [];
 		this.roots = undefined;
 		this.parents = [];
 		this.slots = new Map();
@@ -155,12 +166,39 @@ export class WasmCanvasScene extends Disposable {
 	update(shapes: readonly CanvasShape[], version: string, resolve?: Contours): readonly ShapeEntry[] {
 		if (this.roots === shapes && this.version === version && this.contours === resolve) return this.entries;
 		const shared = CanvasFrameSet.get(shapes);
+		const board = NativeBoard.get(shapes);
+		const delta = this.board && board?.delta(this.board);
+		if (board && (delta !== undefined || shared?.scene)) {
+			if (delta !== undefined) {
+				if (version !== this.version) this.cancelDrag();
+				const shape = board.shape(delta);
+				this.scene!.translate(delta, shape.x, shape.y);
+			} else {
+				this.reset();
+				this.scene = shared!.scene!.fork();
+			}
+			this.board = board;
+			this.roots = shapes;
+			this.version = version;
+			this.contours = resolve;
+			return board.entries;
+		}
+		// An ordinary same-topology edit can follow a native view (for
+		// example a resize). Keep the active drag and its press transform.
+		if (this.board && !shared?.scene) {
+			this.localEntries = this.board.entries;
+			this.slots = this.board.byId;
+			this.parents = new Array(this.board.length).fill(this.board.frame ? 0 : undefined);
+			this.parents[0] = undefined;
+			for (const image of this.board.images) this.external.add(this.board.byId.get(image.id)!);
+			this.board = undefined;
+		}
 		const slots = shared?.slots ?? canvasSlots(shapes);
 		const { flat, parents } = slots;
 		let entries: readonly ShapeEntry[];
 		const changed: number[] = [];
 		const curves: number[] = [];
-		const rebuild = !!shared?.scene || !this.scene || resolve !== this.contours || flat.length !== this.entries.length || flat.some((shape, i) => {
+		const rebuild = !!this.board || !!shared?.scene || !this.scene || resolve !== this.contours || flat.length !== this.entries.length || flat.some((shape, i) => {
 			const previous = this.entries[i].shape;
 			if (this.parents[i] !== parents[i]) return true;
 			if (shape === previous) return false;
@@ -199,22 +237,27 @@ export class WasmCanvasScene extends Disposable {
 		this.version = version;
 		this.contours = resolve;
 		this.parents = parents;
-		this.entries = entries;
+		this.localEntries = entries;
 		return this.entries;
 	}
 
 	hit(point: CanvasPoint, deep: boolean, contours: boolean): CanvasShape | undefined {
 		const slot = this.scene?.hit(point.x, point.y, deep, contours);
-		return slot === undefined ? undefined : this.entries[slot].shape;
+		return slot === undefined ? undefined : this.board?.shape(slot) ?? this.entries[slot].shape;
 	}
 
 	beginDrag(version: string, shapes: readonly CanvasShape[]): boolean {
 		this.cancelDrag();
-		if (!this.scene || this.version !== version || shapes.some(shape => !this.slots.has(shape.id))) return false;
-		const transforms = this.scene.beginDrag(version, Uint32Array.from(shapes, shape => this.slots.get(shape.id)!));
+		const slots = this.board?.byId ?? this.slots;
+		if (!this.scene || this.version !== version || shapes.some(shape => !slots.has(shape.id))) return false;
+		const transforms = this.scene.beginDrag(version, Uint32Array.from(shapes, shape => slots.get(shape.id)!));
 		if (!transforms.length) return false;
 		this.transforms = transforms;
 		return true;
+	}
+
+	previewRoots(roots: readonly CanvasShape[], shape: CanvasShape): readonly CanvasShape[] | undefined {
+		return NativeBoard.get(roots)?.translated(shape)?.roots;
 	}
 
 	preview(version: string, shapes: readonly CanvasShape[], delta: CanvasPoint): CanvasShape[] | undefined {

@@ -59,8 +59,8 @@ async function open(fit, legacy = false, shared, packageFile) {
 	const end = performance.now();
 	if (!bounds.width || board && (!svg.querySelector('canvas') || svg.querySelector('path'))) throw new Error('Missing board or unexpected SVG path');
 	// Sparse packages may omit any prefix of the frame's children.
-	const target = loaded ? entries.find(entry => entry.shape.id === loaded.target) : entries[276] ?? entries[1];
-	const child = target && frame.children.indexOf(target.shape);
+	const target = loaded ? model.getShapeEntry(loaded.target) : entries[276] ?? entries[1];
+	const child = target && (!loaded || !scene.previewRoots) ? frame.children.indexOf(target.shape) : undefined;
 	const version = model.version;
 	const refresh = shapes => {
 		scene.update(shapes, model.version);
@@ -74,9 +74,15 @@ async function open(fit, legacy = false, shared, packageFile) {
 		preview(dx = 12, begin = true, end = true) {
 			if (begin && !scene.beginDrag(version, [target.shape])) throw new Error('Invalid drag');
 			const [moved] = scene.preview(version, [target.shape], { x: dx, y: 0 });
-			const children = frame.children.slice();
-			children[child] = moved;
-			refresh([{ ...frame, children }]);
+			// Exercise the same preview dispatch as the widget. Older engines
+			// only support supplying a replacement sibling array.
+			const preview = loaded && scene.previewRoots?.(roots, moved);
+			if (preview) refresh(preview);
+			else {
+				const children = frame.children.slice();
+				children[child ?? children.indexOf(target.shape)] = moved;
+				refresh([{ ...frame, children }]);
+			}
 			if (end && !scene.endDrag(version)) throw new Error('Stale drag');
 			return moved;
 		},
@@ -140,10 +146,13 @@ export async function compareBoard(rounds) {
 // Run outside timed samples. Screenshots cover the real HTML/SVG compositor,
 // including the rotated parent clip. SVG serialization omits canvas pixels.
 let active, moved;
-export async function showBoard(fit, legacy, action) {
+export async function showBoard(fit, legacy, action, native = false) {
 	if (action === 'open') {
 		active?.dispose();
-		active = await open(fit, legacy);
+		// Load all ranges so native and JSON renders have identical offscreen
+		// picks and exports, even in the cropped viewport.
+		const fixture = native ? await packageFixture(false) : undefined;
+		active = await open(fit, legacy, undefined, fixture && { load: cache => fixture.load(cache, true) });
 		const { scene, roots, view, model } = active;
 		const count = scene.paintShapes?.(view)[0].children.length ?? 500;
 		if (fit && count !== 500 || Board && !fit && count >= 500) throw new Error('Wrong culling result ' + count);

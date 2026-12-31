@@ -1,3 +1,4 @@
+import { snapshots, snapshotCanvasValue } from './canvasSnapshot.js';
 import { bufferedPath, CanvasPathReader, isBufferedContour, NativePath } from './canvasPathBuffer.js';
 import { canvasInput, canvasRuntime } from '../engine/canvasRuntime.js';
 import { isFiniteNumber, isPositiveSafeInteger } from '../../../../../base/common/numbers.js';
@@ -18,6 +19,8 @@ import { canvasPropertyTypes, canvasStyleFields, parseCanvasResources, parseCanv
 import { parseInteractionProperties, validateCanvasInteractions, type CanvasInteraction } from './canvasInteractions.js';
 import type { CanvasFrame, CanvasPoint } from '../canvasGeometry.js';
 import { isCommentAuthor, isCommentList, isCommentThread, type CommentAuthor, type ResourceComment, type ResourceCommentThread } from '../../../../../platform/comments/common/comments.js';
+
+export { snapshotCanvasValue };
 
 /** Geometry is in design pixels, independent of zoom and the display's pixel ratio. */
 export interface CanvasShapeGeometry extends CanvasFrame {
@@ -295,29 +298,12 @@ export interface CanvasDocument {
 	readonly resources?: CanvasResources;
 }
 
-// Only reuse values copied here. A frozen caller-owned object can still contain mutable children.
-const snapshots = new WeakSet<object>();
-
 // The packed writer can reproduce these ordered fields exactly. Record this
 // while validating immutable nodes so opening a document never rescans keys.
 const plainContours = new WeakSet<readonly CanvasPathNode[]>();
 export function canPackCanvasPath(shape: CanvasShape): shape is Extract<CanvasShape, { kind: 'path'; }> {
 	return shape.kind === 'path' && !shape.network && plainContours.has(shape.nodes)
 		&& !shape.subpaths?.some(contour => !plainContours.has(contour.nodes));
-}
-
-/** Canvas documents and published design systems contain only plain data. */
-export function snapshotCanvasValue<T>(value: T): T {
-	if (!value || typeof value !== 'object' || snapshots.has(value)) return value;
-	const copy = Array.isArray(value) ? value.map(snapshotCanvasValue) : { ...value };
-	if (!Array.isArray(copy)) {
-		for (const key of Object.keys(copy)) {
-			const child = Reflect.get(copy, key);
-			if (child && typeof child === 'object') Reflect.set(copy, key, snapshotCanvasValue(child));
-		}
-	}
-	snapshots.add(copy);
-	return Object.freeze(copy) as T;
 }
 
 // Panes and the command model can share the projection of an immutable tree.

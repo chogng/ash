@@ -1,9 +1,10 @@
+import { NativeBoard, NativeLeaf, NativeRange } from './canvasNativeBoard.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import { isUUID } from '../../../../../base/common/uuid.js';
 import { artifactDigest } from '../../../artifact/common/artifactDigest.js';
 import { CanvasWorkspaceId } from '../canvasKinds.js';
 import { canvasRuntime } from '../engine/canvasRuntime.js';
-import type { CanvasBounds } from '../canvasGeometry.js';
+import { placeCanvasFrame, type CanvasBounds } from '../canvasGeometry.js';
 import { bufferedPath, NativePath } from './canvasPathBuffer.js';
 import { flattenCanvasShapes, getCanvasShapeEntries, type ShapeEntry } from './canvasShapes.js';
 import { documentFromShapes, readCanvasFile, readCanvasHeader, serializeCanvasDocument, type CanvasDocument, type CanvasShape } from './canvasDocument.js';
@@ -97,7 +98,7 @@ function swap(bytes: Uint8Array): void {
 // word describes a value in the original verified buffer. Nothing here
 // points into growable WASM memory or needs a JSON round trip.
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-function readProjection(bytes: Uint8Array, fields: Uint32Array, strings: string[], partial: boolean, saved?: CanvasDocument) {
+function readProjection(bytes: Uint8Array, fields: Uint32Array, strings: string[], partial: boolean, saved?: CanvasDocument, compact = true): ReturnType<typeof readCanvasHeader> {
 	const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 	const controls: Float64Array[] = [];
 	let next = 1, cursor = 0;
@@ -130,8 +131,13 @@ function readProjection(bytes: Uint8Array, fields: Uint32Array, strings: string[
 				return record;
 			}
 			case 9: return Number(data.getBigUint64(n, true));
+			case 12:
+			case 13: {
+				const id = value(), x = value(), y = value(), width = value(), height = value(), rotation = value(), fill = value();
+				return { id, x, y, width, height, rotation, fill, kind: field >>> 28 === 12 ? 'rectangle' : 'ellipse' };
+			}
 			case 11: {
-				// Fixed scalar order from Reader::project_path. Zero means no
+				// Fixed scalar order from Reader::project_leaf. Zero means no
 				// subpaths property, one means an explicitly empty array.
 				const id = value() as string, x = value() as number, y = value() as number;
 				const width = value() as number, height = value() as number, rotation = value() as number;
@@ -145,46 +151,77 @@ function readProjection(bytes: Uint8Array, fields: Uint32Array, strings: string[
 		}
 	}
 	let header: unknown, first: Record<string, unknown> | undefined;
-	const rows: Record<string, unknown>[] = [];
+	const rows: Record<string, unknown>[] = [], leaves: (NativeLeaf | number)[] = [];
 	const ids: string[] = [];
+	const fallback = () => readProjection(bytes, fields, strings, partial, saved, false);
+	let base = 0;
 	while (next < fields.length) {
 		const count = fields[next++], start = fields[next++], size = fields[next++];
 		const group = value();
 		if (group !== null) header = group;
+		// A single retained leaf must not pin the entire file or an IPC slab.
+		const segment = new Uint8Array(bytes.subarray(start, start + size));
+		if (!littleEndian) swap(segment);
+		const values = new Float64Array(segment.buffer);
+		if (size) { controls.push(values); cursor += size; }
+		let range: NativeRange | undefined, control = 0;
 		for (let i = 0; i < count; i++) {
+			const tag = fields[next] >>> 28;
+			if (compact && tag >= 11 && tag <= 13) {
+				range ??= new NativeRange(fields, strings, new DataView(new Uint8Array(bytes.subarray(base, start)).buffer), base, values);
+				const leaf = new NativeLeaf(range, next, control);
+				leaves.push(leaf);
+				if (tag === 11) {
+					control += leaf.length;
+					next += 11 + Math.max(1, leaf.contours);
+				} else next += 8;
+				continue;
+			}
 			const row = value();
 			check(isRecord(row) && typeof row.id === 'string');
+			if (compact) {
+				if (row.kind === 'image' && Object.keys(row).length === 11) leaves.push(ids.length);
+				else if (row.kind !== 'frame' || rows.length || leaves.length || saved || Object.keys(row).some(key =>
+					!['id', 'x', 'y', 'width', 'height', 'rotation', 'fill', 'kind', 'clip', 'children', 'name', 'locked', 'visible', 'opacity'].includes(key))) return fallback();
+			}
 			rows.push(row);
 			first ??= row;
-			if (partial && (row !== first || row.kind !== 'frame')) ids.push(row.id);
+			if (row !== first || row.kind !== 'frame') ids.push(row.id);
 		}
-		// A single retained leaf must not pin the entire file or an IPC slab.
-		if (size) {
-			const segment = new Uint8Array(bytes.subarray(start, start + size));
-			if (!littleEndian) swap(segment);
-			controls.push(new Float64Array(segment.buffer));
-			cursor += size;
-		}
+		if (compact) check(control === values.length);
+		base = start + size;
 	}
 	check(cursor === fields[0] * 8);
 	if (saved) {
-		// Validate the new leaves in isolation against the same media set.
 		const { documentId, artifactId, mode, createdAt, assets } = saved;
-		return readCanvasHeader({
+		header = {
 			schemaVersion: 2, documentId, createdAt, artifactOrder: [artifactId],
-			artifacts: { [artifactId]: { kind: 'composition', mode, roots: ids, objects: {} } },
+			artifacts: { [artifactId]: { kind: 'composition', mode, roots: ids } },
 			assets: Object.fromEntries(assets.map(a => [a.id, a])),
-		}, controls, rows);
+		};
 	}
 	check(isRecord(header) && isRecord(header.artifacts) && Array.isArray(header.artifactOrder));
 	const artifact = header.artifacts[header.artifactOrder[0]];
 	check(isRecord(artifact));
+	if (compact && (header.resources !== undefined || artifact.mode === CanvasWorkspaceId.Slides ||
+		first?.kind === 'frame' && (!Array.isArray(artifact.roots) || artifact.roots.length !== 1))) return fallback();
 	artifact.objects = {};
-	if (partial) {
-		if (first?.kind === 'frame') first.children = ids;
+	if (partial || compact) {
+		if (first?.kind === 'frame') {
+			check(partial || Array.isArray(first.children));
+			first.children = ids;
+		}
 		else artifact.roots = ids;
 	}
-	return readCanvasHeader(header, controls, rows);
+	// Rust has validated every compact scalar, control and ownership edge.
+	// The host schema still owns header, frame and image validation.
+	const parsed = readCanvasHeader(header, compact ? [] : controls, rows);
+	if (!compact) return parsed;
+	const roots = parsed.document.shapes;
+	const frame = roots[0]?.kind === 'frame' ? roots[0] : undefined;
+	const images = (frame?.children ?? roots) as readonly Extract<CanvasShape, { kind: 'image'; }>[];
+	const board = new NativeBoard(leaves.map(leaf => typeof leaf === 'number' ? images[leaf] : leaf), frame && { ...frame, children: [] }, images);
+	return { ...parsed, document: board.document(parsed.document) };
 }
 
 function independentPages(document: CanvasDocument): boolean {
@@ -308,13 +345,15 @@ export function windowCanvasTiles(index: CanvasDirectory, slots: readonly number
 	using source = incoming && takeNativeRoot(incoming);
 	check(index.tiles && (!incoming || source));
 	const start = index.tiles[0][0];
+	const prior = NativeBoard.get(saved.document.shapes), incomingBoard = incoming && NativeBoard.get(incoming.shapes);
+	const native = prior && (!incoming || incomingBoard) ? prior : undefined;
 	const frame = start ? saved.document.shapes[0] : undefined;
 	check(!start || frame?.kind === 'frame');
-	const kept = frame?.kind === 'frame' ? frame.children : saved.document.shapes;
-	const first = incoming?.shapes[0];
-	const fresh = start && first?.kind === 'frame' ? first.children : incoming?.shapes ?? [];
+	const kept = native?.leaves ?? (frame?.kind === 'frame' ? frame.children : saved.document.shapes);
+	const first = !native && incoming?.shapes[0];
+	const fresh = native ? incomingBoard?.leaves ?? [] : start && first && first.kind === 'frame' ? first.children : incoming?.shapes ?? [];
 	const selected = new Set(slots), old = new Set(oldSlots), extra = new Set(added);
-	const leaves: CanvasShape[] = [], order: number[] = start ? [0] : [];
+	const leaves: (NativeLeaf | CanvasShape)[] = [], order: number[] = start ? [0] : [];
 	let a = 0, b = 0;
 	for (const [i, [begin, end]] of index.tiles.entries()) {
 		const slot = i + 1, size = end - begin;
@@ -329,29 +368,48 @@ export function windowCanvasTiles(index: CanvasDirectory, slots: readonly number
 		if (extra.has(slot)) b += size;
 	}
 	check(a === kept.length && b === fresh.length);
-	const shapes = frame?.kind === 'frame' ? [{ ...frame, children: leaves }] : leaves;
-	const doc = documentFromShapes(shapes, saved.document, saved.document.assets);
+	let doc: CanvasDocument;
+	if (native) {
+		const rows = leaves as NativeBoard['leaves'];
+		const target = new NativeBoard(rows, native.template, rows.filter((row): row is Extract<CanvasShape, { kind: 'image'; }> => !(row instanceof NativeLeaf)));
+		doc = native.rebase(target).document(saved.document);
+	} else {
+		const children = leaves as CanvasShape[];
+		doc = documentFromShapes(frame?.kind === 'frame' ? [{ ...frame, children }] : children, saved.document, saved.document.assets);
+	}
 	nativeRoots.set(doc, saved.root.window(source ?? saved.root, Uint32Array.from(order)));
 	return doc;
 }
 
+function tileGeometry(entries: readonly ShapeEntry[], slot: number, board?: NativeBoard) {
+	const leaf = board?.leaves[slot - board.start];
+	if (board && leaf instanceof NativeLeaf) {
+		const local = board.positions.get(slot) ?? leaf.frame;
+		const world = board.frame ? placeCanvasFrame(board.frame, local, 1) : local;
+		return { world, parentScale: 1, path: leaf.kind === 'path' ? leaf : undefined };
+	}
+	const { shape, worldFrame, parentScale } = entries[slot];
+	return { world: worldFrame ?? entries[slot].world, parentScale, path: shape.kind === 'path' ? shape : undefined };
+}
+
 /** A block covers a contiguous paint range. Include the hull of all control
  * points, not just the layer frame. A cubic cannot leave that hull. */
-function tileBounds(entries: readonly ShapeEntry[], start: number, end: number): Tile {
+function tileBounds(entries: readonly ShapeEntry[], start: number, end: number, board?: NativeBoard): Tile {
 	let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
 	for (let i = start; i < end; i++) {
-		const entry = entries[i], shape = entry.shape;
-		const { x, y, width, height, rotation } = entry.worldFrame ?? entry.world;
+		const { world, parentScale, path: shape } = tileGeometry(entries, i, board);
+		const { x, y, width, height, rotation } = world;
 		let rx = .5, ry = .5, pad = 0;
-		if (shape.kind === 'path') {
-			pad = (4 * shape.strokeWidth + 4) * entry.parentScale;
-			const path = bufferedPath(shape);
+		if (shape) {
+			pad = (4 * shape.strokeWidth + 4) * parentScale;
+			const path = shape instanceof NativeLeaf ? shape : bufferedPath(shape);
 			if (path) {
-				for (let n = 0; n < path.length; n += 2) {
+				const length = path.length;
+				for (let n = 0; n < length; n += 2) {
 					rx = Math.max(rx, Math.abs(path.at(n) - .5));
 					ry = Math.max(ry, Math.abs(path.at(n + 1) - .5));
 				}
-			} else {
+			} else if (!(shape instanceof NativeLeaf)) {
 				for (const contour of [shape, ...shape.subpaths ?? []]) for (const node of contour.nodes) {
 					for (const p of [node, node.incoming, node.outgoing]) {
 						rx = Math.max(rx, Math.abs(p.x - .5));
@@ -418,13 +476,15 @@ export function canPatchTiles(snapshot: NativeSnapshot, previous: PreviousPackag
 	if (!root || !index.tiles || !snapshot.root.sameOrder(root)) return false;
 	const first = index.tiles[0][0];
 	return (!first || snapshot.root.unchanged(root, 0, first))
-		&& canvasBoardStart(snapshot.document, flattenCanvasShapes(snapshot.document.shapes), 0) === first;
+		&& (NativeBoard.get(snapshot.document.shapes)?.start ?? canvasBoardStart(snapshot.document, flattenCanvasShapes(snapshot.document.shapes), 0)) === first;
 }
 
 /** Pin a Rust root before starting any asynchronous hash or file operation. */
 export async function encodeNativePackage(snapshot: NativeSnapshot, name: string, previous?: PreviousPackage) {
 	const { document, root } = snapshot;
-	const flat = flattenCanvasShapes(document.shapes);
+	const board = NativeBoard.get(document.shapes);
+	const flat = board ? undefined : flattenCanvasShapes(document.shapes);
+	const length = board?.length ?? flat!.length;
 	const blocks = new Map<string, Uint8Array>();
 	const tiles: Tile[] = [];
 	const pages: (readonly [string, readonly Chunk[]])[] = [];
@@ -434,7 +494,7 @@ export async function encodeNativePackage(snapshot: NativeSnapshot, name: string
 		if (!prior.has(hash)) blocks.set(hash, bytes);
 		return [hash, bytes.length];
 	};
-	const start = canvasBoardStart(document, flat);
+	const start = flat ? canvasBoardStart(document, flat) : length >= 128 && length <= 32768 ? board!.start : undefined;
 	const empty = new Uint32Array();
 	const split = (bytes: Uint8Array) => {
 		const parts: Promise<Chunk>[] = [];
@@ -453,7 +513,7 @@ export async function encodeNativePackage(snapshot: NativeSnapshot, name: string
 			const end = cursor + last - first;
 			if (selected.has(i + 1) && !root.unchanged(previous.root, cursor, end)) {
 				entries ??= getCanvasShapeEntries(document.shapes);
-				const [, , left, top, right, bottom] = tileBounds(entries, cursor, end);
+				const [, , left, top, right, bottom] = tileBounds(entries, cursor, end, board);
 				tiles.push([first, last, left, top, right, bottom]);
 				tasks.push(chunk(root.binary(cursor, end, undefined, empty)));
 			} else {
@@ -462,12 +522,12 @@ export async function encodeNativePackage(snapshot: NativeSnapshot, name: string
 			}
 			if (selected.has(i + 1)) cursor = end;
 		}
-		check(cursor === flat.length);
+		check(cursor === length);
 	} else if (start !== undefined) {
 		tasks.push(chunk(root.binary(0, start, document.documentId, empty)));
 		let entries: readonly ShapeEntry[] | undefined;
-		for (let first = start; first < flat.length; first += 64) {
-			const end = Math.min(first + 64, flat.length);
+		for (let first = start; first < length; first += 64) {
+			const end = Math.min(first + 64, length);
 			const old = previous?.index.tiles?.[tiles.length];
 			if (old && old[0] === first && old[1] === end && previous?.root && root.unchanged(previous.root, first, end)
 				&& (!start || root.unchanged(previous.root, 0, start))) {
@@ -475,13 +535,13 @@ export async function encodeNativePackage(snapshot: NativeSnapshot, name: string
 				tiles.push(old);
 			} else {
 				entries ??= getCanvasShapeEntries(document.shapes);
-				tiles.push(tileBounds(entries, first, end));
+				tiles.push(tileBounds(entries, first, end, board));
 				tasks.push(chunk(root.binary(first, end, undefined, empty)));
 			}
 		}
 	} else {
 		const deferred: number[] = [];
-		if (independentPages(document) && (flat.length >= 128 || flat.some(s => s.kind === 'path' && (bufferedPath(s)?.length ?? s.nodes.length * 6) >= 600))) {
+		if (flat && independentPages(document) && (flat.length >= 128 || flat.some(s => s.kind === 'path' && (bufferedPath(s)?.length ?? s.nodes.length * 6) >= 600))) {
 			for (let i = 1; i < flat.length; i++) {
 				const frame = flat[i];
 				if (frame.kind !== 'frame' || frame === document.shapes[0] || frame.id === document.coverFrameId || !frame.children.length || !document.shapes.includes(frame)) continue;
@@ -491,7 +551,7 @@ export async function encodeNativePackage(snapshot: NativeSnapshot, name: string
 				i = end - 1;
 			}
 		}
-		tasks.push(...split(root.binary(0, flat.length, document.documentId, Uint32Array.from(deferred))));
+		tasks.push(...split(root.binary(0, length, document.documentId, Uint32Array.from(deferred))));
 	}
 	const index: CanvasDirectory = {
 		schemaVersion: 4, documentId: document.documentId, mode: document.mode, name, createdAt: document.createdAt,

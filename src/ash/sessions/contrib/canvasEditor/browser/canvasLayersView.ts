@@ -1,4 +1,5 @@
-import { layerName } from '../common/model/canvasShapes.js';
+import { NativeBoard, NativeLeaf } from '../common/model/canvasNativeBoard.js';
+import { canvasShapeNames, layerName } from '../common/model/canvasShapes.js';
 import './canvasViews.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
@@ -15,9 +16,11 @@ import type { CanvasShape } from '../common/model/canvasDocument.js';
 import { ICanvasEditorService, registerCanvasEditorTarget } from './canvasEditorService.js';
 import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
 
-interface CanvasLayer { readonly element: CanvasShape; readonly children?: readonly CanvasLayer[]; }
+type LayerElement = CanvasShape | NativeLeaf;
+interface CanvasLayer { readonly element: LayerElement; readonly children?: readonly CanvasLayer[]; }
 
-function shapeLabel(shape: CanvasShape): string {
+function shapeLabel(shape: LayerElement): string {
+	if (shape instanceof NativeLeaf) return canvasShapeNames[shape.kind].value;
 	const label = layerName(shape);
 	return shape.scrollPosition === 'fixed' ? localize('sessions.design.interactions.fixedLayer', '{0} (Fixed)', label) : shape.scrollPosition === 'sticky' ? localize('sessions.design.interactions.stickyLayer', '{0} (Sticky)', label) : label;
 }
@@ -29,7 +32,7 @@ const layerIcons = {
 
 /** The sidebar and page inspector share paint order, selection and editing shortcuts. */
 export class CanvasLayersWidget extends Disposable {
-	private readonly tree: WorkbenchObjectTree<CanvasShape>;
+	private readonly tree: WorkbenchObjectTree<LayerElement>;
 
 	constructor(
 		container: HTMLElement,
@@ -73,15 +76,21 @@ export class CanvasLayersWidget extends Disposable {
 		this._register(autorunWithStore((reader, store) => {
 			const editor = editorSource.read(reader);
 			if (editor) store.add(registerCanvasEditorTarget(treeContainer, editor));
-			let renderedShapes: readonly CanvasShape[] | undefined = [];
+			let renderedShapes: readonly LayerElement[] | undefined = [];
 			let active: string | undefined;
 			const refresh = (): void => {
 				const shapes = editor?.editableShapes;
-				if (shapes !== renderedShapes) {
-					renderedShapes = shapes;
+				const board = shapes && NativeBoard.get(shapes);
+				// A translation preserves the layer labels, order and selection IDs.
+				const source = board?.leaves ?? shapes;
+				if (source !== renderedShapes) {
+					renderedShapes = source;
 					// Frontmost objects appear first, without changing the document's paint order.
-					const layers = (items: readonly CanvasShape[]): CanvasLayer[] => [...items].reverse().map(element => ({ element, ...(element.kind === 'frame' || element.kind === 'group' ? { children: layers(element.children) } : {}) }));
-					this.tree.setChildren(layers(shapes ?? []));
+					const layers = (items: readonly LayerElement[]): CanvasLayer[] => [...items].reverse().map(element => {
+						if (element.kind === 'frame' || element.kind === 'group') return { element, children: layers(board?.leaves ?? element.children) };
+						return { element };
+					});
+					this.tree.setChildren(layers(board && !board.frame ? board.leaves : shapes ?? []));
 				}
 				empty.hidden = !!shapes?.length;
 				const ids = [...(editor?.selection.ids ?? [])];

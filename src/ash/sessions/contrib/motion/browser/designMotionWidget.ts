@@ -1,3 +1,4 @@
+import { NativeBoard } from '../../canvasEditor/common/model/canvasNativeBoard.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import './designMotionWidget.css';
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
@@ -149,11 +150,13 @@ export class DesignMotionWidget extends Disposable {
 		this.shape = shape;
 		this.isBusy = isBusy;
 		if (isBusy) { this.stop(); }
-		this.timeline.max = `${designMotionDuration(this.context.workingCopy.model.value.shapes)}`;
+		const roots = this.context.workingCopy.model.value.shapes;
+		const animated = NativeBoard.get(roots) ? [] : roots;
+		this.timeline.max = `${designMotionDuration(animated)}`;
 		const motion = shape?.motion;
 		this.addButton.enabled = !!shape && !isBusy;
 		this.clearButton.enabled = !!motion && !isBusy;
-		this.playButton.enabled = this.hasMotion(this.context.workingCopy.model.value.shapes) && !isBusy;
+		this.playButton.enabled = this.hasMotion(animated) && !isBusy;
 		this.frameIndex = Math.min(this.frameIndex, (motion?.keyframes.length ?? 1) - 1);
 		this.removeButton.enabled = !!motion && this.frameIndex > 0 && this.frameIndex < motion.keyframes.length - 1 && !isBusy;
 		this.durationInput.disabled = this.loopInput.disabled = this.frameSelect.disabled = !motion || isBusy;

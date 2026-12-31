@@ -55,7 +55,7 @@ export function renderCanvasShape(shape: CanvasShape, previous?: SVGGraphicsElem
 	// Retain a container only when every child is also independent of these inputs.
 	if (retained && !shape.effects && !shape.fills && !shape.blendMode && shape.kind !== 'image' && shape.kind !== 'text'
 		&& !(shape.kind === 'group' && shape.booleanOperation)
-		&& (shape.kind !== 'frame' && shape.kind !== 'group' || shape.children.every((child, i) => retained.get(element.children[i + (shape.kind === 'frame' ? 1 : 0)]) === child))) {
+		&& (shape.kind !== 'frame' && shape.kind !== 'group' || !layers?.direct && shape.children.every((child, i) => retained.get(element.children[i + (shape.kind === 'frame' ? 1 : 0)]) === child))) {
 		retained.set(element, shape);
 	}
 	return element;
@@ -148,14 +148,15 @@ function renderShape(shape: CanvasShape, previous: SVGGraphicsElement | undefine
 					behind.push(applyCanvasPaints(background, { ...shape, kind: 'rectangle', x: 0, y: 0, rotation: 0, effects: undefined }));
 				}
 				const byId = retained ? new Map(Array.from(element.children, child => [child.getAttribute('data-shape-id'), child as SVGGraphicsElement])) : undefined;
-				for (let index = 0; index < shape.children.length; index++) {
-					const batch = layers?.batch(shape.children, index, shape);
+				const count = layers?.count(shape) ?? shape.children.length;
+				for (let index = 0; index < count; index++) {
+					const batch = layers?.batch(index, shape);
 					if (batch) {
 						children.push(batch.element);
 						index += batch.count - 1;
 						continue;
 					}
-					const child = shape.children[index];
+					const child = layers?.shape(index, shape) ?? shape.children[index];
 					const prior = byId ? byId.get(child.id) : element.children[index + (shape.kind === 'frame' ? 1 : 0)] as SVGGraphicsElement | undefined;
 					const rendered = renderCanvasShape(child, prior, images, behind, retained, layers);
 					children.push(rendered); behind.push(rendered);

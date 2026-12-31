@@ -48,11 +48,11 @@ impl Scene {
                 }
                 current = ancestor.parent.map(|i| &self.spatial.nodes[i]);
             }
-            let placement = self.spatial.placements[slot];
+            let placement = self.placement(slot);
             let angle = node.frame.rotation - placement.world.rotation;
             let (sin, cos) = sin_cos(angle);
             targets.push(Target {
-                frame: node.frame,
+                frame: self.local_frame(slot),
                 placement,
                 sin,
                 cos,

@@ -45,10 +45,6 @@
 	white-space: nowrap;
 }
 
-.ash-sessions-design-content {
-	display: none;
-}
-
 .ash-canvas-review-page {
 	position: absolute;
 	pointer-events: none;

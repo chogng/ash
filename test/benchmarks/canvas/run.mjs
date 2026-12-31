@@ -61,15 +61,16 @@ try {
 			console.log('Mixed', await page.evaluate(async images => (await import('/page.js')).difference(images), mixed));
 			for (const fit of [false, true]) {
 				const reference = new Map();
-				for (const legacy of [true, false]) {
+				for (const mode of ['svg', 'json', ...(existsSync('src/ash/sessions/contrib/canvasEditor/common/model/canvasNativeBoard.ts') ? ['native'] : [])]) {
+					const legacy = mode === 'svg';
 					for (const action of ['open', 'pan', 'preview', 'commit', 'undo', 'close']) {
-						const count = await page.evaluate(async args => (await import('/page.js')).showBoard(...args), [fit, legacy, action]);
+						const count = await page.evaluate(async args => (await import('/page.js')).showBoard(...args), [fit, legacy, action, mode === 'native']);
 						if (action === 'close') continue;
 						const image = (await page.screenshot()).toString('base64');
 						if (legacy) reference.set(action, image);
 						else {
 							const stats = await page.evaluate(async images => (await import('/page.js')).difference(images), [reference.get(action), image]);
-							console.log({ fit, action, count, ...stats });
+							console.log({ mode, fit, action, count, ...stats });
 						}
 					}
 				}

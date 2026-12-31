@@ -1,3 +1,4 @@
+import { NativeBoard } from '../model/canvasNativeBoard.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
 import { canvasBounds } from '../canvasGeometry.js';
@@ -20,7 +21,7 @@ export class ComponentCommands {
 	public isLocal(id: string): boolean { return !!this.model.getShapeEntry(id); }
 	private get sources(): readonly CanvasShape[] { return [...this.shapes, ...getCanvasLibraryShapes(this.model.value.resources)]; }
 	private find(id: string): CanvasShape | undefined { return this.model.getShapeEntry(id)?.shape ?? flattenCanvasShapes(getCanvasLibraryShapes(this.model.value.resources)).find(shape => shape.id === id); }
-	public get mains(): readonly Frame[] { return flattenCanvasShapes([...this.shapes, ...getCanvasLibraryShapes(this.model.value.resources, true)]).filter((shape): shape is Frame => shape.kind === 'frame' && shape.component?.kind === 'main'); }
+	public get mains(): readonly Frame[] { return NativeBoard.get(this.shapes) ? [] : flattenCanvasShapes([...this.shapes, ...getCanvasLibraryShapes(this.model.value.resources, true)]).filter((shape): shape is Frame => shape.kind === 'frame' && shape.component?.kind === 'main'); }
 	public getInstance(id: string): Frame | undefined {
 		const shape = this.model.getShapeEntry(id)?.shape;
 		if (shape && isInstance(shape)) return shape;
@@ -29,6 +30,7 @@ export class ComponentCommands {
 	}
 	public isInstanceChild(id: string): boolean { return !!this.model.findAncestor(id, isInstance); }
 	public getSet(id: string): Frame | undefined {
+		if (NativeBoard.get(this.shapes)) return;
 		const shape = this.find(id);
 		if (shape?.kind === 'frame' && shape.component?.kind === 'set') { return shape; }
 		return flattenCanvasShapes(this.sources).find((shape): shape is Frame => shape.kind === 'frame' && shape.component?.kind === 'set' && shape.children.some(child => child.id === id));

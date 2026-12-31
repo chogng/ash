@@ -95,7 +95,7 @@ export class CanvasTextToolbar extends Disposable implements ICanvasEditorContri
 	afterRender(_scale: number, _shapes: readonly ShapeEntry['shape'][], entries: readonly ShapeEntry[]): void {
 		const { selection, commands, workingCopy } = this.context;
 		const tool = this.context.currentTool;
-		const entry = selection.ids.size === 1 && !workingCopy.isBusy && this.context.interaction === 'edit'
+		const entry = selection.ids.size === 1 && selection.singleShape?.kind === 'text' && !workingCopy.isBusy && this.context.interaction === 'edit'
 			? entries.find(item => selection.ids.has(item.shape.id)) : undefined;
 		if (!entry || entry.shape.kind !== 'text' || entry.shape.locked || entry.shape.visible === false ||
 			(tool !== CanvasTool.Select && tool !== CanvasTool.Text && this.context.text.editingId !== entry.shape.id) ||
