@@ -1,4 +1,4 @@
-import { loadSheetRuntime } from '../common/sheetRuntime.js';
+import { loadSheetRuntime } from './sheetRuntime.js';
 import { Lazy } from '../../../../base/common/lazy.js';
 import { subscribeCancellation } from '../../../../base/common/cancellation.js';
 import { office, readOfficePackage } from '../../../../base/browser/officePackage.js';

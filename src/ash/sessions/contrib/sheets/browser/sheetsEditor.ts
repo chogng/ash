@@ -1,4 +1,4 @@
-import { loadSheetRuntime } from '../common/sheetRuntime.js';
+import { loadSheetRuntime } from './sheetRuntime.js';
 import { cellName } from '../common/sheetCells.js';
 import type { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../base/common/observable.js';

@@ -1,4 +1,4 @@
-import { loadSheetRuntime } from '../common/sheetRuntime.js';
+import { loadSheetRuntime } from './sheetRuntime.js';
 import { h } from '../../../../base/browser/dom.js';
 import { draftShareSource, registerStoredDraft } from '../../artifact/browser/artifactDraftCatalog.js';
 import { sharePage } from '../../share/browser/sharePage.js';

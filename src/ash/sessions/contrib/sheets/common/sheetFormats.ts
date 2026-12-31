@@ -1,4 +1,4 @@
-import { formatNumber, formatText, maskKind, MaskKind, parseSerial, serialParts } from '../../../../../../.build/sheet-calc/web/ash_sheet_calc.js';
+import { formatNumber, formatText, maskKind, MaskKind, parseSerial, serialParts } from '../../../../../../.build/sheet-calc/web/ash_sheet_calc_runtime.js';
 import { safeIntl } from '../../../../base/common/date.js';
 import { LRUCache } from '../../../../base/common/map.js';
 import type { SheetValues } from './sheetFormula.js';

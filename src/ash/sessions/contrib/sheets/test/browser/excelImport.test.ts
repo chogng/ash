@@ -1,4 +1,4 @@
-import { loadSheetRuntime } from '../../common/sheetRuntime.js';
+import { loadSheetRuntime } from '../../browser/sheetRuntime.js';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { test } from 'mocha';

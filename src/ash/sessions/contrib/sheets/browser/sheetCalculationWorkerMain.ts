@@ -1,4 +1,4 @@
-import { loadSheetRuntime } from '../common/sheetRuntime.js';
+import { loadSheetRuntime } from './sheetRuntime.js';
 import { Worksheet } from '../../../../../../.build/sheet-calc/web/ash_sheet_calc.js';
 import { promiseWithResolvers } from '../../../../base/common/async.js';
 import { toDisposable } from '../../../../base/common/lifecycle.js';

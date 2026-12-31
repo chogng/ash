@@ -1,4 +1,4 @@
-import { loadSheetRuntime } from '../common/sheetRuntime.js';
+import { loadSheetRuntime } from './sheetRuntime.js';
 import { runWhenWindowIdle } from '../../../../base/browser/dom.js';
 import { Disposable, MutableDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import type { WorkbookModel } from '../common/workbookModel.js';

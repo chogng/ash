@@ -124,7 +124,7 @@ class CanvasBuildTests(ArkdownBuildTests):
         declarations = self.output / "ash_canvas.d.ts"
         api = "export class CanvasStore {}\nexport function encodeCanvas(data: string): string;\n"
         declarations.write_text(api + "export type InitInput = Request | URL;\n")
-        wasm.canvas_runtime(self.output)
+        wasm.common_runtime(self.module, self.output)
         runtime = (self.output / "ash_canvas_runtime.d.ts").read_text()
         self.assertTrue(runtime.startswith(api))
         self.assertIn("function initialize()", runtime)
@@ -134,7 +134,7 @@ class CanvasBuildTests(ArkdownBuildTests):
         )
         declarations.write_text(api)
         with self.assertRaisesRegex(RuntimeError, "Unexpected canvas"):
-            wasm.canvas_runtime(self.output)
+            wasm.common_runtime(self.module, self.output)
 
 
 class DiffBuildTests(ArkdownBuildTests):
@@ -152,7 +152,21 @@ class SheetCalcBuildTests(ArkdownBuildTests):
                 "ash_sheet_calc.d.ts",
                 "ash_sheet_calc_bg.wasm",
                 "ash_sheet_calc_bg.wasm.d.ts",
+                "ash_sheet_calc_runtime.js",
+                "ash_sheet_calc_runtime.d.ts",
             },
+        )
+        api = "export class Worksheet {}\nexport function maskKind(code: string): number;\n"
+        (self.output / "ash_sheet_calc.d.ts").write_text(
+            api + "export type InitInput = Response | WebAssembly.Module;\n"
+        )
+        wasm.common_runtime(self.module, self.output)
+        runtime = (self.output / "ash_sheet_calc_runtime.d.ts").read_text()
+        self.assertTrue(runtime.startswith(api))
+        self.assertNotIn("WebAssembly", runtime)
+        self.assertIn(
+            "export * from './ash_sheet_calc.js'",
+            (self.output / "ash_sheet_calc_runtime.js").read_text(),
         )
 
 

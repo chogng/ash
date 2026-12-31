@@ -7,10 +7,13 @@ const cssModule = /\.css(?:\?inline)?$/;
 
 export const resolve: ResolveHookSync = (specifier, context, nextResolve) => {
 	// Incremental test output relocates source modules. Generated WASM stays at the repository root.
-	const binding = /^(?:\.\.\/)+(\.build\/(?:canvas\/web\/ash_canvas(?:_runtime)?|sheet-calc\/web\/ash_sheet_calc)\.js)$/.exec(specifier);
+	const binding = /^(?:\.\.\/)+(\.build\/(?:canvas\/web\/ash_canvas|sheet-calc\/web\/ash_sheet_calc)(?:_runtime)?\.js)$/.exec(specifier);
 	if (binding) {
 		const url = new URL('../../' + binding[1], import.meta.url);
-		if (binding[1].endsWith('/ash_sheet_calc.js')) url.search = 'node';
+		if (binding[1].includes('/ash_sheet_calc')) {
+			url.pathname = url.pathname.replace(/_runtime\.js$/, '.js');
+			url.search = 'node';
+		}
 		return { shortCircuit: true, url: url.href };
 	}
 	if (specifier.startsWith('ash:editor/')) {

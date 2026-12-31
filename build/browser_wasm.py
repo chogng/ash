@@ -21,6 +21,7 @@ class BrowserModule:
     name: str
     profile: str
     dependencies: tuple[str, ...] = ()
+    runtime_class: str | None = None
 
     @property
     def stem(self) -> str:
@@ -29,32 +30,33 @@ class BrowserModule:
     @property
     def outputs(self) -> tuple[str, ...]:
         suffixes = (".js", "_bg.wasm", ".d.ts", "_bg.wasm.d.ts")
-        if self.name == "canvas":
+        if self.runtime_class:
             suffixes += ("_runtime.js", "_runtime.d.ts")
         return tuple(f"{self.stem}{suffix}" for suffix in suffixes)
 
 
 ARKDOWN = BrowserModule("arkdown", "dev-small", ("collab-text", "utils/markdown-math"))
-CANVAS = BrowserModule("canvas", "canvas-wasm")
+CANVAS = BrowserModule("canvas", "canvas-wasm", runtime_class="CanvasStore")
 DIFF = BrowserModule("diff", "release")
 EDITOR_VIEW = BrowserModule("editor-view", "release")
 SYNTAX_VIEWPORT = BrowserModule("syntax-viewport", "release")
 TEXT = BrowserModule("text", "release")
 FOLDING = BrowserModule("folding", "release")
-SHEET_CALC = BrowserModule("sheet-calc", "sheet-wasm")
+SHEET_CALC = BrowserModule("sheet-calc", "sheet-wasm", runtime_class="Worksheet")
 
 
-def canvas_runtime(directory: Path) -> None:
-    """Export a synchronous, DOM-independent entry for editor and tool transactions."""
-    declarations = (directory / "ash_canvas.d.ts").read_text()
+def common_runtime(module: BrowserModule, directory: Path) -> None:
+    """Expose the same bindings to common code without the web loader types."""
+    stem = module.stem
+    declarations = (directory / f"{stem}.d.ts").read_text()
     api, marker, _ = declarations.partition("export type InitInput =")
-    if not marker or "export class CanvasStore " not in api:
-        raise RuntimeError("Unexpected canvas binding declarations")
-    (directory / "ash_canvas_runtime.d.ts").write_text(
+    if not marker or f"export class {module.runtime_class} " not in api:
+        raise RuntimeError(f"Unexpected {module.name} binding declarations")
+    (directory / f"{stem}_runtime.d.ts").write_text(
         api + "export default function initialize(): Promise<unknown>;\n"
     )
-    (directory / "ash_canvas_runtime.js").write_text(
-        "export { default } from './ash_canvas.js';\nexport * from './ash_canvas.js';\n"
+    (directory / f"{stem}_runtime.js").write_text(
+        f"export {{ default }} from './{stem}.js';\nexport * from './{stem}.js';\n"
     )
 
 
@@ -185,8 +187,8 @@ def prepare(module: BrowserModule, root: Path = ROOT) -> Path:
                 # Keep Rust names in the Cargo artifact for profiling.
                 bindings.append("--remove-name-section")
             subprocess.run(bindings, cwd=root, check=True)
-            if module == CANVAS:
-                canvas_runtime(Path(temporary))
+            if module.runtime_class:
+                common_runtime(module, Path(temporary))
             output.mkdir(exist_ok=True)
             for path in Path(temporary).iterdir():
                 path.replace(output / path.name)

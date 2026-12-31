@@ -1,20 +1,10 @@
-import initialize, { compiledModule, Worksheet } from '../../../../../../.build/sheet-calc/web/ash_sheet_calc.js';
+import { Worksheet } from '../../../../../../.build/sheet-calc/web/ash_sheet_calc_runtime.js';
 import { calculationSignatures } from './sheetFunctionRuntime.js';
 import { currencyLayout } from './sheetCurrency.js';
 import type { SheetMetadata } from './sheetPacket.js';
 
 const signatures = calculationSignatures();
-let loading: Promise<WebAssembly.Module> | undefined;
 let validator: Worksheet | undefined;
-
-// Load on sheet open or share, never during workbench registration. The
-// compiled module is cloneable. The renderer and each worker own their memory.
-export function loadSheetRuntime(module?: WebAssembly.Module): Promise<WebAssembly.Module> {
-	return loading ??= initialize(module ? { module_or_path: module } : undefined).then(() => compiledModule() as WebAssembly.Module).catch(error => {
-		loading = undefined;
-		throw error;
-	});
-}
 
 function configureWorksheet(core: Worksheet, { names, merges, locale }: SheetMetadata): Worksheet {
 	if (locale) core.currency(currencyLayout(locale));

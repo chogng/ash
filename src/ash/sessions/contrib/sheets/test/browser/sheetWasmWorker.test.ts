@@ -12,7 +12,7 @@ import { SheetResults, SheetWorkerClient } from '../../browser/sheetWorkerClient
 import { cellKey, parseSheetRange } from '../../common/sheetCells.js';
 import { SheetCalculation } from '../../common/sheetFormula.js';
 import { calculationSignatures, canCalculate, type Scalar } from '../../common/sheetFunctionRuntime.js';
-import { loadSheetRuntime } from '../../common/sheetRuntime.js';
+import { loadSheetRuntime } from '../../browser/sheetRuntime.js';
 import { functionGroups } from '../../common/sheetFunctions.js';
 import { readSheetDelta, SheetPackets, type SheetUpdate } from '../../common/sheetPacket.js';
 import { createWorksheet, type Worksheet } from '../../common/worksheet.js';
