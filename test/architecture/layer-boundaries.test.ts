@@ -474,7 +474,7 @@ test('The Artifacts catalog, documents, spreadsheets and dashboards are independ
 test('Share and Ash Cloud load independently of each other and their content sources', () => {
 	const entry = localImports(join(sourceRoot, 'sessions/sessions.common.main.ts'));
 	const violations: string[] = [];
-	for (const name of ['share', 'ashCloud']) {
+	for (const name of ['share', 'cloud']) {
 		const root = join(sourceRoot, 'sessions/contrib', name);
 		assert.ok(entry.includes(join(root, 'browser', `${name}.contribution.ts`)), `Missing ${name} entry point`);
 		for (const file of productionTypeScriptFiles(root)) {
@@ -485,6 +485,19 @@ test('Share and Ash Cloud load independently of each other and their content sou
 			}
 		}
 	}
+	assert.deepEqual(violations, []);
+});
+
+test('Share Worker uses the platform protocol without loading the window', () => {
+	const worker = join(desktopRoot, 'services/share/worker.ts');
+	const imports = localImports(worker);
+	assert.ok(imports.includes(join(sourceRoot, 'platform/share/common/shareProtocol.ts')));
+	const shared = ['base', 'platform'].map(layer => join(sourceRoot, layer) + sep);
+	const violations = productionTypeScriptFiles(dirname(worker))
+		.filter(file => !file.endsWith('.test.ts'))
+		.flatMap(file => localImports(file)
+			.filter(target => target.startsWith(sourceRoot + sep) && !shared.some(root => target.startsWith(root)))
+			.map(target => `${sourceName(file)} -> ${sourceName(target)}`));
 	assert.deepEqual(violations, []);
 });
 

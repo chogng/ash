@@ -1,26 +1,27 @@
 import { localize } from '../../../../nls.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
-import { ashCloudPrivateChat, ashCloudSection, ashCloudServer, cloudOrigin } from '../../../../platform/ashCloud/common/ashCloud.js';
+import { CloudPrivateChatSettingId, CloudServerSettingId, CloudSettingsSectionId, parseCloudServerOrigin } from '../../../../platform/cloud/common/cloud.js';
 import { ConfigurationScope, Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { registerSettingsSection } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
-import { registerAshCloudActions } from './ashCloudActions.js';
-import { AshCloudService, IAshCloudService } from './ashCloudService.js';
-import { AshCloudSettings } from './ashCloudSettings.js';
+import { registerCloudActions } from './cloudActions.js';
+import { ICloudService } from './cloud.js';
+import { CloudService } from './cloudService.js';
+import { CloudSettings } from './cloudSettings.js';
 
-registerSingleton(IAshCloudService, AshCloudService, InstantiationType.Delayed);
-registerAshCloudActions();
+registerSingleton(ICloudService, CloudService, InstantiationType.Delayed);
+registerCloudActions();
 
 const registry = Registry.as<IConfigurationRegistry>(Extensions.Configuration);
 registry.registerConfiguration({
-	key: ashCloudServer,
+	key: CloudServerSettingId,
 	defaultValue: '',
 	scope: ConfigurationScope.APPLICATION_MACHINE,
 	parse(value: unknown) {
 		if (value === '') return '';
-		const origin = cloudOrigin(value);
+		const origin = parseCloudServerOrigin(value);
 		if (!origin) throw new TypeError(localize('sessions.share.invalidOrigin', 'Enter an HTTPS service origin or an HTTP loopback origin for local testing.'));
 		return origin;
 	},
@@ -32,7 +33,7 @@ registry.registerConfiguration({
 	},
 });
 registry.registerConfiguration({
-	key: ashCloudPrivateChat,
+	key: CloudPrivateChatSettingId,
 	defaultValue: false,
 	scope: ConfigurationScope.APPLICATION_MACHINE,
 	parse(value: unknown) {
@@ -47,8 +48,8 @@ registry.registerConfiguration({
 });
 
 registerSettingsSection({
-	id: 'ash-cloud-connection', categoryId: ashCloudSection, host: 'sessions', loadOnMount: true,
-	model: new SyncDescriptor(AshCloudSettings),
+	id: 'ash-cloud-connection', categoryId: CloudSettingsSectionId, host: 'sessions', loadOnMount: true,
+	model: new SyncDescriptor(CloudSettings),
 	accessibleViewProviderId: AccessibleViewProviderId.SessionsSettings,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.SessionsSettings,
 });

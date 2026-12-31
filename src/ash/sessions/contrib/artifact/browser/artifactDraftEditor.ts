@@ -1,7 +1,7 @@
 import { type MenuId, Action2, type IAction2Options, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ArtifactLinkProperties } from './artifactProperties.js';
-import type { IShareSource } from '../../share/browser/shareService.js';
+import type { IShareSource } from '../../share/browser/share.js';
 import type { ArtifactVersionTarget } from './artifactVersionHistory.js';
 import { showArtifactVersions } from './artifactVersionDialog.js';
 import { h, type IDimension, getActiveElement } from '../../../../base/browser/dom.js';

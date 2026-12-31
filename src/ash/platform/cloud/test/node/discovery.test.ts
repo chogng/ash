@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
-import { cloudOrigin, isPairingOrigin, pairingCode, parsePairingInvite, privateChatOrigin } from '../../common/ashCloud.js';
-import { pairAshCloud } from '../../node/pairing.js';
+import { isPairingOrigin, pairingCode, parseCloudServerOrigin, parsePairingInvite, privateChatOrigin } from '../../common/cloud.js';
+import { pairCloud } from '../../node/pairing.js';
 import { discoveredOrigin } from '../../node/discovery.js';
 
 suite('Ash Cloud configuration and discovery', () => {
 	test('requires an explicit secure origin and derives the private listener on the same server', () => {
 		for (const bad of ['', undefined, 'http://192.168.1.9', 'https://evil@host', 'https://host/path', 'https://host:65535']) {
-			assert.equal(cloudOrigin(bad), undefined);
+			assert.equal(parseCloudServerOrigin(bad), undefined);
 		}
-		assert.equal(cloudOrigin('https://192.168.1.9:8876/'), 'https://192.168.1.9:8876');
+		assert.equal(parseCloudServerOrigin('https://192.168.1.9:8876/'), 'https://192.168.1.9:8876');
 		assert.equal(privateChatOrigin('https://192.168.1.9:8876'), 'https://192.168.1.9:8877');
 	});
 	test('pairs only private HTTPS IPv4 listeners, without paths or credentials', async () => {
@@ -24,7 +24,7 @@ suite('Ash Cloud configuration and discovery', () => {
 			'https://192.168.1.1.example.org:8876', 'https://192.168.1.1@host:8876', 'https://172.32.0.1:8876',
 			'https://172.15.0.1:8876', 'https://10.0.0.1', 'https://10.0.0.1:65535', 'https://203.0.113.7:8876']) {
 			assert.equal(isPairingOrigin(origin), false);
-			await assert.rejects(pairAshCloud(origin, code), /Invalid pairing request/);
+			await assert.rejects(pairCloud(origin, code), /Invalid pairing request/);
 		}
 	});
 	test('accepts the CLI v1 QR payload only for canonical private endpoints', () => {

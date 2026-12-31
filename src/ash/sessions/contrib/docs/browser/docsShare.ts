@@ -9,7 +9,7 @@ import type { IInstantiationService } from '../../../../platform/instantiation/c
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { sharePage } from '../../share/browser/sharePage.js';
-import type { IShareSource } from '../../share/browser/shareService.js';
+import type { IShareSource } from '../../share/browser/share.js';
 import { DOCX_MAX_BYTES, isDocsResource } from '../common/docs.js';
 import { exportDocsFile, getDocsExportFormats, renderSharedDocument } from './docsImportExport.js';
 import { decodeDocsDocument, DocsWorkingCopy } from './docsWorkingCopy.js';

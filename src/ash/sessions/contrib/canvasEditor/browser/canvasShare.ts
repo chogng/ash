@@ -2,8 +2,8 @@ import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser
 import { isArtifactWebLink } from '../../artifact/common/artifactWebLink.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { localize } from '../../../../nls.js';
-import type { IShareSource } from '../../share/browser/shareService.js';
-import type { IShareFile } from '../../share/common/share.js';
+import type { IShareSource } from '../../share/browser/share.js';
+import type { IShareFile } from '../../../../platform/share/common/shareProtocol.js';
 import { canvasLinkFrames, canvasLinkHref, frameHref, relativePageHref, relativePages, resolveCanvasPage, canvasObjectLink } from '../common/model/canvasInteractions.js';
 import { canvasPreviewScene, type CanvasDocument, type CanvasShape } from '../common/model/canvasDocument.js';
 import { flattenCanvasShapes } from '../common/model/canvasShapes.js';

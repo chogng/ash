@@ -8,6 +8,7 @@ import { encodeHex, VSBuffer } from '../../../../base/common/buffer.js';
 import { canceled, isCancellationError } from '../../../../base/common/errors.js';
 import { agentHostConnectionAddress, IAgentHostConnectionsService, type IAgentHostConnectionInfo } from '../../../../platform/agentHost/common/agentHostConnectionsService.js';
 import { IRemoteAgentHostService, isSSHAgentHost, tunnelEndpoint } from '../../../../platform/agentHost/common/remoteAgentHostService.js';
+import { CloudSettingsSectionId } from '../../../../platform/cloud/common/cloud.js';
 import { IRemoteConnectionService, type RemoteConnectionDefinition } from '../../../../platform/remote/common/remoteConnectionService.js';
 import { forgetTunnelEndpoint, listSavedTunnelEndpoints, onDidChangeSavedTunnelEndpoints, tunnelEnvironmentLabel } from '../../../../workbench/contrib/sessions/browser/tunnelAgentHostStorage.js';
 import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
@@ -1062,7 +1063,7 @@ export class SessionsPreferences extends Disposable implements IPreferencesServi
 			title: localize('sessions.settings.section.basics', 'Basics'),
 			categories: [
 				{ id: 'appearance', title: localize('sessions.settings.appearance', 'Appearance'), icon: Lxicon.appearance, settings: [], settingGroups: appearanceGroups },
-				{ id: 'ash-cloud', title: 'Ash Cloud', icon: Lxicon.global, settings: [] },
+				{ id: CloudSettingsSectionId, title: 'Ash Cloud', icon: Lxicon.global, settings: [] },
 				{ id: 'notifications', title: localize('sessions.settings.notifications', 'Notifications'), icon: Lxicon.bell, settings: notificationSettings },
 				{ id: 'dictation', title: localize('sessions.settings.voice', 'Voice'), icon: Lxicon.voiceMode, settings: registeredSettings.filter(setting => setting.id.startsWith('dictation.') || setting.id.startsWith('agents.voice.')) },
 			],

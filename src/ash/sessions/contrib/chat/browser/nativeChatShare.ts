@@ -4,8 +4,8 @@ import { getNLSLanguage, localize } from '../../../../nls.js';
 import {
 	chatShareMaxBytes, chatShareMaxMessages, chatShareMediaType, chatSharePageLabels, type ChatShareSnapshot,
 } from '../../../../platform/chat/common/chatShare.js';
+import { CloudPrivateChatSettingId, CloudServerSettingId, parseCloudServerOrigin, privateChatOrigin } from '../../../../platform/cloud/common/cloud.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { ashCloudPrivateChat, ashCloudServer, cloudOrigin, privateChatOrigin } from '../../../../platform/ashCloud/common/ashCloud.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
@@ -15,7 +15,8 @@ import { LocalChatSessionUri } from '../../../../workbench/contrib/chat/common/m
 import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { share } from '../../share/browser/shareActions.js';
-import { IShareService, type IShareSource } from '../../share/browser/shareService.js';
+import type { IShareSource } from '../../share/browser/share.js';
+import { IShareService } from '../../share/common/share.js';
 
 const encoder = new TextEncoder();
 
@@ -33,8 +34,8 @@ export class NativeChatShare extends Disposable {
 	) { super(); }
 
 	async open(sessionId: string, threadId: string): Promise<void> {
-		const server = cloudOrigin(this.configuration.getValue(ashCloudServer));
-		const restricted = this.configuration.getValue<boolean>(ashCloudPrivateChat);
+		const server = parseCloudServerOrigin(this.configuration.getValue(CloudServerSettingId));
+		const restricted = this.configuration.getValue<boolean>(CloudPrivateChatSettingId);
 		const privateOrigin = server && restricted ? privateChatOrigin(server) : undefined;
 		const resource = LocalChatSessionUri.forSession(sessionId, threadId);
 		const link = await this.shares.getShareLink(resource, privateOrigin, true);
@@ -49,8 +50,8 @@ export class NativeChatShare extends Disposable {
 			accessDetail: privateOrigin
 				? localize('sessions.chat.privateSharePreviewDetail', 'Anyone with the link and access to the private network can open a read-only snapshot of “{0}” in Ash.', title)
 				: undefined,
-			isCurrent: () => !this.isDisposed && this.configuration.getValue<boolean>(ashCloudPrivateChat) === restricted
-				&& cloudOrigin(this.configuration.getValue(ashCloudServer)) === server,
+			isCurrent: () => !this.isDisposed && this.configuration.getValue<boolean>(CloudPrivateChatSettingId) === restricted
+				&& parseCloudServerOrigin(this.configuration.getValue(CloudServerSettingId)) === server,
 			canRender: () => !!snapshot,
 			render: async () => {
 				if (!snapshot || !connection) throw new Error(localize('sessions.chat.shareExpired', 'The share link is already unavailable.'));

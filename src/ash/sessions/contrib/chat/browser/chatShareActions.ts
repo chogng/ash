@@ -19,7 +19,7 @@ import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/c
 import { SessionStatus } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionsConversationService } from '../../../../workbench/services/sessions/common/sessionsConversation.js';
 import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
-import { shareCommand } from '../../share/browser/shareActions.js';
+import { shareCommand } from '../../share/browser/share.js';
 import { NativeChatShare } from './nativeChatShare.js';
 
 const shareAvailable = new RawContextKey<boolean>('sessions.conversationShareAvailable', false);

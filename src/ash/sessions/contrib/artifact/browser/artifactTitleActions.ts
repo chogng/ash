@@ -10,7 +10,7 @@ import { ICommandService } from '../../../../platform/commands/common/commands.j
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { AppServerAvailableContext } from '../../../../workbench/common/contextkeys.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
@@ -19,7 +19,7 @@ import { IChatSessionNavigationService } from '../../../../workbench/services/ch
 import { ILifecycleService } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
 import type { ArtifactIdentity } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
 import { handoffArtifactToCodeCommand } from '../common/artifactWorkspace.js';
-import { IShareService } from '../../share/browser/shareService.js';
+import { IShareService } from '../../share/common/share.js';
 import { IArtifactPinService } from './artifactPinService.js';
 
 export const artifactCommands = {
@@ -79,7 +79,7 @@ export class ArtifactTitleActions {
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@IDialogService private readonly dialogs: IDialogService,
 		@IArtifactPinService private readonly pins: IArtifactPinService,
-		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@IShareService private readonly shares: IShareService,
 	) {
 		this.onDidChangeHandoffAvailability = Event.any(
 			listener => contextKeys.onDidChangeContext(event => {
@@ -128,8 +128,7 @@ export class ArtifactTitleActions {
 	}
 
 	async delete(title: string, deleteArtifact: () => Promise<void>, shareResource?: URI): Promise<void> {
-		const sharing = shareResource && this.instantiation.get(IShareService);
-		const link = sharing && shareResource && await sharing.getShareLink(shareResource);
+		const link = shareResource && await this.shares.getShareLink(shareResource);
 		const result = await this.dialogs.confirm({
 			message: localize('sessions.artifacts.deleteConfirm', 'Delete artifact “{0}”?', title),
 			detail: link
@@ -139,7 +138,7 @@ export class ArtifactTitleActions {
 			destructive: true,
 		});
 		if (!result.confirmed) return;
-		if (link && shareResource) await sharing.stopSharing(shareResource, link);
+		if (link && shareResource) await this.shares.stopSharing(shareResource, link);
 		await deleteArtifact();
 		this.accessibility.status(localize('sessions.artifacts.deleted', 'Deleted artifact {0}.', title));
 	}

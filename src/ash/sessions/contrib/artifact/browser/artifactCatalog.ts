@@ -8,7 +8,7 @@ import { autorun, constObservable, observableFromEvent, observableValue, type IR
 import { IFileService } from '../../../../platform/files/common/files.js';
 import type { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { ArtifactIdentity } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
-import type { ShareTarget } from '../../share/browser/shareActions.js';
+import type { ShareTarget } from '../../share/browser/share.js';
 import type { URI } from '../../../../base/common/uri.js';
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 

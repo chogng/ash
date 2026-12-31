@@ -8,7 +8,7 @@ import { WorkbenchKeybindingService } from '../../../workbench/services/keybindi
 import { testSessionPanes } from './testSessionPanes.js';
 import { SHARE_CREATED_ARTIFACT_COMMAND_ID } from '../../common/sessionCommands.js';
 import { Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
-import type { IShareSource } from '../../contrib/share/browser/shareService.js';
+import type { IShareSource } from '../../contrib/share/browser/share.js';
 import { chatCreationKinds } from '../../../workbench/services/sessions/common/session.js';
 import { DOCX_CONTENT_TYPE, IDocsService } from '../../contrib/docs/common/docs.js';
 import { constObservable } from '../../../base/common/observable.js';
@@ -132,6 +132,8 @@ const { ArtifactPinService, IArtifactPinService } = await import('../../contrib/
 const { BrowserAuxiliaryWindowService, IAuxiliaryWindowService } = await import('../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js');
 const { IEditorPart } = await import('../../../workbench/browser/parts/editor/editorPart.js');
 await import('../../contrib/library/browser/library.contribution.js');
+const { IShareService } = await import('../../contrib/share/common/share.js');
+const { ShareService } = await import('../../contrib/share/browser/shareService.js');
 await import('../../contrib/artifact/browser/artifact.contribution.js');
 await import('../../contrib/docs/browser/docsArtifactCatalog.js');
 const { DesignPropertiesViewPane } = await import('../../contrib/design/browser/design.contribution.js');
@@ -161,6 +163,7 @@ services.registerInstance(IContextKeyService, contextKeys);
 services.registerInstance(IMenuService, services.createInstance(MenuService));
 services.registerSingleton(IWorkingCopyService, () => services.createInstance(BrowserWorkingCopyService));
 services.registerInstance(IConfigurationService, configuration);
+services.registerSingleton(IShareService, () => services.createInstance(ShareService));
 services.registerInstance(IThemeService, theme);
 services.registerInstance(IWorkspaceContextService, new TestWorkspaceService({ id: 'design-test', folders: [] }));
 const designStorage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: generateUuid(), flushInterval: 0 });
@@ -7832,7 +7835,7 @@ test('Share on a creation card targets its own artifact even after another tab i
 	using f = await artifactCleanupFixture();
 	const { createDocsDraftFile } = await import('../../contrib/docs/browser/documentActions.js');
 	const { getActiveArtifactBinding, removeArtifactSessionBindings } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
-	const { shareCommand } = await import('../../contrib/share/browser/shareActions.js');
+	const { shareCommand } = await import('../../contrib/share/browser/share.js');
 	using commands = new CommandService(f.child);
 	f.child.registerInstance(ICommandService, commands);
 	const menus = f.child.createInstance(MenuService);
@@ -8067,7 +8070,6 @@ test('Session artifact cleanup keeps recoverable drafts and a table changed by a
 
 test('Session artifact actions skip shared links and recovery backups, and use the card provider for saved canvases', async () => {
 	using f = await artifactCleanupFixture();
-	const { IShareService } = await import('../../contrib/share/browser/shareService.js');
 	const owner = { sessionId: 'chat', threadId: 'main' };
 	const canvas = f.canvases.createArtifactDocument('slides', createSlides(), 'Report');
 	assert.ok(await canvas.flushAutoSave());
@@ -8075,7 +8077,7 @@ test('Session artifact actions skip shared links and recovery backups, and use t
 	let shared = true;
 	f.child.registerInstance(IShareService, {
 		getShareLink: async () => shared ? { id: 'link' } : undefined,
-	} as unknown as import('../../contrib/share/browser/shareService.js').IShareService);
+	} as unknown as import('../../contrib/share/common/share.js').IShareService);
 	using actions = f.start();
 	assert.equal(await actions.prepare(['chat'], 'archive'), undefined);
 	assert.equal(await actions.prepare(['chat'], 'delete'), undefined);

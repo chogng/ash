@@ -1,9 +1,9 @@
-import { shareId, shareModeHeader, shareReaderHeader, shareToken } from '../../src/ash/platform/share/common/shareLink.ts';
 import { chatShareMediaType, readChatShareSnapshot, type ChatShareSnapshot } from '../../src/ash/platform/chat/common/chatShare.ts';
 import { serveChat } from './chat.ts';
 import {
-	shareCreationWindow, shareDefaultDays, shareMaxBytes, shareMaxPages, sharePagePath, type IShareFile,
-} from '../../src/ash/sessions/contrib/share/common/share.ts';
+	shareCreationWindow, shareDefaultDays, shareId, shareMaxBytes, shareMaxPages, shareModeHeader, sharePagePath,
+	shareProtocolHeader, shareReaderHeader, shareToken, type IShareFile,
+} from '../../src/ash/platform/share/common/shareProtocol.ts';
 
 interface Environment {
 	readonly ASH_SHARE_MODE?: 'private';
@@ -47,8 +47,8 @@ const headers = {
 	'X-Robots-Tag': 'noindex, nofollow',
 };
 const apiHeaders = {
-	...headers, 'Access-Control-Allow-Origin': '*', 'X-Ash-Share-Protocol': '1',
-	'Access-Control-Expose-Headers': 'X-Ash-Share-Protocol, ' + shareModeHeader,
+	...headers, 'Access-Control-Allow-Origin': '*', [shareProtocolHeader]: '1',
+	'Access-Control-Expose-Headers': shareProtocolHeader + ', ' + shareModeHeader,
 };
 const pageHeaders = {
 	...headers,

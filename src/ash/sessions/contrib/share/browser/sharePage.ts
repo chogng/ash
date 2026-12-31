@@ -1,4 +1,4 @@
-import type { IShareFile } from '../common/share.js';
+import type { IShareFile } from '../../../../platform/share/common/shareProtocol.js';
 
 /** Only the presentation DOM and fixed styles belong in the public file. */
 export function sharePage(title: string, body: HTMLElement, styles = ''): IShareFile {

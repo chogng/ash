@@ -1,6 +1,7 @@
 import { chatDebugSettingsId, chatDebugTitle } from '../../chat/common/chatDebug.js';
 import '../../../services/language/common/languageServerLifecycleService.js';
 import { escapeRegExpCharacters } from '../../../../base/common/strings.js';
+import { CloudPrivateChatSettingId, CloudServerSettingId } from '../../../../platform/cloud/common/cloud.js';
 import { CloudSandboxPortForwardingEnabledSettingId } from '../../../../platform/agentHost/common/cloudSandboxAgentHost.js';
 import { SESSION_DESKTOP_ENABLED_SETTING } from '../../../services/sessions/common/sessionPorts.js';
 import { SCHEDULED_TASK_NOTIFICATIONS_SETTING } from '../../sessions/common/sessionConfig.js';
@@ -769,7 +770,7 @@ export const SettingsNavigation = [
 						id: 'chat-share-services',
 						label: 'Ash Cloud',
 						description: '',
-						settings: ['ashCloud.serverUrl', 'ashCloud.privateChat'],
+						settings: [CloudServerSettingId, CloudPrivateChatSettingId],
 					},
 				],
 			},

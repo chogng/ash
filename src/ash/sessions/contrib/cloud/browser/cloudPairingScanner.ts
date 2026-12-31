@@ -2,7 +2,7 @@ import { getWindow, h } from '../../../../base/browser/dom.js';
 import { pickFiles } from '../../../../base/browser/fileAccess.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { localize } from '../../../../nls.js';
-import { type CloudPairingInvite, parsePairingInvite } from '../../../../platform/ashCloud/common/ashCloud.js';
+import { type CloudPairingInvite, parsePairingInvite } from '../../../../platform/cloud/common/cloud.js';
 import { type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';

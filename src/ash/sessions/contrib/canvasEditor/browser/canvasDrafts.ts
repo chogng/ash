@@ -14,7 +14,7 @@ import { canvasWriteConflict } from './canvasWriteAccess.js';
 import { ICanvasWorkingCopyService } from './canvasWorkingCopyService.js';
 import { getCanvasDocumentOptions } from './canvasDocumentOptions.js';
 import { createCanvasShareSource } from './canvasShare.js';
-import { shareCommand } from '../../share/browser/shareActions.js';
+import { shareCommand } from '../../share/browser/share.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 
 async function resolveImages(assetContext: IArtifactAssetContextService | undefined, kind: CanvasKind, edits: readonly ArtifactCanvasEdit[], caller?: ArtifactCaller) {

@@ -2,7 +2,7 @@ import { artifactFilesRoot } from '../../../../platform/artifactCatalog/common/a
 import type { URI } from '../../../../base/common/uri.js';
 import { ResourceMap } from '../../../../base/common/map.js';
 import { docsCardShareSource, documentBytes } from './docsShare.js';
-import type { IShareSource } from '../../share/browser/shareService.js';
+import type { IShareSource } from '../../share/browser/share.js';
 import { isUntitledArtifact, onDidResolveUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { isUUID } from '../../../../base/common/uuid.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';

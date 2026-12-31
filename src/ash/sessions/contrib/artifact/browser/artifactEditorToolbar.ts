@@ -1,8 +1,8 @@
 import { ArtifactTitleActions, type ArtifactTitleTarget } from './artifactTitleActions.js';
-import type { IShareSource } from '../../share/browser/shareService.js';
 import { autorun, observableValue } from '../../../../base/common/observable.js';
 import { MenuEntryActionViewItem, SubmenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
-import { shareCommand, sharingResources } from '../../share/browser/shareActions.js';
+import { IShareService } from '../../share/common/share.js';
+import { type IShareSource, shareCommand } from '../../share/browser/share.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import './artifactEditorToolbar.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
@@ -80,6 +80,7 @@ export class ArtifactEditorToolbar extends Disposable {
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IAccessibilityService private readonly accessibility: IAccessibilityService,
 		@IHoverService hoverService: IHoverService,
+		@IShareService shares: IShareService,
 	) {
 		super();
 		this.domNode = container ?? h(document, 'header');
@@ -106,7 +107,7 @@ export class ArtifactEditorToolbar extends Disposable {
 		this._register(autorun(reader => {
 			const source = workspace?.shareSource ?? this.shareSource.read(reader);
 			available.set(!!source);
-			busy.set(!!source && sharingResources.read(reader).has(source.resource.toString()));
+			busy.set(!!source && shares.sharingResources.read(reader).has(source.resource.toString()));
 		}));
 		const isTitle = (action: IAction): action is SubmenuItemAction => action instanceof SubmenuItemAction && action.item.submenu === titleMenu;
 		const contextMenuProvider: IMenuWorkbenchToolBarOptions['contextMenuProvider'] = {

@@ -1,6 +1,7 @@
 import { localize } from '../../../../nls.js';
 import { readChatShareSnapshot } from '../../../../platform/chat/common/chatShare.js';
-import { shareModeHeader, isPrivateShareLink, parsePrivateShareLink } from '../../../../platform/share/common/shareLink.js';
+import { shareModeHeader, shareProtocolHeader } from '../../../../platform/share/common/shareProtocol.js';
+import { isPrivateShareLink, parsePrivateShareLink } from '../../../../platform/share/common/shareLink.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IURLService } from '../../../../platform/url/common/url.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../common/contributions.js';
@@ -24,7 +25,7 @@ registerWorkbenchContribution('workbench.contrib.chatShareLink', WorkbenchPhase.
 					credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15_000),
 				});
 				if (!response.ok || response.headers.get(shareModeHeader) !== 'private'
-					|| response.headers.get('X-Ash-Share-Protocol') !== '1') {
+					|| response.headers.get(shareProtocolHeader) !== '1') {
 					void response.body?.cancel().catch(() => { });
 					throw new Error('Ash chat share is unavailable');
 				}

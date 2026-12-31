@@ -82,8 +82,9 @@ import { browserViewChannel } from '../../platform/browserView/electron-main/bro
 import { isBrowserFavicon } from '../../platform/browserView/common/browserHistory.js';
 import { BrowserViewMainService, IBrowserViewMainService } from '../../platform/browserView/electron-main/browserViewMainService.js';
 import { artifactFilesChannel } from '../../platform/artifactCatalog/common/artifactFiles.js';
-import { ashCloudChannel } from '../../platform/ashCloud/common/ashCloud.js';
-import { AshCloudChannel } from '../../platform/ashCloud/electron-main/ashCloudChannel.js';
+import { cloudChannelName } from '../../platform/cloud/common/cloudHost.js';
+import { CloudChannel } from '../../platform/cloud/electron-main/cloudChannel.js';
+import { CloudMainService } from '../../platform/cloud/electron-main/cloudMainService.js';
 import { ArtifactFilesChannel } from '../../platform/artifactCatalog/electron-main/artifactFilesChannel.js';
 import { projectMaterialFilesChannel } from '../../platform/projects/common/projectMaterialFiles.js';
 import { ProjectMaterialFilesChannel } from '../../platform/projects/electron-main/projectMaterialFilesChannel.js';
@@ -763,10 +764,8 @@ export class AshApplication extends Disposable {
 		const invitationStorage = { scope: StorageScope.APPLICATION, id: 'application' };
 		this.windowServices.registerInstance(IApplicationStorageMainService, storage);
 		this.windowServices.registerInstance(IEncryptionMainService, new EncryptionMainService(safeStorage));
-		const cloud = this.windowServices.createInstance(
-			AshCloudChannel, (context: string) => this.isSessionsWindowContext(context), !!launch.useInMemorySecretStorage,
-		);
-		this.mainProcessIpcServer.registerChannel(ashCloudChannel, cloud);
+		const cloud = this.windowServices.createInstance(CloudMainService, !!launch.useInMemorySecretStorage);
+		this.mainProcessIpcServer.registerChannel(cloudChannelName, new CloudChannel(cloud, context => this.isSessionsWindowContext(context)));
 		const verifyCloud = (event: ElectronEvent, contents: WebContents, url: string, error: string, certificate: Certificate, callback: (trusted: boolean) => void) => {
 			const window = this.sessionsWindow.value?.windowState?.window;
 			if (window && !window.isDestroyed() && window.webContents === contents && cloud.trusts(url, error, certificate.data)) {

@@ -2,8 +2,7 @@ import { createHash, createHmac, timingSafeEqual, X509Certificate } from 'node:c
 import { request } from 'node:https';
 import type { TLSSocket } from 'node:tls';
 import { isRecord } from '../../../base/common/types.js';
-import { shareToken } from '../../share/common/shareLink.js';
-import { isPairingOrigin, pairingCode, privateChatOrigin } from '../common/ashCloud.js';
+import { cloudToken, isPairingOrigin, pairingCode, privateChatOrigin } from '../common/cloud.js';
 
 export interface CloudCredential {
 	readonly origin: string;
@@ -63,11 +62,11 @@ function exchange(origin: string, verified?: { ca: string; code: string; }): Pro
 	});
 }
 
-export async function pairAshCloud(origin: string, input: string): Promise<CloudCredential> {
+export async function pairCloud(origin: string, input: string): Promise<CloudCredential> {
 	const code = pairingCode(input);
 	if (!code || !isPairingOrigin(origin)) throw new Error('Invalid pairing request');
 	const { body, leaf } = await exchange(origin);
-	if (!isRecord(body) || typeof body.ca !== 'string' || typeof body.proof !== 'string' || !shareToken.test(body.proof)) {
+	if (!isRecord(body) || typeof body.ca !== 'string' || typeof body.proof !== 'string' || !cloudToken.test(body.proof)) {
 		throw new Error('Invalid challenge');
 	}
 	const fingerprint = createHash('sha256').update(leaf).digest('hex');
@@ -77,7 +76,7 @@ export async function pairAshCloud(origin: string, input: string): Promise<Cloud
 		throw new Error('Pairing verification failed');
 	}
 	const result = await exchange(origin, { ca: body.ca, code });
-	if (!isRecord(result.body) || typeof result.body.token !== 'string' || !shareToken.test(result.body.token)) {
+	if (!isRecord(result.body) || typeof result.body.token !== 'string' || !cloudToken.test(result.body.token)) {
 		throw new Error('Invalid pairing response');
 	}
 	return { origin, ca: body.ca, token: result.body.token };

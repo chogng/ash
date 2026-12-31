@@ -19,7 +19,7 @@ export function discoveredOrigin(message: string, nonce: string, peer: string, a
 	return 'https://' + peer + ':' + match[2];
 }
 
-export async function discoverAshCloud(): Promise<string[]> {
+export async function discoverCloud(): Promise<string[]> {
 	const results = new Set<string>();
 	const interfaces = Object.values(networkInterfaces()).flatMap(entries => entries ?? [])
 		.filter(item => item.family === 'IPv4' && !item.internal && privateAddress(item.address));

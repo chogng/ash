@@ -22,7 +22,7 @@ import type { ArtifactIdentity } from '../../../../platform/artifactIntegrations
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import type { ISessionArtifactActions, ISessionArtifactChoice } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
-import { IShareService } from '../../share/browser/shareService.js';
+import { IShareService } from '../../share/common/share.js';
 import { ArtifactCardActions } from './artifactCardActions.js';
 import { resolveArtifactCards, type ArtifactCard } from './artifactCatalog.js';
 
@@ -47,6 +47,7 @@ export class ArtifactSessionBindings extends Disposable implements ISessionArtif
 		@ISessionsManagementService private readonly sessions: ISessionsManagementService,
 		@IStorageService private readonly storage: IStorageService,
 		@ILogService private readonly log: ILogService,
+		@IShareService private readonly shares: IShareService,
 	) {
 		super();
 		migrateArtifactSessionBindings(storage);
@@ -125,13 +126,12 @@ export class ArtifactSessionBindings extends Disposable implements ISessionArtif
 	private async capture(card: ArtifactCard, resource: URI, id: string, deleting: boolean): Promise<LinkedArtifact | undefined> {
 		const files = this.services.get(IFileService);
 		const catalog = this.services.get(IArtifactCatalogService);
-		const sharing = this.services.getOptional(IShareService);
 		const version = card.previewVersion?.get();
 		const file = card.resource;
 		if (!file) return;
 		const stat = await files.stat(file);
 		const eligible = async () => {
-			if (card.shareSource && await sharing?.getShareLink(card.shareSource.resource)) return false;
+			if (card.shareSource && await this.shares.getShareLink(card.shareSource.resource)) return false;
 			if (deleting && (stat.readonly || await this.services.get(IWorkingCopyBackupService).resolve(resource)
 				|| this.services.get(IWorkingCopyService).get(resource).some(copy => copy.isDirty || copy.hasExternalChange))) return false;
 			return !this.isDisposed && !readArtifactSessionBindings(this.storage).some(binding => binding.sessionId !== id && extUri.isEqual(binding.resource, resource))

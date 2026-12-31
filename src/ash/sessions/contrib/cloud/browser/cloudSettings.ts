@@ -1,26 +1,24 @@
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import { isNative } from '../../../../base/common/platform.js';
 import { localize } from '../../../../nls.js';
-import { ashCloudPrivateChat, ashCloudSection, ashCloudServer, cloudOrigin, isPairingOrigin, pairingCode } from '../../../../platform/ashCloud/common/ashCloud.js';
+import { CloudPrivateChatSettingId, CloudServerSettingId, CloudSettingsSectionId, isPairingOrigin, pairingCode, parseCloudServerOrigin } from '../../../../platform/cloud/common/cloud.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { ConfigurationTarget, IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import type { ManagementFormField, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
-import { cloudCommands } from './ashCloudActions.js';
-import { scanPairingInvite } from './ashCloudQr.js';
-import { type AshCloudService, IAshCloudService } from './ashCloudService.js';
+import { cloudCommands, ICloudService } from './cloud.js';
+import { scanPairingInvite } from './cloudPairingScanner.js';
 
-export class AshCloudSettings extends Disposable implements ManagementFormModel {
-	readonly categoryId = ashCloudSection;
+export class CloudSettings extends Disposable implements ManagementFormModel {
+	readonly categoryId = CloudSettingsSectionId;
 	readonly groupId = null;
 	readonly title = localize('sessions.cloud.connection', 'Server connection');
 	readonly description = localize('sessions.cloud.serverDetail', 'Use one HTTPS address for Share, Sites and Files. Leave empty to disable publishing.');
 	readonly help = localize('sessions.cloud.help', 'Run ash-cloud up on the server. In Ash Desktop, select the server and enter its one-time pairing code to manage Share, Sites and Files.');
-	readonly settingIds = [ashCloudServer, ashCloudPrivateChat];
+	readonly settingIds = [CloudServerSettingId, CloudPrivateChatSettingId];
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
 	private visible = false;
@@ -32,7 +30,7 @@ export class AshCloudSettings extends Disposable implements ManagementFormModel 
 	private servers: string[] = [];
 
 	constructor(
-		@IAshCloudService private readonly cloud: AshCloudService,
+		@ICloudService private readonly cloud: ICloudService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@ICommandService private readonly commands: ICommandService,
 		@IQuickInputService private readonly input: IQuickInputService,
@@ -41,8 +39,8 @@ export class AshCloudSettings extends Disposable implements ManagementFormModel 
 	) {
 		super();
 		this._register(configuration.onDidChangeConfiguration(event => {
-			if (event.affectsConfiguration(ashCloudServer) && this.visible && !this.busy) void this.refresh();
-			if (event.affectsConfiguration(ashCloudPrivateChat)) this.changed.fire();
+			if (event.affectsConfiguration(CloudServerSettingId) && this.visible && !this.busy) void this.refresh();
+			if (event.affectsConfiguration(CloudPrivateChatSettingId)) this.changed.fire();
 		}));
 	}
 
@@ -51,7 +49,7 @@ export class AshCloudSettings extends Disposable implements ManagementFormModel 
 		this.visible = visible;
 		if (!visible) return;
 		void this.refresh();
-		if (isNative) void this.discover();
+		if (this.cloud.supportsPairing) void this.discover();
 	}
 
 	private async discover(): Promise<void> {
@@ -70,8 +68,7 @@ export class AshCloudSettings extends Disposable implements ManagementFormModel 
 		this.changed.fire();
 		try {
 			await action?.();
-			const origin = this.cloud.origin;
-			this.admin = !!origin && await this.cloud.check(origin);
+			this.admin = !!await this.cloud.getManagement();
 		} catch (error) {
 			this.error = toErrorMessage(error);
 			this.admin = false;
@@ -107,11 +104,11 @@ export class AshCloudSettings extends Disposable implements ManagementFormModel 
 		const value = address ?? await this.input.input({
 			title: localize('sessions.cloud.server', 'Ash Cloud server'),
 			value: this.cloud.origin, placeHolder: 'https://…',
-			validateInput: async text => cloudOrigin(text.trim()) ? undefined : localize('sessions.share.invalidOrigin', 'Enter an HTTPS service origin or an HTTP loopback origin for local testing.'),
+			validateInput: async text => parseCloudServerOrigin(text.trim()) ? undefined : localize('sessions.share.invalidOrigin', 'Enter an HTTPS service origin or an HTTP loopback origin for local testing.'),
 		});
-		const origin = cloudOrigin(value?.trim());
+		const origin = parseCloudServerOrigin(value?.trim());
 		if (!origin) return;
-		if (isNative && isPairingOrigin(origin)) {
+		if (this.cloud.supportsPairing && isPairingOrigin(origin)) {
 			const code = await this.input.input({
 				title: localize('sessions.cloud.pairTitle', 'Pair with {0}', origin),
 				placeHolder: localize('sessions.cloud.pairHint', 'Enter the code from ash-cloud up or ash-cloud pair'),
@@ -144,10 +141,10 @@ export class AshCloudSettings extends Disposable implements ManagementFormModel 
 	get fields(): readonly ManagementFormField[] {
 		const origin = this.cloud.origin;
 		const enabled = !this.busy;
-		const lan = isNative && !!origin && isPairingOrigin(origin);
+		const lan = this.cloud.supportsPairing && !!origin && isPairingOrigin(origin);
 		const fields: ManagementFormField[] = [
 			{
-				id: 'server', kind: 'action', presentation: 'setting', settingId: ashCloudServer, enabled,
+				id: 'server', kind: 'action', presentation: 'setting', settingId: CloudServerSettingId, enabled,
 				label: localize('sessions.cloud.server', 'Ash Cloud server'), description: origin ?? this.description,
 				actionLabel: localize('sessions.cloud.manual', 'Enter address'), run: () => this.connect(),
 			},
@@ -155,7 +152,7 @@ export class AshCloudSettings extends Disposable implements ManagementFormModel 
 			{ id: 'check', kind: 'action', hidden: !origin, enabled, label: localize('sessions.cloud.test', 'Test connection'), run: () => this.refresh() },
 			{ id: 'disconnect', kind: 'action', hidden: !origin, enabled, label: lan ? localize('sessions.cloud.unpair', 'Disconnect and forget server') : localize('sessions.cloud.disconnect', 'Disconnect and forget key'), run: () => this.refresh(() => this.cloud.select(undefined)) },
 		];
-		if (isNative) {
+		if (this.cloud.supportsPairing) {
 			const scan = localize('sessions.cloud.nearby', 'Local network');
 			fields.push({
 				id: 'qr', kind: 'action', enabled, label: localize('sessions.cloud.qr', 'Pair with QR code'),
@@ -203,10 +200,10 @@ export class AshCloudSettings extends Disposable implements ManagementFormModel 
 			reportError: error => toErrorMessage(error),
 		});
 		fields.push({
-			id: 'privateChat', kind: 'boolean', settingId: ashCloudPrivateChat, enabled,
+			id: 'privateChat', kind: 'boolean', settingId: CloudPrivateChatSettingId, enabled,
 			label: localize('sessions.cloud.private', 'Open shared chats only in Ash'), description: localize('sessions.cloud.privateDetail', 'Use the private Ash Cloud listener for chat links. Recipients need Ash and network access.'),
-			value: this.configuration.getValue<boolean>(ashCloudPrivateChat),
-			setValue: value => this.configuration.updateValue(ashCloudPrivateChat, value, ConfigurationTarget.USER_LOCAL),
+			value: this.configuration.getValue<boolean>(CloudPrivateChatSettingId),
+			setValue: value => this.configuration.updateValue(CloudPrivateChatSettingId, value, ConfigurationTarget.USER_LOCAL),
 		});
 		for (const area of ['sites', 'files'] as const) fields.push({
 			id: area, kind: 'action', presentation: 'setting', enabled: enabled && !!origin && this.admin,

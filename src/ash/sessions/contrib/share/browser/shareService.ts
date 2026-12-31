@@ -1,290 +1,172 @@
-import type { IAction } from '../../../../base/common/actions.js';
-import type { Icon } from '../../../../base/common/icon.js';
-import type { IndexedDB } from '../../../../base/browser/indexedDB.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import { isRecord } from '../../../../base/common/types.js';
-import { URI } from '../../../../base/common/uri.js';
+import { observableValue, type IObservable } from '../../../../base/common/observable.js';
+import type { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
-import { ashCloudServer, cloudOrigin, privateChatOrigin } from '../../../../platform/ashCloud/common/ashCloud.js';
+import { CloudServerSettingId, parseCloudServerOrigin, privateChatOrigin } from '../../../../platform/cloud/common/cloud.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { buildPrivateShareLink, shareId, shareModeHeader, shareReaderHeader } from '../../../../platform/share/common/shareLink.js';
-import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
-import {
-	shareCreationWindow, shareDefaultDays, shareMaxBytes, shareMaxPages, shareVersion, type IShareFile, type IShareLink, type IShareProvider,
-} from '../common/share.js';
-import { createShareHandle, shareCredential, ShareStorage, type IShareHandle } from './shareStorage.js';
+import { shareCreationWindow, shareDefaultDays, shareMaxBytes, shareMaxPages } from '../../../../platform/share/common/shareProtocol.js';
+import type { ISavedShare, IShareableItem, IShareLink, ISharePayload, IShareProvider, IShareService } from '../common/share.js';
+import { ShareClient, unavailable } from './shareClient.js';
+import { createShareHandle, type IShareEntry, type IShareHandle, ShareStorage } from './shareStorage.js';
 
-export const IShareService = createServiceIdentifier<IShareService>('shareService');
-
-/** The caller owns resource selection, previews and local export commands. */
-export interface IShareSource {
-	readonly immutable?: boolean;
-	readonly privateOrigin?: string;
-	readonly resource: URI;
-	readonly title: string;
-	readonly description?: string;
-	readonly previewText?: string;
-	readonly accessDetail?: string;
-	readonly icon?: Icon;
-	readonly exportActions?: readonly IAction[];
-	createPreview?(owner: Document, signal: AbortSignal): Promise<HTMLElement | undefined>;
-	isCurrent?(): boolean;
-	canRender?(): boolean;
-	render(): ShareContent | Promise<ShareContent>;
-}
-
-interface Payload {
-	readonly contentType: string;
-	readonly content: string;
-}
-
-type ShareContent = readonly IShareFile[] | Payload;
-
-interface SavedShare {
-	readonly resource: URI;
-	readonly title: string;
-	readonly id: string;
-	readonly privateOrigin?: string;
-}
-
-export interface IShareService {
-	readonly _serviceBrand: undefined;
-	getShareProvider(source: IShareSource): IShareProvider;
-	getShareLink(resource: URI, privateOrigin?: string, refresh?: boolean): Promise<IShareLink | undefined>;
-	stopSharing(resource: URI, current: IShareLink, privateOrigin?: string): Promise<void>;
-	listShares(scheme: string): Promise<SavedShare[]>;
-	revoke(saved: SavedShare): Promise<void>;
-}
-
-const store = 'shares';
-const encoder = new TextEncoder();
-
-interface Handle extends IShareHandle {
-	readonly resource: string;
-	readonly title: string;
-	readonly origin: string;
-	readonly private: boolean;
-	readonly state?: { readonly version: string; readonly expiresAt?: number; };
-}
-
-async function render(source: IShareSource): Promise<Payload | undefined> {
-	if (source.isCurrent?.() === false) return undefined;
-	const value = source.canRender?.() === false ? [] : await source.render();
-	if (source.isCurrent?.() === false) return undefined;
+async function render(item: IShareableItem): Promise<ISharePayload | undefined> {
+	if (item.isCurrent?.() === false) return undefined;
+	const value = item.canRender?.() === false ? [] : await item.render();
+	if (item.isCurrent?.() === false) return undefined;
 	if ('contentType' in value) return value;
 	if (!value.length) throw new Error(localize('sessions.share.empty', 'Add visible content before sharing.'));
-	return { contentType: 'application/json', content: serializeFiles(value) };
-}
-
-function unavailable(): Error {
-	return new Error(localize('sessions.share.unavailable', 'The sharing service is unavailable. Check the connection and try again.'));
-}
-
-function serializeFiles(files: readonly IShareFile[]): string {
-	const body = JSON.stringify(files);
-	if (files.length > shareMaxPages || encoder.encode(body).byteLength > shareMaxBytes) {
+	const content = JSON.stringify(value);
+	if (value.length > shareMaxPages || new TextEncoder().encode(content).byteLength > shareMaxBytes) {
 		throw new Error(localize('sessions.share.size', 'Limit the shared copy to {0} pages and {1} MB.', shareMaxPages, shareMaxBytes / 1024 / 1024));
 	}
-	return body;
+	return { contentType: 'application/json', content };
 }
 
 function conflict(): Error {
 	return new Error(localize('sessions.share.conflict', 'The shared copy changed. Reopen Share to check the public link.'));
 }
 
-function checkCurrent(handle: Handle | undefined, current: IShareLink): asserts handle is Handle {
+function checkCurrent(handle: IShareHandle | undefined, current: IShareLink): asserts handle is IShareHandle {
 	if (handle?.id !== current.id || !handle.state || handle.state.version !== current.version) throw conflict();
 }
 
-function canRetry(handle: Handle): boolean {
+function canRetry(handle: IShareHandle): boolean {
 	return Date.now() < Number(handle.id.slice(0, 13)) + shareCreationWindow;
 }
 
-/** Keep management keys in the local profile, separate from exported files and public links. */
 export class ShareService extends Disposable implements IShareService {
 	declare readonly _serviceBrand: undefined;
 	private readonly storage = this._register(new ShareStorage());
+	private readonly client = new ShareClient(() => this.server);
+	private readonly pending = observableValue<ReadonlySet<string>>(this, new Set());
+	readonly sharingResources: IObservable<ReadonlySet<string>> = this.pending;
 
 	constructor(@IConfigurationService private readonly configuration: IConfigurationService) { super(); }
 
-	getShareProvider(source: IShareSource): IShareProvider {
-		const { resource, privateOrigin } = source;
-		const server = this.server;
-		return {
-			getShareLink: () => this.getShareLink(resource, privateOrigin),
-			provideShare: seconds => this.provideShare(source, server, seconds === shareDefaultDays * 86400 ? undefined : seconds),
-			update: source.immutable || privateOrigin ? undefined : async link => {
-				const body = await render(source);
-				if (!body) return;
-				return this.change(source, link, 'PUT', body);
-			},
-			setExpiration: (link, seconds) => this.change(source, link, 'PATCH', undefined, seconds),
-			stopSharing: link => this.stopSharing(resource, link, privateOrigin),
-		};
-	}
-
 	private get server(): string | undefined {
-		return cloudOrigin(this.configuration.getValue(ashCloudServer));
+		return parseCloudServerOrigin(this.configuration.getValue(CloudServerSettingId));
 	}
 
-	private async run<T>(resource: URI, privateOrigin: string | undefined, operation: (db: IndexedDB, key: string, handle?: Handle) => Promise<T>): Promise<T> {
+	async withShareProvider(item: IShareableItem, run: (provider: IShareProvider) => Promise<void>): Promise<void> {
+		const { resource, privateOrigin } = item;
+		const key = resource.toString();
+		if (this.pending.get().has(key) || item.isCurrent?.() === false) return;
+		const server = this.server;
+		const isCurrent = () => this.server === server && item.isCurrent?.() !== false;
+		this.pending.set(new Set(this.pending.get()).add(key), undefined);
+		try {
+			await run({
+				configured: !!server,
+				isCurrent,
+				getShareLink: () => this.getShareLink(resource, privateOrigin),
+				provideShare: seconds => this.provideShare(item, server, seconds === shareDefaultDays * 86400 ? undefined : seconds),
+				update: item.immutable || privateOrigin ? undefined : async link => {
+					const body = await render(item);
+					if (!body || !isCurrent()) return;
+					return this.change(item, link, body);
+				},
+				setExpiration: (link, seconds) => this.change(item, link, undefined, seconds),
+				stopSharing: link => this.stopSharing(resource, link, privateOrigin),
+			});
+		} finally {
+			const remaining = new Set(this.pending.get());
+			remaining.delete(key);
+			this.pending.set(remaining, undefined);
+		}
+	}
+
+	private async run<T>(resource: URI, privateOrigin: string | undefined, operation: (entry: IShareEntry) => Promise<T>): Promise<T> {
 		const server = this.server;
 		if (!server || privateOrigin && privateOrigin !== privateChatOrigin(server)) throw unavailable();
-		const origin = privateOrigin ?? server;
-		const key = JSON.stringify([privateOrigin, resource.toString(), server]);
-		return this.storage.run('ash-share:' + key, async db => {
-			let handle: Handle | undefined = await db.runInTransaction(store, 'readonly', entries => entries.get(key));
-			if (!handle) {
-				// Recover existing links only when this exact server has been selected.
-				const legacy = JSON.stringify([privateOrigin, resource.toString()]);
-				const previous: Handle | undefined = await db.runInTransaction(store, 'readonly', entries => entries.get(legacy));
-				if (previous?.origin === origin) {
-					handle = previous;
-					await db.runInTransaction(store, 'readwrite', entries => {
-						entries.delete(legacy);
-						return entries.put(previous, key);
-					});
-				}
-			}
+		return this.storage.run(server, resource, privateOrigin, entry => {
 			if (this.server !== server) throw conflict();
-			if (handle && (!shareId.test(handle.id) || handle.resource !== resource.toString() || handle.private !== !!privateOrigin
-				|| handle.origin !== origin
-				|| !(handle.key instanceof CryptoKey) || handle.key.extractable || handle.key.algorithm.name !== 'HMAC' || !handle.key.usages.includes('sign'))) {
-				throw new Error(localize('sessions.share.invalidKey', 'The key for managing this link is unavailable in this profile.'));
-			}
-			return operation(db, key, handle);
+			return operation(entry);
 		});
 	}
 
-	private async request(handle: Handle, method: 'GET' | 'PUT' | 'PATCH' | 'DELETE', body?: Payload, seconds?: number): Promise<Response> {
-		const headers = new Headers({ Authorization: `Bearer ${await shareCredential(handle, 'owner')}` });
-		if (body) headers.set('Content-Type', body.contentType);
-		if ((method === 'PUT' || method === 'PATCH') && handle.state) headers.set('If-Match', handle.state.version);
-		const url = new URL('/v1/shares/' + handle.id, handle.origin);
-		if (seconds !== undefined) url.searchParams.set('ttl', String(seconds));
-		const options: RequestInit = {
-			credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(30_000), referrerPolicy: 'no-referrer',
-		};
-		try {
-			if (handle.private && body) headers.set(shareReaderHeader, await shareCredential(handle, 'reader'));
-			const server = this.server;
-			if (!server || handle.origin !== (handle.private ? privateChatOrigin(server) : server)) throw conflict();
-			const response = await fetch(url, { ...options, method, headers, body: body?.content });
-			if (response.headers.get('X-Ash-Share-Protocol') !== '1' || (response.headers.get(shareModeHeader) === 'private') !== handle.private) throw unavailable();
-			return response;
-		} catch { throw unavailable(); }
-	}
-
-	private async link(handle: Handle, state: NonNullable<Handle['state']>): Promise<IShareLink> {
-		const { id, origin } = handle;
-		const url = handle.private
-			? buildPrivateShareLink({ origin, id, reader: await shareCredential(handle, 'reader') }).toString()
-			: origin + '/s/' + id + '/';
-		return { id, url, title: handle.title, ...state };
-	}
-
-	private async save(db: IndexedDB, key: string, handle: Handle, response: Response): Promise<IShareLink> {
-		if (!response.ok) throw unavailable();
-		const value: unknown = await response.json().catch(() => undefined);
-		if (!isRecord(value) || typeof value.version !== 'string' || !shareVersion.test(value.version)
-			|| (value.expiresAt !== undefined && (typeof value.expiresAt !== 'number' || !Number.isSafeInteger(value.expiresAt) || value.expiresAt <= 0 || value.expiresAt >= 8.64e15))) throw unavailable();
-		const state = { version: value.version, expiresAt: value.expiresAt };
-		await db.runInTransaction(store, 'readwrite', entries => entries.put({ ...handle, state }, key));
-		return this.link(handle, state);
-	}
-
-	private async read(db: IndexedDB, key: string, handle?: Handle, refresh = false): Promise<IShareLink | undefined> {
+	private async read(entry: IShareEntry, refresh = false): Promise<IShareLink | undefined> {
+		const { handle } = entry;
 		if (!handle) return undefined;
-		if (!refresh && handle.state && (!handle.state.expiresAt || handle.state.expiresAt > Date.now())) return this.link(handle, handle.state);
-		const response = await this.request(handle, 'GET');
-		if (response.status === 404) {
+		if (!refresh && handle.state && (!handle.state.expiresAt || handle.state.expiresAt > Date.now())) return this.client.link(handle, handle.state);
+		const state = await this.client.read(handle);
+		if (!state) {
 			// Retry a dropped creation response with the original ID while the first request may still arrive.
-			if (handle.state || !canRetry(handle)) await db.runInTransaction(store, 'readwrite', entries => entries.delete(key));
+			if (handle.state || !canRetry(handle)) await entry.remove();
 			return undefined;
 		}
-		return this.save(db, key, handle, response);
+		await entry.save({ ...handle, state });
+		return this.client.link(handle, state);
 	}
 
-	getShareLink(resource: URI, privateOrigin?: string, refresh = false): Promise<IShareLink | undefined> {
-		if (!this.server) return Promise.resolve(undefined);
-		return this.run(resource, privateOrigin, (db, key, handle) => this.read(db, key, handle, refresh));
+	async getShareLink(resource: URI, privateOrigin?: string, refresh = false): Promise<IShareLink | undefined> {
+		if (!this.server) return undefined;
+		return this.run(resource, privateOrigin, entry => this.read(entry, refresh));
 	}
 
-	private async provideShare(source: IShareSource, server: string | undefined, seconds?: number): Promise<IShareLink | undefined> {
+	private async provideShare(item: IShareableItem, server: string | undefined, seconds?: number): Promise<IShareLink | undefined> {
 		if (!server || server !== this.server) throw unavailable();
-		const { resource, privateOrigin } = source;
+		const { resource, privateOrigin } = item;
 		// Resolve and create under one lock. Copying a link must never overwrite an existing snapshot.
-		return this.run(resource, privateOrigin, async (db, key, saved) => {
-			const existing = await this.read(db, key, saved);
+		return this.run(resource, privateOrigin, async entry => {
+			const existing = await this.read(entry);
 			if (existing) return existing;
 			const origin = privateOrigin ?? server;
-			if (privateOrigin) {
-				const health = await fetch(origin + '/health', {
-					credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(30_000), referrerPolicy: 'no-referrer',
-				}).catch(() => undefined);
-				if (!health?.ok || health.headers.get(shareModeHeader) !== 'private' || health.headers.get('X-Ash-Share-Protocol') !== '1') throw unavailable();
-			}
-			const body = await render(source);
+			if (privateOrigin) await this.client.checkPrivateListener(origin);
+			const body = await render(item);
 			if (!body || server !== this.server) return undefined;
-			let handle = saved;
+			let handle = entry.handle;
 			if (!handle || handle.state || !canRetry(handle)) {
-				handle = { ...await createShareHandle(), resource: resource.toString(), origin, private: !!privateOrigin, title: source.title };
-				await db.runInTransaction(store, 'readwrite', entries => entries.put(handle, key));
+				handle = await createShareHandle(resource, item.title, origin, !!privateOrigin);
+				await entry.save(handle);
 			}
-			if (handle.origin !== origin) throw conflict();
-			if (source.isCurrent?.() === false) return undefined;
-			return this.result(db, key, handle, await this.request(handle, 'PUT', body, seconds));
+			if (item.isCurrent?.() === false) return undefined;
+			return this.write(entry, handle, body, seconds);
 		});
 	}
 
-	private change(source: IShareSource, current: IShareLink, method: 'PUT' | 'PATCH', body?: Payload, seconds?: number): Promise<IShareLink> {
-		return this.run(source.resource, source.privateOrigin, async (db, key, handle) => {
-			checkCurrent(handle, current);
-			return this.result(db, key, handle, await this.request(handle, method, body, seconds));
+	private async change(item: IShareableItem, current: IShareLink, body?: ISharePayload, seconds?: number): Promise<IShareLink> {
+		return this.run(item.resource, item.privateOrigin, async entry => {
+			checkCurrent(entry.handle, current);
+			return this.write(entry, entry.handle, body, seconds);
 		});
 	}
 
-	private async result(db: IndexedDB, key: string, handle: Handle, response: Response): Promise<IShareLink> {
-		if (response.status === 429) throw new Error(localize('sessions.share.limit', 'Too many sharing requests. Try again in a minute.'));
-		if (response.status === 410) {
-			await db.runInTransaction(store, 'readwrite', entries => entries.delete(key));
+	private async write(entry: IShareEntry, handle: IShareHandle, body?: ISharePayload, seconds?: number): Promise<IShareLink> {
+		const result = await this.client.write(handle, body, seconds);
+		if (result === 'expired') {
+			await entry.remove();
 			throw new Error(localize('sessions.share.expired', 'This link has expired. Share again to create a new link.'));
 		}
-		if (response.status === 409) {
-			await this.save(db, key, handle, await this.request(handle, 'GET'));
+		if (result === 'conflict') {
+			const state = await this.client.read(handle);
+			if (state) await entry.save({ ...handle, state });
 			throw conflict();
 		}
-		return this.save(db, key, handle, response);
+		await entry.save({ ...handle, state: result });
+		return this.client.link(handle, result);
 	}
 
-	async listShares(scheme: string): Promise<SavedShare[]> {
+	async listShares(scheme: string): Promise<ISavedShare[]> {
 		const server = this.server;
-		if (!server) return [];
-		const db = await this.storage.open();
-		const records: Handle[] = await db.runInTransaction(store, 'readonly', entries => entries.getAll());
-		return records.flatMap(({ id, resource, title, private: restricted, origin }) => {
-			if (origin !== (restricted ? privateChatOrigin(server) : server)) return [];
-			const uri = URI.parse(resource);
-			return uri.scheme === scheme ? [{ id, resource: uri, title, privateOrigin: restricted ? origin : undefined }] : [];
-		});
+		return server ? this.storage.list(server, scheme) : [];
 	}
 
 	stopSharing(resource: URI, current: IShareLink, privateOrigin?: string): Promise<void> {
 		return this.remove(resource, privateOrigin, current.id, current);
 	}
 
-	revoke(saved: SavedShare): Promise<void> {
+	revoke(saved: ISavedShare): Promise<void> {
 		return this.remove(saved.resource, saved.privateOrigin, saved.id);
 	}
 
-	private remove(resource: URI, privateOrigin: string | undefined, id: string, current?: IShareLink): Promise<void> {
-		return this.run(resource, privateOrigin, async (db, key, handle) => {
+	private async remove(resource: URI, privateOrigin: string | undefined, id: string, current?: IShareLink): Promise<void> {
+		return this.run(resource, privateOrigin, async entry => {
+			const { handle } = entry;
 			if (!handle) return;
 			if (handle.id !== id) throw conflict();
 			if (current) checkCurrent(handle, current);
-			const response = await this.request(handle, 'DELETE');
-			if (response.status !== 204) throw unavailable();
-			await db.runInTransaction(store, 'readwrite', entries => entries.delete(key));
+			await this.client.remove(handle);
+			await entry.remove();
 		});
 	}
 }

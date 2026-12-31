@@ -1,15 +1,15 @@
 import type { IChannel } from '../../../base/parts/ipc/common/ipc.js';
 import { InstantiationType, registerSingleton } from '../../instantiation/common/extensions.js';
 import { IMainProcessService } from '../../ipc/common/mainProcessService.js';
-import { ashCloudChannel } from '../common/ashCloud.js';
-import { IAshCloudHost } from '../common/ashCloudHost.js';
+import { cloudChannelName, ICloudHostService } from '../common/cloudHost.js';
 
-class ElectronAshCloudHost implements IAshCloudHost {
+class ElectronCloudHostService implements ICloudHostService {
 	declare readonly _serviceBrand: undefined;
+	readonly supportsPairing = true;
 	private readonly channel: IChannel;
 
 	constructor(@IMainProcessService mainProcess: IMainProcessService) {
-		this.channel = mainProcess.getChannel(ashCloudChannel);
+		this.channel = mainProcess.getChannel(cloudChannelName);
 	}
 
 	discover(): Promise<string[]> { return this.channel.call('discover'); }
@@ -19,4 +19,4 @@ class ElectronAshCloudHost implements IAshCloudHost {
 	forget(): Promise<void> { return this.channel.call('forget'); }
 }
 
-registerSingleton(IAshCloudHost, ElectronAshCloudHost, InstantiationType.Delayed);
+registerSingleton(ICloudHostService, ElectronCloudHostService, InstantiationType.Delayed);

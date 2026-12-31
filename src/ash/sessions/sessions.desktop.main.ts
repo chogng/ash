@@ -8,7 +8,7 @@ import '../workbench/contrib/debug/electron-browser/extensionHostDebugService.js
 import { registerDevelopmentProject } from '../workbench/contrib/extensions/electron-browser/developmentProject.contribution.js';
 import { ISessionsWorkspaceContextService } from '../workbench/contrib/sessions/browser/workspaceFolderManagement.js';
 import './contrib/projects/electron-browser/projectMaterialFiles.contribution.js';
-import '../platform/ashCloud/electron-browser/ashCloudHost.js';
+import '../platform/cloud/electron-browser/electronCloudHostService.js';
 import './contrib/preferences/electron-browser/worktreeSettings.contribution.js';
 import './contrib/preferences/electron-browser/deviceStorageSettings.contribution.js';
 import '../workbench/contrib/splash/electron-browser/nativeSplashStorageService.js';

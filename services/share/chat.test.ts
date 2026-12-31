@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import worker, { Share } from './worker.js';
 import { chatShareMediaType } from '../../src/ash/platform/chat/common/chatShare.js';
-import { buildPrivateShareLink, shareModeHeader, shareReaderHeader, parsePrivateShareLink } from '../../src/ash/platform/share/common/shareLink.js';
+import { shareModeHeader, shareReaderHeader } from '../../src/ash/platform/share/common/shareProtocol.js';
+import { buildPrivateShareLink, parsePrivateShareLink } from '../../src/ash/platform/share/common/shareLink.js';
 import { URI } from '../../src/ash/base/common/uri.js';
 
 const day = 86400;

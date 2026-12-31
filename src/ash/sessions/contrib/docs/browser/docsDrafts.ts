@@ -12,7 +12,7 @@ import type { URI } from '../../../../base/common/uri.js';
 import { artifactUnavailable, mismatchedEdit, registerArtifactDraftProvider, revisionConflict } from '../../artifact/common/artifactDraftService.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { shareCommand } from '../../share/browser/shareActions.js';
+import { shareCommand } from '../../share/browser/share.js';
 import { docsCardShareSource } from './docsShare.js';
 import { CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
 

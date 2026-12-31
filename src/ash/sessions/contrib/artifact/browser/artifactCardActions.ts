@@ -17,7 +17,7 @@ import { menuDeleteKey, Menus } from '../../../../workbench/contrib/sessions/bro
 import { readArtifactSessionBindings, removeArtifactSessionBindings } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { SHARE_CREATED_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { artifactNameMaxLength, isArtifactName } from '../common/artifactWorkspace.js';
-import { shareCommand } from '../../share/browser/shareActions.js';
+import { shareCommand } from '../../share/browser/share.js';
 import { registerLibraryItemMenu } from '../../library/browser/libraryActions.js';
 import { artifactCardId, type ArtifactCard } from './artifactCatalog.js';
 import { ArtifactFolders } from './artifactFolders.js';

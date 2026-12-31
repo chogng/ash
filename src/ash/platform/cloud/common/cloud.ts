@@ -1,12 +1,20 @@
-import { parseShareOrigin } from '../../share/common/shareLink.js';
+export const cloudToken = /^[a-f0-9]{64}$/u;
+export const CloudServerSettingId = 'ashCloud.serverUrl';
+export const CloudPrivateChatSettingId = 'ashCloud.privateChat';
+export const CloudSettingsSectionId = 'ash-cloud';
 
-export const ashCloudChannel = 'ashCloud';
-export const ashCloudServer = 'ashCloud.serverUrl';
-export const ashCloudPrivateChat = 'ashCloud.privateChat';
-export const ashCloudSection = 'ash-cloud';
+export function parseCloudListenerOrigin(value: unknown): string | undefined {
+	if (typeof value !== 'string' || value.length > 320) return undefined;
+	try {
+		const url = new URL(value);
+		if (!url.username && !url.password && !url.search && !url.hash && url.pathname === '/'
+			&& (url.protocol === 'https:' || url.protocol === 'http:' && url.hostname === '127.0.0.1')) return url.origin;
+	} catch { /* Ignore malformed addresses. */ }
+	return undefined;
+}
 
-export function cloudOrigin(value: unknown): string | undefined {
-	const origin = parseShareOrigin(value);
+export function parseCloudServerOrigin(value: unknown): string | undefined {
+	const origin = parseCloudListenerOrigin(value);
 	if (!origin) return undefined;
 	const port = new URL(origin).port;
 	return port === '0' || port === '65535' ? undefined : origin;
@@ -20,7 +28,7 @@ export function privateChatOrigin(origin: string): string {
 }
 
 export function isPairingOrigin(origin: string): boolean {
-	if (cloudOrigin(origin) !== origin) return false;
+	if (parseCloudServerOrigin(origin) !== origin) return false;
 	const url = new URL(origin);
 	return url.protocol === 'https:' && +url.port >= 1024
 		&& /^(?:10\.\d+|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d+\.\d+$/u.test(url.hostname);
