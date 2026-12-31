@@ -81,6 +81,8 @@ import { ISessionsService } from '../../../../../../workbench/contrib/sessions/b
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../../../../workbench/services/storage/browser/storageService.js';
 import { setNlsMessages } from '../../../../../../nls.js';
+import { computePullRequestIcon } from '../../../../../../workbench/common/chatPullRequest.js';
+import { testSessionsGitHubService } from '../../../../../test/browser/testSessionsGitHubService.js';
 import { IGitHubService as ISessionGitHubService } from '../../../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { IGitHubService as IGitHubApi } from '../../../../../../platform/github/common/githubService.js';
 import { IAccountService, type AccountState } from '../../../../../../platform/accounts/common/accountService.js';
@@ -185,10 +187,12 @@ const agentRequests: unknown[] = [];
 let activeTurn = false;
 let publishedHead = 'commit';
 services.registerInstance(ISessionGitHubService, {
-	onDidChange: Event.None,
-	watchSessionPullRequests: () => Disposable.None,
-	getSessionPullRequests: () => [{ uri: URI.parse('https://github.com/team/repo/pull/7'), owner: 'team', repo: 'repo', number: 7, state: 'open' }],
-} as unknown as ISessionGitHubService);
+	...testSessionsGitHubService,
+	getSessionPullRequests: () => [{
+		uri: URI.parse('https://github.com/team/repo/pull/7'), owner: 'team', repo: 'repo', number: 7,
+		title: 'Feature', state: 'open', status: {}, icon: computePullRequestIcon('open'),
+	}],
+});
 services.registerInstance(IGitHubApi, {
 	listAccounts: async () => [{ id: 'account', host: 'github.com', status: 'ready', credentialRevision: 1n }],
 	readRepository: async () => ({ defaultBranch: 'main', allowAutoMerge: true, allowMergeCommit: true, allowSquashMerge: true, allowRebaseMerge: false }),
