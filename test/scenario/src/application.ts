@@ -220,7 +220,8 @@ async function waitForServer(url: string, process: ChildProcess): Promise<void> 
 	while (Date.now() < deadline) {
 		if (process.exitCode !== null || process.signalCode !== null) throw new Error(`Web server exited with code ${process.exitCode}.`);
 		try {
-			const response = await fetch(url, { signal: AbortSignal.timeout(1_000) });
+			const response = await fetch(url, { signal: AbortSignal.timeout(Math.min(1_000, Math.max(1, deadline - Date.now()))) });
+			await response.body?.cancel();
 			if (response.ok) return;
 		} catch { }
 		await new Promise(resolveWait => setTimeout(resolveWait, 100));
