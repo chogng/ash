@@ -90,23 +90,25 @@
 	border-radius: var(--ash-cornerRadius-large);
 }
 
+/* A universal adjacent-sibling rule invalidates unrelated virtual rows
+   when their first sibling is removed. Exclude section boundaries instead. */
 .ash-settings-item-list
 	> :where(
 		:not(
+			:first-child,
 			.ash-settings-tree-group,
 			.ash-settings-card-section,
 			.ash-settings-section-block,
 			.ash-settings-section-status,
-			.ash-settings-section-actions
-		)
-	)
-	+ :where(
-		:not(
-			.ash-settings-tree-group,
-			.ash-settings-card-section,
-			.ash-settings-section-block,
-			.ash-settings-section-status,
-			.ash-settings-section-actions
+			.ash-settings-section-actions,
+			:is(
+					.ash-settings-tree-group,
+					.ash-settings-card-section,
+					.ash-settings-section-block,
+					.ash-settings-section-status,
+					.ash-settings-section-actions
+				)
+				+ *
 		)
 	)::before {
 	position: absolute;

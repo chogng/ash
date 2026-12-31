@@ -20,6 +20,7 @@ export class Margin extends ViewPart {
 	private _lineNumbersWidth: number;
 	private _decorationsLeft: number;
 	private _decorationsWidth: number;
+	private projectedParent: HTMLElement | null = null;
 
 	constructor(context: ViewContext) {
 		super(context);
@@ -59,6 +60,7 @@ export class Margin extends ViewPart {
 		this._lineNumbersWidth = layoutInfo.lineNumbersWidth;
 		this._decorationsLeft = layoutInfo.decorationsLeft;
 		this._decorationsWidth = layoutInfo.decorationsWidth;
+		this.projectedParent = null;
 		return true;
 	}
 
@@ -79,7 +81,10 @@ export class Margin extends ViewPart {
 		this._glyphMarginBackgroundDomNode.setLeft(this._glyphMarginLeft);
 		this._glyphMarginBackgroundDomNode.setWidth(this._glyphMarginWidth);
 		this._glyphMarginBackgroundDomNode.setHeight(height);
-		for (const node of [this._domNode.domNode, this._domNode.domNode.parentElement]) {
+		const parent = this._domNode.domNode.parentElement;
+		if (parent && this.projectedParent === parent) return;
+		this.projectedParent = parent;
+		for (const node of [this._domNode.domNode, parent]) {
 			if (!node) continue;
 			node.style.setProperty('--stanza-editor-gutter-width', `${this._contentLeft}px`);
 			node.style.setProperty('--stanza-editor-line-numbers-width', `${this._lineNumbersWidth}px`);

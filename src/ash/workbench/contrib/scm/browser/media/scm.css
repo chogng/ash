@@ -694,6 +694,8 @@
 }
 
 .ash-scm-changes {
+	/* Keep the clipped changes tree out of adjacent editor paint updates. */
+	contain: paint;
 	display: flex;
 	flex-direction: column;
 	min-height: 0;

@@ -333,12 +333,12 @@
 	color: var(--ash-list-activeSelectionForeground);
 }
 
-.ash-chat-model-card-choice > input:focus-visible + span {
+.ash-chat-model-card-choice:has(> input:focus-visible) > span {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: var(--ash-spacing-size20);
 }
 
-.ash-chat-model-card-choice > input:disabled + span {
+.ash-chat-model-card-choice:has(> input:disabled) > span {
 	cursor: default;
 	opacity: 0.5;
 }

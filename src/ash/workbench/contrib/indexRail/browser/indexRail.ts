@@ -1,4 +1,4 @@
-import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
+import { addDisposableListener, h, isHTMLElement, stopEvent } from '../../../../base/browser/dom.js';
 import { observeElementSize } from '../../../../base/browser/observer.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import type { GridListLayout } from '../../../../base/browser/ui/list/gridList.js';
@@ -132,7 +132,8 @@ class IndexRailStrip<T> extends Disposable {
 			// When the list replaces the marks, a click opens it without selecting the row underneath.
 			if (event.pointerType === 'mouse') {
 				if (overlay) { this.open(event.clientY); return; }
-				const index = Array.from(this.marks.children).findIndex(mark => mark === event.target);
+				const index = isHTMLElement(event.target) && event.target.parentElement === this.marks
+					? Number(event.target.dataset.indexRailMark) : -1;
 				const item = this.buckets[index]?.[0];
 				if (item !== undefined) {
 					this.close();
@@ -290,6 +291,7 @@ class IndexRailStrip<T> extends Disposable {
 		if (this.marks.childElementCount !== count) {
 			this.marks.replaceChildren(...Array.from({ length: count }, (_, index) => {
 				const mark = this.element.ownerDocument.createElement('span');
+				mark.dataset.indexRailMark = String(index);
 				if (!this.overlay) mark.onpointerenter = event => {
 					if (event.pointerType === 'mouse') this.previewMark(index);
 				};

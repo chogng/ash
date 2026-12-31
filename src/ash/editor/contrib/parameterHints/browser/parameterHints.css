@@ -36,6 +36,6 @@
 	white-space: pre-wrap;
 }
 
-.stanza-editor-parameter-hints-documentation > div + div {
+.stanza-editor-parameter-hints-documentation > div:not(:first-child) {
 	margin-top: 4px;
 }

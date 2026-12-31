@@ -31,6 +31,15 @@ export class ViewLine {
 	private _renderedViewLine: RenderedViewLine;
 	private readonly _viewGpuContext: ViewGpuContext | undefined;
 	private _isMaybeInvalid = true;
+	private _logicalLineIndex = -1;
+
+	public get logicalLineIndex(): number { return this._logicalLineIndex; }
+
+	public setLogicalLineIndex(index: number): void {
+		if (this._logicalLineIndex === index) return;
+		this._logicalLineIndex = index;
+		this.getDomNode().dataset.logicalLineIndex = String(index);
+	}
 
 	constructor(host: HTMLElement, lineIndex: number, private _options: ViewLineOptions, tabSize: number, viewGpuContext?: ViewGpuContext) {
 		if (!Number.isSafeInteger(tabSize) || tabSize < 1) throw new RangeError('View line tab size must be a positive safe integer');
@@ -58,6 +67,7 @@ export class ViewLine {
 			throw new TypeError('A view line DOM node must own one text span');
 		}
 		this._renderedViewLine = new RenderedViewLine(new FastDomNode(domNode), textElement as HTMLSpanElement, this._renderedViewLine.tabSize);
+		if (this._logicalLineIndex >= 0) domNode.dataset.logicalLineIndex = String(this._logicalLineIndex);
 		this._isMaybeInvalid = true;
 	}
 

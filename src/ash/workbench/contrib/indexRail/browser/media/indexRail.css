@@ -57,21 +57,38 @@
 	:where(.ash-index-rail:not(.overlay))
 		.ash-index-rail-marks
 		> :is(
-			span:hover + span + span + span,
-			span:has(+ span + span + span:hover)
+			[data-index-rail-mark]:hover
+				+ [data-index-rail-mark]
+				+ [data-index-rail-mark]
+				+ [data-index-rail-mark],
+			[data-index-rail-mark]:has(
+				+ [data-index-rail-mark]
+					+ [data-index-rail-mark]
+					+ [data-index-rail-mark]:hover
+			)
 		)::before {
 		inline-size: var(--ash-spacing-size100);
 	}
 
 	:where(.ash-index-rail:not(.overlay))
 		.ash-index-rail-marks
-		> :is(span:hover + span + span, span:has(+ span + span:hover))::before {
+		> :is(
+			[data-index-rail-mark]:hover
+				+ [data-index-rail-mark]
+				+ [data-index-rail-mark],
+			[data-index-rail-mark]:has(
+				+ [data-index-rail-mark] + [data-index-rail-mark]:hover
+			)
+		)::before {
 		inline-size: var(--ash-spacing-size160);
 	}
 
 	:where(.ash-index-rail:not(.overlay))
 		.ash-index-rail-marks
-		> :is(span:hover + span, span:has(+ span:hover))::before {
+		> :is(
+			[data-index-rail-mark]:hover + [data-index-rail-mark],
+			[data-index-rail-mark]:has(+ [data-index-rail-mark]:hover)
+		)::before {
 		inline-size: var(--ash-spacing-size200);
 	}
 

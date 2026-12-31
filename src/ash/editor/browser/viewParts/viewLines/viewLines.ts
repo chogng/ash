@@ -80,7 +80,10 @@ export class ViewLines extends ViewPart implements IViewLines {
 		this.textMeasurer = options.textMeasurer;
 		this.lineWidths = this._register(new LineWidthIndex(this.model, this.textMeasurer, {
 			initialMeasurement: {
-				...(this.model.largeFile.tooLargeForTokenization ? { maximumMeasuredLineCount: 2_048 } : {}),
+				// A comparison can open two large models at once. Refine their horizontal
+				// extent as rows enter the viewport instead of scanning both during scroll.
+				...(this.model.largeFile.tooLargeForTokenization || options.configuration.options.get(EditorOption.inDiffEditor)
+					? { maximumMeasuredLineCount: 2_048 } : {}),
 				schedule: callback => runWhenWindowIdle(options.host.ownerDocument.defaultView!, callback, 250),
 			},
 		}));
@@ -101,8 +104,7 @@ export class ViewLines extends ViewPart implements IViewLines {
 				isDirty: line => line.isDirty,
 				renderLine: (line, visualLine) => {
 					const lineDomNode = line.getDomNode();
-					const index = String(visualLine.logicalLineIndex);
-					if (lineDomNode.dataset.logicalLineIndex !== index) lineDomNode.dataset.logicalLineIndex = index;
+					line.setLogicalLineIndex(visualLine.logicalLineIndex);
 					const renderedOnGpu = this.isGpuLine(visualLine.visualLineIndex + 1);
 					lineDomNode.classList.toggle('gpu-rendered', renderedOnGpu);
 					if (renderedOnGpu) {
@@ -358,13 +360,11 @@ export class ViewLines extends ViewPart implements IViewLines {
 
 	public updateLineWidths(): void {
 		if (!this.lineWidths.complete) {
-			const projection = this.readVisualProjection();
-			const logicalLines = new Set<number>();
-			for (const lineIndex of this._visibleLines.renderedLines.keys()) {
-				const line = projection.lineAt(lineIndex);
-				if (line) logicalLines.add(line.logicalLineIndex);
-			}
-			this.lineWidths.observeLines([...logicalLines]);
+			// The rendered row already owns its projection. The width index skips
+			// repeated logical rows in a wrapped range.
+			const logicalLines: number[] = [];
+			for (const line of this._visibleLines.renderedLines.values()) logicalLines.push(line.logicalLineIndex);
+			this.lineWidths.observeLines(logicalLines);
 		}
 		// Rows share their layer's transform. Read its scale once per pass instead
 		// of remeasuring a row rectangle for every newly visible text span.

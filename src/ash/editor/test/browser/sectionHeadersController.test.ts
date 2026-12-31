@@ -36,9 +36,13 @@ test('section headers scan only visible chunks and reuse text candidates on toke
 		assert.equal(header.getAttribute('data-section-header'), 'true');
 		assert.ok(reads < 400, `${reads} line reads for a ten-line viewport`);
 		reads = 0;
+		const observer = new document.defaultView!.MutationObserver(() => { });
+		observer.observe(root, { attributes: true, subtree: true });
 		layout.fire();
 		model.tokenization.setSemanticTokens(null, false);
 		layout.fire();
+		assert.equal(observer.takeRecords().length, 0, 'Unchanged rows must not rewrite marker attributes');
+		observer.disconnect();
 		assert.equal(reads, 0, 'unchanged text is not scanned again for token/layout notifications');
 		model.applyOperations([{ range: new Range(95_005, 1, 95_005, model.getLineMaxColumn(95_005)), text: '// ordinary comment' }]);
 		assert.equal(header.hasAttribute('data-section-header'), false, 'content edits invalidate the visible candidates');

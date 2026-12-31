@@ -218,7 +218,7 @@
 	padding-block: var(--ash-spacing-size100);
 }
 
-.ash-profile-breakdown > div + div {
+.ash-profile-breakdown > div:not(:first-child) {
 	border-top: var(--ash-strokeThickness) solid var(--ash-border);
 }
 

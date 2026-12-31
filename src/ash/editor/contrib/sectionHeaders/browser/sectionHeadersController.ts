@@ -177,13 +177,15 @@ export class SectionHeadersController extends Disposable {
 				},
 			})));
 		}
+		if (!accepted.length && !this.viewport.domNode.domNode.querySelector('.view-line.section-header')) return;
 		const headers = new Map(accepted.map(header => [header.range.startLineNumber - 1, header]));
 		for (const line of lines) {
 			const logicalLineIndex = Number(line.dataset.logicalLineIndex);
 			const header = headers.get(logicalLineIndex);
+			if (!header && !line.classList.contains('section-header')) continue;
 			line.classList.toggle('section-header', Boolean(header));
 			if (header) {
-				line.setAttribute('data-section-header', 'true');
+				if (!line.hasAttribute('data-section-header')) line.setAttribute('data-section-header', 'true');
 				line.classList.toggle('section-header-separator', header.hasSeparatorLine);
 			} else {
 				line.removeAttribute('data-section-header');

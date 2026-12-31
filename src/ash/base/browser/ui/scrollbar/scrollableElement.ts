@@ -1014,8 +1014,11 @@ export class SmoothScrollableElement extends Disposable {
 			const horizontal = axis === 'horizontal';
 			const size = horizontal ? horizontalArrow : verticalArrow;
 			const metrics = horizontal ? this.horizontalMetrics : this.verticalMetrics;
-			button.hidden = size === 0 || !(horizontal ? horizontalRendered : verticalRendered);
-			button.disabled = direction < 0 ? metrics.position <= 0 : metrics.position >= metrics.maximumPosition;
+			const hidden = size === 0 || !(horizontal ? horizontalRendered : verticalRendered);
+			const disabled = direction < 0 ? metrics.position <= 0 : metrics.position >= metrics.maximumPosition;
+			if (button.hidden !== hidden) button.hidden = hidden;
+			if (button.disabled !== disabled) button.disabled = disabled;
+			if (hidden) continue;
 			button.style.width = `${horizontal ? size : verticalSize}px`;
 			button.style.height = `${horizontal ? horizontalSize : size}px`;
 			const length = horizontal ? horizontalLength : verticalLength;
@@ -1037,7 +1040,8 @@ export class SmoothScrollableElement extends Disposable {
 		this.horizontal.setShouldBeVisible(reveal);
 		this.vertical.setShouldBeVisible(reveal);
 		for (const { button, axis } of this.arrows) {
-			button.dataset.visibility = axis === 'horizontal' ? this.horizontal.track.dataset.visibility : this.vertical.track.dataset.visibility;
+			const visibility = axis === 'horizontal' ? this.horizontal.track.dataset.visibility : this.vertical.track.dataset.visibility;
+			if (button.dataset.visibility !== visibility) button.dataset.visibility = visibility;
 		}
 	}
 }

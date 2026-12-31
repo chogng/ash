@@ -110,17 +110,22 @@ export class ViewLayer<TLine> extends Disposable {
 		const ordered: HTMLElement[] = [];
 		const next = new Map<number, TLine>();
 		for (let visualLineIndex = renderRange.startLineIndex; visualLineIndex < renderRange.endLineIndexExclusive; visualLineIndex += 1) {
-			const visualLine = visualProjection.lineAt(visualLineIndex);
-			if (!visualLine) throw new Error('Viewport render range exceeds the visual line projection');
 			const existing = this.lines.get(visualLineIndex);
 			const line = existing ?? this.lineRenderer.createLine(visualLineIndex);
 			const needsLineRender = !existing || structureChanged || (contentChanged && this.lineRenderer.isDirty(line));
-			if (needsLineRender) this.lineRenderer.renderLine(line, visualLine);
+			if (needsLineRender) {
+				const visualLine = visualProjection.lineAt(visualLineIndex);
+				if (!visualLine) throw new Error('Viewport render range exceeds the visual line projection');
+				this.lineRenderer.renderLine(line, visualLine);
+			}
 			const height = viewportData.lineHeights?.[visualLineIndex - renderRange.startLineIndex] ?? viewportData.lineHeight;
 			const previousHeight = this.renderedHeights?.[visualLineIndex - this.renderedRange.startLineIndex] ?? this.renderedLineHeight;
 			if (!existing || previousHeight !== height) this.lineRenderer.layoutLine(line, height);
 			const domNode = this.lineRenderer.getDomNode(line);
-			domNode.style.top = `${viewportData.relativeVerticalOffset[visualLineIndex - renderRange.startLineIndex]}px`;
+			const top = viewportData.relativeVerticalOffset[visualLineIndex - renderRange.startLineIndex];
+			if (!existing || this.renderedVerticalOffsets?.[visualLineIndex - this.renderedRange.startLineIndex] !== top) {
+				domNode.style.top = `${top}px`;
+			}
 			next.set(visualLineIndex, line);
 			ordered.push(domNode);
 		}
