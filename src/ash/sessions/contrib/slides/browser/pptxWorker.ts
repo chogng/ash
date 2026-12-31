@@ -1,5 +1,5 @@
 import { captureNativeAnimationTemplate, convertPptToPptx, isLegacyPpt, parseOle2, PptxAnimationWriteService, PptxHandlerRuntime, Presentation, visitXmlObjects, type PptxElementAnimation, type XmlObject } from 'pptx-viewer-core';
-import { slideCurves } from './slideTiming.js';
+import { slideCurves } from './slideCurves.js';
 import type { CanvasMotionCue } from '../../canvasEditor/common/model/canvasDocument.js';
 import { Lazy } from '../../../../base/common/lazy.js';
 
