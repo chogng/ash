@@ -3,13 +3,15 @@ import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { URI } from '../../../../base/common/uri.js';
 import type { AppServerProtocolClient } from '../../../../platform/agentHost/browser/appServerProtocolClient.js';
 import { APP_SERVER_SERVER_REQUESTS, type AppHostRequestParams } from '../../../../../../.build/protocol/typescript/index.js';
+import type { DeviceClient } from '../../../../platform/cloud/common/cloudDevices.js';
+import { executeCloudTest } from './cloudTest.js';
 import type { IAppToolsHost } from './appTools.js';
 
 /** Binds one renderer connection to its window-owned application capabilities. */
 export class AppServerAppToolsHost extends Disposable {
 	private readonly lifetime = new AbortController();
 
-	constructor(client: AppServerProtocolClient, private readonly host: IAppToolsHost) {
+	constructor(client: AppServerProtocolClient, private readonly host: IAppToolsHost, private readonly devices?: DeviceClient) {
 		super();
 		// Removing the handler prevents new calls; this also cancels calls already running in this window.
 		this._register(toDisposable(() => this.lifetime.abort()));
@@ -55,6 +57,10 @@ export class AppServerAppToolsHost extends Disposable {
 			case 'listModelComparisons':
 			case 'readModelComparison':
 				return this.host.modelEvaluation.execute(caller, operation, signal);
+			case 'cloudTest':
+			case 'cloudTestResult':
+				if (!this.devices) throw new Error('Cloud tests require a local Desktop Agent Window.');
+				return executeCloudTest(this.devices, operation, signal);
 			case 'tasksList': return this.host.taskRunner.listTasks(operation.directory, signal);
 			case 'tasksDescribe': return this.host.taskRunner.describeTask(operation.directory, operation.taskId, operation.revision, signal);
 			case 'tasksRun': return this.host.taskRunner.runTask(operation.directory, operation.taskId, operation.revision, signal);

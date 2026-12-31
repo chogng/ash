@@ -83,6 +83,8 @@ declare_tools! {
     CreateModelComparison => ("create_model_comparison", ModelComparisons, "create_comparison"),
     ListModelComparisons => ("list_model_comparisons", ModelComparisons, "comparison_filters"),
     ReadModelComparison => ("read_model_comparison", ModelComparisons, "comparison_id"),
+    CloudTest => ("cloud_test", Tasks, "cloud_test"),
+    CloudTestResult => ("cloud_test_result", Tasks, "cloud_test_result"),
     TasksList => ("tasks_list", Tasks, "workspace_directory"),
     TasksRun => ("tasks_run", Tasks, "task_revision"),
     TasksStatus => ("tasks_status", Tasks, "task_run"),

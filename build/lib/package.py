@@ -105,6 +105,7 @@ def build_package_directory(
     internal_programs: Mapping[str, Path],
     github_mcp_binary: Path,
     bundle_agent_tools: bool = False,
+    cloud_device_binary: Optional[Path] = None,
 ) -> None:
     if git_extension_binary is None:
         raise RuntimeError("Git extension executable is required in product packages")
@@ -181,6 +182,10 @@ def build_package_directory(
             "remoteSshExtension": str(remote_ssh_extension_binary),
             "collaborationServer": str(collaboration_server_binary),
         }
+        # The desktop owns this private stdio client, including its signature
+        # and manifest digest. No server process is installed on the endpoint.
+        if cloud_device_binary is not None:
+            executables["cloudDevice"] = str(cloud_device_binary)
         if voice_host_binary is not None:
             executables["voiceHost"] = str(voice_host_binary)
         if computer_use_binary is not None:
@@ -949,6 +954,7 @@ def record_system_signing(
             "appServer",
             "remote",
             "remoteHost",
+            "cloudDevice",
             "remoteServer",
             "execServer",
             "windowsSandbox",

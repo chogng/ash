@@ -2805,6 +2805,7 @@ async fn artifact_picker_and_admission_share_host_authorized_membership() {
     let runtime = ReloadableTools::new(Some(generation));
     let host = ash_app_server_protocol::protocol::app_tools::AppToolsCapability {
         agents: true,
+        cloud_tests: None,
         desktop: true,
         version: 1,
     };

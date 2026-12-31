@@ -112,7 +112,10 @@ export class WorkbenchAgentHostService extends Disposable {
 			...(capabilities.browser ? { browser: { version: 4 as const, observe: true, input: true } } : {}),
 			...(capabilities.textDocuments ? { textDocuments: { version: 2 as const } } : {}),
 			...(desktopTools && capabilities.appTools && (capabilities.window === 'agentWindow' || this.options.connection.kind === 'local')
-				? { appTools: { version: 1 as const, agents: capabilities.window === 'agentWindow', desktop: true } } : {}),
+				? { appTools: {
+					version: 1 as const, agents: capabilities.window === 'agentWindow', desktop: true,
+					...(capabilities.window === 'agentWindow' && this.options.connection.kind === 'local' ? { cloudTests: true } : {}),
+				} } : {}),
 		};
 	}
 

@@ -110,6 +110,10 @@ pub struct AppToolsCapability {
     pub version: u32,
     pub agents: bool,
     pub desktop: bool,
+    /// Only the local Desktop Agent Window can redeem a checkout request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub cloud_tests: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -242,6 +246,13 @@ pub enum AppHostOperation {
     },
     ReadModelComparison {
         comparison_id: String,
+    },
+    CloudTest {
+        ticket: String,
+    },
+    CloudTestResult {
+        device_id: String,
+        job_id: String,
     },
     TasksList {
         directory: String,

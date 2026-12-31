@@ -84,6 +84,8 @@ import { BrowserViewMainService, IBrowserViewMainService } from '../../platform/
 import { artifactFilesChannel } from '../../platform/artifactCatalog/common/artifactFiles.js';
 import { cloudChannelName } from '../../platform/cloud/common/cloudHost.js';
 import { CloudChannel } from '../../platform/cloud/electron-main/cloudChannel.js';
+import { CloudDeviceService } from '../../platform/cloud/electron-main/cloudDeviceService.js';
+import { CloudDeviceProcess } from '../../platform/cloud/node/cloudDeviceProcess.js';
 import { CloudMainService } from '../../platform/cloud/electron-main/cloudMainService.js';
 import { ArtifactFilesChannel } from '../../platform/artifactCatalog/electron-main/artifactFilesChannel.js';
 import { projectMaterialFilesChannel } from '../../platform/projects/common/projectMaterialFiles.js';
@@ -467,6 +469,7 @@ export class AshApplication extends Disposable {
 	private readonly appServerProcessDiagnostics = this._register(new AppServerProcessDiagnostics());
 	private readonly slowQuit = this._register(new TimeoutTimer());
 	private quitRequested = false;
+	private cloudDevices?: CloudDeviceService;
 	private quitAfterServicesClosed = false;
 	private quitAfterStateSaved = false;
 	private quitSaveStarted = false;
@@ -774,9 +777,34 @@ export class AshApplication extends Disposable {
 		const storage = this.storageMainService;
 		const invitationStorage = { scope: StorageScope.APPLICATION, id: 'application' };
 		this.windowServices.registerInstance(IApplicationStorageMainService, storage);
-		this.windowServices.registerInstance(IEncryptionMainService, new EncryptionMainService(safeStorage));
+		const encryption = new EncryptionMainService(safeStorage);
+		this.windowServices.registerInstance(IEncryptionMainService, encryption);
 		const cloud = this.windowServices.createInstance(CloudMainService, !!launch.useInMemorySecretStorage);
-		this.mainProcessIpcServer.registerChannel(cloudChannelName, new CloudChannel(cloud, context => this.isSessionsWindowContext(context)));
+		const deviceHelper = new CloudDeviceProcess(() => {
+			if (!app.isPackaged && process.env.ASH_CLOUD_DEVICE_BIN) return process.env.ASH_CLOUD_DEVICE_BIN;
+			return join(dirname(remoteHostExecutablePath(remotePackage)), process.platform === 'win32' ? 'ash-cloud-device.exe' : 'ash-cloud-device');
+		});
+		const devices = this.cloudDevices = this._register(new CloudDeviceService(deviceHelper, {
+			allow: async (controller, origin) => {
+				const answer = await dialog.showMessageBox({
+					type: 'warning', defaultId: 0, cancelId: 0,
+					buttons: [localize('cloudDevice.cancel', 'Cancel'), localize('cloudDevice.trust', 'Allow until revoked')],
+					message: localize('cloudDevice.allowTitle', 'Allow {0} to run commands on this computer?', controller.name),
+					detail: localize('cloudDevice.allowDetail', 'Account {0} · {1}\nDevice ID {2}\nThis device can run any program with your permissions. Ash will stay in the background when windows close. Remove access in Ash Cloud settings.', controller.account, origin, controller.id),
+				});
+				return answer.response === 1;
+			},
+			project: async target => {
+				const result = await dialog.showOpenDialog({
+					title: localize('cloudDevice.projectTitle', 'Send a Git project to {0}', target.name),
+					message: localize('cloudDevice.snapshot', 'Cloud will receive the whole repository’s tracked files, including uncommitted changes. Untracked files are excluded.'),
+					buttonLabel: localize('cloudDevice.send', 'Send tracked files and run'),
+					properties: ['openDirectory'],
+				});
+				return result.canceled ? undefined : result.filePaths[0];
+			},
+		}, encryption, storage, !!launch.useInMemorySecretStorage));
+		this.mainProcessIpcServer.registerChannel(cloudChannelName, new CloudChannel(cloud, context => this.isSessionsWindowContext(context), devices));
 		const verifyCloud = (event: ElectronEvent, contents: WebContents, url: string, error: string, certificate: Certificate, callback: (trusted: boolean) => void) => {
 			const window = this.sessionsWindow.value?.windowState?.window;
 			if (window && !window.isDestroyed() && window.webContents === contents && cloud.trusts(url, error, certificate.data)) {
@@ -794,6 +822,7 @@ export class AshApplication extends Disposable {
 		const [catalog, invitationSnapshot] = await Promise.all([
 			loadProductLanguagePackCatalog(localeValue),
 			storage.getItems(invitationStorage),
+			devices.restore().catch(() => this.logService.warn('Ash Cloud', 'Could not restore device access')),
 			cloud.restore().catch(() => this.logService.warn('Ash Cloud', 'Could not restore the saved connection')),
 			browserDownloads.initialize().catch(error => this.logService.error('browserDownloads', error)),
 		]);
@@ -1365,7 +1394,7 @@ export class AshApplication extends Disposable {
 
 	/** Electron does not finish a macOS quit after the state-save retry closes the last window. */
 	handleWindowAllClosed(): void {
-		if (this.reopeningAgentsWindow && !this.quitRequested) return;
+		if ((this.reopeningAgentsWindow || (process.platform === 'win32' && this.cloudDevices?.hosting)) && !this.quitRequested) return;
 		if (this.quitRequested && !this.closePersistentServicesPromise) {
 			this.logService.trace('lifecycle', 'Last native window closed during quit');
 		}

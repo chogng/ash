@@ -29,6 +29,7 @@
     "remoteHost": "bin/ash-remote-host{exe}"
   },
   "optionalBinaries": {
+    "cloudDevice": "bin/ash-cloud-device{exe}",
     "remoteServer": "bin/ash-remote-server{exe}",
     "lldbExtension": "bin/ash-debug-lldb{exe}",
     "devContainerProvider": "bin/ash-dev-container-provider{exe}",

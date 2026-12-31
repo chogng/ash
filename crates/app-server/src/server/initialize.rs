@@ -36,6 +36,8 @@ impl AppServer {
                 capability.version != 1
                     || !connection.allows_team_capabilities()
                     || capability.desktop && !connection.allows_product_host_capabilities()
+                    || (capability.cloud_tests == Some(true)
+                        && !(capability.desktop && capability.agents))
                     || !capability.agents
                         && (!capability.desktop
                             || params.capabilities.window

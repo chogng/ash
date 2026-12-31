@@ -426,6 +426,57 @@ async fn managed_policy_does_not_accept_foreign_authority() {
 }
 
 #[tokio::test]
+async fn cloud_test_is_desktop_only_and_reviews_the_command_without_a_model_path() {
+    let mut host = ash_app_server_protocol::protocol::app_tools::AppToolsCapability {
+        version: 1,
+        agents: true,
+        desktop: true,
+        cloud_tests: None,
+    };
+    assert!(!supports_window("cloud_test", Some(&host)));
+    host.cloud_tests = Some(true);
+    assert!(supports_window("cloud_test", Some(&host)));
+    host.desktop = false;
+    assert!(!supports_window("cloud_test_result", Some(&host)));
+    let args = json!({"os":"windows","device":null,"command":["cargo","test"]});
+    let request = AppToolService::new(Arc::new(Host))
+        .operation_review(&call("cloud_test", args.clone()))
+        .unwrap();
+    assert!(request.action().summary().contains("cargo"));
+    assert!(
+        request
+            .action()
+            .summary()
+            .contains("new files that Git does not ignore")
+    );
+    assert!(matches!(
+        AppToolPolicy
+            .decide_async(
+                None,
+                &request,
+                &ash_async_utils::CancellationSource::new().token()
+            )
+            .await
+            .unwrap(),
+        ExecutionDecision::AskUser(_)
+    ));
+    for (field, value) in [
+        ("repo", json!("/tmp")),
+        ("ticket", json!("x")),
+        ("includeUntracked", json!(false)),
+        ("command", json!([])),
+        ("os", json!("unknown")),
+    ] {
+        let mut bad = args.clone();
+        bad[field] = value;
+        assert!(AppToolService::operation(&call("cloud_test", bad)).is_err());
+    }
+    assert!(
+        AppToolService::operation(&call("cloud_test_result", json!({"job_id":"abc"}))).is_err()
+    );
+}
+
+#[tokio::test]
 async fn task_tools_validate_identity_revision_and_bounded_output() {
     let definitions = definitions();
     for name in [

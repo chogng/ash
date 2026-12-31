@@ -11,6 +11,7 @@ import { registerDevelopmentProject } from '../workbench/contrib/extensions/elec
 import { ISessionsWorkspaceContextService } from '../workbench/contrib/sessions/browser/workspaceFolderManagement.js';
 import './contrib/projects/electron-browser/projectMaterialFiles.contribution.js';
 import '../platform/cloud/electron-browser/electronCloudHostService.js';
+import './contrib/cloud/electron-browser/device.contribution.js';
 import './contrib/preferences/electron-browser/worktreeSettings.contribution.js';
 import './contrib/preferences/electron-browser/deviceStorageSettings.contribution.js';
 import '../workbench/contrib/splash/electron-browser/nativeSplashStorageService.js';

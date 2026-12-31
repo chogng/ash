@@ -1,5 +1,6 @@
 import { AppToolsHost } from '../../appTools/browser/appToolsHost.js';
 import { AppServerAppToolsHost } from '../../../services/appTools/browser/appServerAppToolsHost.js';
+import { ICloudHostService } from '../../../../platform/cloud/common/cloudHost.js';
 import { IUpdateService } from '../../../../platform/update/common/updateService.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { IWindowContributions, type IConversationHost, type RestoreToolTabs } from '../../../browser/windowContributions.js';
@@ -91,7 +92,7 @@ class WindowContributions implements IWindowContributions {
 	registerEditorActions(services: InstantiationService, lifetime: DisposableStore, editor: EditorParts, browsers: IBrowserViewWorkbenchService | undefined, host: IConversationHost, options: IWorkbenchOptions): RestoreToolTabs {
 		if (options.appToolsClient) {
 			const tools = services.createInstance(AppToolsHost, options.container.ownerDocument, options.nativeHostApi ? services.get(IUpdateService) : undefined);
-			lifetime.add(new AppServerAppToolsHost(options.appToolsClient, tools));
+			lifetime.add(new AppServerAppToolsHost(options.appToolsClient, tools, options.nativeHostApi ? services.get(ICloudHostService).device : undefined));
 		}
 		const contextKeys = services.get(IContextKeyService);
 		if (browsers) lifetime.add(registerBrowserTabActions(services, editor, browsers));

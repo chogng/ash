@@ -17,6 +17,8 @@ export function chatToolDescription(tool: IToolData): string {
 		case 'tool_search': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.tool_search' }, 'Find tools by describing the task.');
 		case 'shell-command': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.shell-command' }, 'Run a command in an authorized directory.');
 		case 'shell-session': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.shell-session' }, 'Start or manage a long-running command.');
+		case 'cloud_test': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.cloud_test' }, 'Send the current Git project to an authorized device and run tests.');
+		case 'cloud_test_result': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.cloud_test_result' }, 'Read the log and result of a remote test.');
 		case 'tasks_cancel': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.tasks_cancel' }, 'Cancel a running development task.');
 		case 'tasks_list': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.tasks_list' }, 'List development tasks in the workspace.');
 		case 'tasks_output': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.tasks_output' }, 'Read output from a task run.');

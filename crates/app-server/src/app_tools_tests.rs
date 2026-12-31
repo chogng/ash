@@ -50,7 +50,7 @@ impl ModelService for ApplicationModel {
             }
             let index = self.calls.fetch_add(1, Ordering::Relaxed);
             let output = if let Some((name, arguments)) = self.tools.get(index) {
-                if name.starts_with("automation_") {
+                if name.starts_with("automation_") || name.starts_with("cloud_test") {
                     assert!(names.contains(name), "{name} unavailable in {names:?}");
                 }
                 vec![ResponseItem::ToolCall(ToolCall {
@@ -764,7 +764,7 @@ impl TaskToolHarness {
             json!({
                 "jsonrpc":"2.0","id":1,"method":"initialize","params":{
                     "clientInfo":{"name":"task-regression","version":"1"},
-                    "capabilities":{"appTools":{"version":1,"agents":true,"desktop":true},
+                    "capabilities":{"appTools":{"version":1,"agents":true,"desktop":true,"cloudTests":true},
                         "directoryGrantsHost":{"version":1},"agentInteractions":{"version":1,"kinds":["approval"]}}
                 }
             }),
@@ -817,6 +817,11 @@ impl TaskToolHarness {
     }
 
     async fn start(&mut self, approval_mode: &str) -> String {
+        self.start_prompt(approval_mode, "Run the existing task")
+            .await
+    }
+
+    async fn start_prompt(&mut self, approval_mode: &str, prompt: &str) -> String {
         let started = super::call(
             &self.server,
             &mut self.owner,
@@ -824,10 +829,11 @@ impl TaskToolHarness {
                 "jsonrpc":"2.0","id":4,"method":"session/request","params":{
                     "commandId":"task-regression-turn","sessionId":self.session_id,
                     "request":{"type":"startTurn","expectedSequence":1,"threadId":self.thread_id,
-                        "approvalMode":approval_mode,"input":[{"type":"text","text":"Run the existing task"}]}
+                        "approvalMode":approval_mode,"input":[{"type":"text","text":prompt}]}
                 }
             }),
-        ).await;
+        )
+        .await;
         assert!(started.get("error").is_none(), "{started}");
         started["result"]["value"]["turnId"]
             .as_str()
@@ -883,6 +889,133 @@ impl TaskToolHarness {
                 .unwrap()
         );
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cloud_test_uses_the_caller_checkout_and_returns_results_to_the_same_turn() {
+    let root = tempfile::tempdir().unwrap();
+    super::run_git(root.path(), &["init", "-q", "--template="]);
+    std::fs::write(root.path().join("example"), "tracked").unwrap();
+    super::run_git(root.path(), &["add", "example"]);
+    super::run_git(
+        root.path(),
+        &[
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.org",
+            "commit",
+            "--no-gpg-sign",
+            "-qm",
+            "test",
+        ],
+    );
+    let device = "a".repeat(32);
+    let job = format!("cmd-{}", "b".repeat(32));
+    let model = model(vec![
+        (
+            "cloud_test",
+            json!({"os":"windows", "device":null, "command":["cargo","test"]}),
+        ),
+        ("cloud_test_result", json!({"job_id":null})),
+    ]);
+    let mut harness = TaskToolHarness::new(
+        root.path(),
+        model.clone(),
+        &["readFiles", "executeCommands"],
+    )
+    .await;
+    let turn = harness
+        .start_prompt("bypassPermissions", "Test this project on Windows")
+        .await;
+    let start = harness.next_request().await;
+    let params = &start["params"];
+    assert_eq!(params["threadId"], harness.thread_id.as_str());
+    assert_eq!(params["turnId"], turn);
+    assert_eq!(params["operation"]["type"], "cloudTest");
+    let ticket = params["operation"]["ticket"].as_str().unwrap();
+    assert!(ticket.starts_with("ash-cloud-test-"));
+    let path = std::env::temp_dir().join(ticket);
+    let plan: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let snapshot = harness
+        .server
+        .threads()
+        .read_thread(&harness.thread_id)
+        .await
+        .unwrap();
+    let Some(ash_protocol::SessionExecutionTarget::Local { root: checkout }) =
+        &snapshot.turns[0].directory
+    else {
+        panic!("expected a bound local checkout");
+    };
+    assert!(checkout.join(".git").exists());
+    assert_eq!(
+        std::fs::read_to_string(checkout.join("example")).unwrap(),
+        "tracked"
+    );
+    assert_eq!(
+        plan,
+        json!({"repo":checkout,"os":"windows","device":null,"command":["cargo","test"],"includeUntracked":true})
+    );
+    harness.reply(
+        &start,
+        json!({"status":"running","device_id":device,"job_id":job}),
+    );
+    let result = harness.next_request().await;
+    assert!(!path.exists());
+    assert_eq!(result["params"]["turnId"], turn);
+    assert_eq!(
+        result["params"]["operation"],
+        json!({"type":"cloudTestResult","deviceId":device,"jobId":job})
+    );
+    harness.reply(
+        &result,
+        json!({"status":"failed","exit_code":37,"log":"test failure on runner"}),
+    );
+    super::wait_for_latest_turn(
+        &harness.server,
+        harness.thread_id.as_str(),
+        TurnStatus::Completed,
+    )
+    .await;
+    let transcript = serde_json::to_string(&*model.output.lock().unwrap()).unwrap();
+    assert!(transcript.contains("test failure on runner") && transcript.contains("37"));
+    assert!(!transcript.contains(ticket));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cloud_test_rejects_read_only_projects_and_foreign_receipts_before_dispatch() {
+    let root = tempfile::tempdir().unwrap();
+    let model = model(vec![
+        (
+            "cloud_test",
+            json!({"os":"linux","device":null,"command":["cargo","test"]}),
+        ),
+        (
+            "cloud_test_result",
+            json!({"job_id":format!("cmd-{}", "f".repeat(32))}),
+        ),
+    ]);
+    let mut harness = TaskToolHarness::new(root.path(), model.clone(), &["readFiles"]).await;
+    harness
+        .start_prompt("bypassPermissions", "Test this read-only project on Linux")
+        .await;
+    super::wait_for_latest_turn(
+        &harness.server,
+        harness.thread_id.as_str(),
+        TurnStatus::Completed,
+    )
+    .await;
+    assert!(harness.requests().is_empty());
+    let transcript = serde_json::to_string(&*model.output.lock().unwrap()).unwrap();
+    assert!(
+        transcript.contains("Cloud tests require read and execution access"),
+        "{transcript}"
+    );
+    assert!(
+        transcript.contains("No matching Cloud test"),
+        "{transcript}"
+    );
 }
 
 fn task_directory(path: &std::path::Path) -> String {
