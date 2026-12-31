@@ -729,10 +729,12 @@ test('Native creation cards suppress only the matching delivery in the same turn
 		feedbackSource: { sessionId: 'session', threadId: 'thread', turnId, itemId: id },
 		files: [{ resource, label: 'Report' }],
 	});
-	const activity = { cardForTurn: () => ({
-		resource, title: 'Report', detail: 'Document', icon: { id: 'file' },
-		command: 'test.open', args: [], toolbar: MenuId.ChatMessageFooter,
-	}) };
+	const activity = {
+		cardForTurn: () => ({
+			resource, title: 'Report', detail: 'Document', icon: { id: 'file' },
+			command: 'test.open', args: [], toolbar: MenuId.ChatMessageFooter,
+		})
+	};
 	const delivered = reply('one', 'turn');
 	const rows = groupChatTools([
 		creation('first'), reply('intermediate', 'turn'), creation('second'), delivered, reply('revision', 'next'),

@@ -46,7 +46,7 @@ export class RendererShare {
 		private readonly failed: () => void,
 	) { }
 
-	public async start(getSource: RendererCapture, { session, width, height }: { session: string; width: number; height: number }, fps: number): Promise<void> {
+	public async start(getSource: RendererCapture, { session, width, height }: { session: string; width: number; height: number; }, fps: number): Promise<void> {
 		const config: VideoEncoderConfig = {
 			codec: fps > 60 ? 'avc1.420034' : 'avc1.42002a', width, height, framerate: fps,
 			bitrate: Math.min(16_000_000, Math.max(250_000, Math.round(width * height * (30 + fps) / 20))),
@@ -57,7 +57,7 @@ export class RendererShare {
 		}
 		if (this.stopped) { return; }
 		const mode = await getSource(session, fps);
-		this.stopSource = () => { void getSource(session, 0).catch(() => {}); };
+		this.stopSource = () => { void getSource(session, 0).catch(() => { }); };
 		if (this.stopped) { this.stopSource(); return; }
 		if (!mode) { throw new Error('Workbench capture unavailable.'); }
 		this.reader = (mode === 'texture' ? textureFrames(session) : workbenchFrames(width, height, fps)).getReader();
@@ -97,7 +97,7 @@ export class RendererShare {
 		if (this.stopped) { return; }
 		this.stopped = true;
 		this.stopSource?.();
-		void this.reader?.cancel().catch(() => {});
+		void this.reader?.cancel().catch(() => { });
 		if (this.encoder?.state === 'configured') { this.encoder.close(); }
 	}
 }

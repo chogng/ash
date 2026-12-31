@@ -10,6 +10,7 @@
 - 封装 24/48 kHz 的 10 ms 重采样。
 - 关闭或丢弃房间时终止收流任务；控制事件过载结束连接。
 - 设备采集、播放及 AEC/NS/AGC 由 `voice-host` 负责。
+
 ## Screen sharing
 
 The desktop offers 30, 60 (default) and experimental 120 fps limits. The
@@ -175,13 +176,13 @@ On an M2 Max with a 160 Hz external display, a local 1080p120 call used
 VideoToolbox on the receiver. The last two visible-window runs followed
 a fix for overlapping shutdown requests. All four used the same capture path.
 
-| Sender | Distinct decoded IDs/s | Canvas updates/s | Sequence gaps |
-| --- | ---: | ---: | ---: |
-| Visible workbench, BGRX, run 1 | 115.25 | 111.62 | 2 |
-| Visible workbench, BGRX, run 2 | 119.99 | 119.11 | 0 |
-| Visible workbench, BGRX, run 3 | 120.00 | 118.87 | 0 |
-| Visible workbench, BGRX, run 4 | 119.86 | 119.23 | 0 |
-| Offscreen shared texture, BGRA | 119.99 | 116.62 | 0 |
+| Sender                         | Distinct decoded IDs/s | Canvas updates/s | Sequence gaps |
+| ------------------------------ | ---------------------: | ---------------: | ------------: |
+| Visible workbench, BGRX, run 1 |                 115.25 |           111.62 |             2 |
+| Visible workbench, BGRX, run 2 |                 119.99 |           119.11 |             0 |
+| Visible workbench, BGRX, run 3 |                 120.00 |           118.87 |             0 |
+| Visible workbench, BGRX, run 4 |                 119.86 |           119.23 |             0 |
+| Offscreen shared texture, BGRA |                 119.99 |           116.62 |             0 |
 
 In a separate interaction run, Chromium reported 247 GPU preparations and
 zero CPU preparations with BGRX inputs. All seven image checks passed.

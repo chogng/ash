@@ -485,7 +485,7 @@ async function measureScreenShare(alice: Page, bob: Page, title: string, counts:
 		}, ownWindow);
 		if (ownWindow) {
 			console.log('Sender rates', await alice.evaluate(() => {
-				const { start, frames, input } = (window as Window & typeof globalThis & { ashCaptureMetrics: { start: number; frames: number; input: number; } }).ashCaptureMetrics;
+				const { start, frames, input } = (window as Window & typeof globalThis & { ashCaptureMetrics: { start: number; frames: number; input: number; }; }).ashCaptureMetrics;
 				const elapsed = (performance.now() - start) / 1000;
 				return { sourceFPS: frames / elapsed, encoderFPS: input / elapsed };
 			}));

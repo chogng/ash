@@ -21,8 +21,8 @@ test('binary screen packets preserve Annex B data without a string conversion or
 });
 
 test('invalid screen capabilities are rejected before opening a socket', () => {
-	assert.throws(() => new ScreenChannel({ ticket: 'x', port: 12 }, () => {}, () => {}), /Invalid local/);
-	assert.throws(() => new ScreenChannel({ ticket: 'a'.repeat(64), port: 65536 }, () => {}, () => {}), /Invalid local/);
+	assert.throws(() => new ScreenChannel({ ticket: 'x', port: 12 }, () => { }, () => { }), /Invalid local/);
+	assert.throws(() => new ScreenChannel({ ticket: 'a'.repeat(64), port: 65536 }, () => { }, () => { }), /Invalid local/);
 });
 
 test('renderer uploads preserve capture time through wrap and stop at socket backpressure', () => {
@@ -40,7 +40,7 @@ test('renderer uploads preserve capture time through wrap and stop at socket bac
 	let socket!: Socket;
 	try {
 		Object.defineProperty(globalThis, 'WebSocket', { configurable: true, value: Socket });
-		const channel = new ScreenChannel({ port: 9999, ticket: 'b'.repeat(64) }, () => {}, () => {});
+		const channel = new ScreenChannel({ port: 9999, ticket: 'b'.repeat(64) }, () => { }, () => { });
 		const header = new TextEncoder().encode('\x0201234567-1234-1234-1234-123456789abc');
 		const data = new Uint8Array([0, 0, 1, 0x65, 37]);
 		const chunk = { timestamp: 2 ** 32 + 12345, byteLength: data.length, copyTo: (out: Uint8Array) => out.set(data) } as EncodedVideoChunk;

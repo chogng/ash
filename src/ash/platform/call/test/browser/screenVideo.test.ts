@@ -22,14 +22,16 @@ test('screen decoder waits for a keyframe after loss, releases stale output and 
 	}
 	const canvas = {
 		width: 0, height: 0,
-		getContext: () => ({ setTransform() {}, rotate() {}, drawImage() { draws++; } }),
+		getContext: () => ({ setTransform() { }, rotate() { }, drawImage() { draws++; } }),
 	} as unknown as HTMLCanvasElement;
 	const chunk = (sequence: number, key = false) => ({ sequence, key, rotation: 90, data: key ? new Uint8Array([0, 0, 0, 1, 0x67, 0x42, 0xe0, 0x33]) : new Uint8Array(1) });
 	try {
 		Object.defineProperty(globalThis, 'VideoDecoder', { configurable: true, value: Decoder });
-		Object.defineProperty(globalThis, 'EncodedVideoChunk', { configurable: true, value: class {
-			constructor(init: EncodedVideoChunkInit) { Object.assign(this, init); }
-		} });
+		Object.defineProperty(globalThis, 'EncodedVideoChunk', {
+			configurable: true, value: class {
+				constructor(init: EncodedVideoChunkInit) { Object.assign(this, init); }
+			}
+		});
 		using video = new ScreenVideo(canvas);
 		video.submit([chunk(0), chunk(1, true), chunk(2)]);
 		const first = instances[0];
