@@ -6,7 +6,7 @@ import { sessionCopyOperations, type ChatMenuEntry } from '../views/sessionsList
 import { getSessionGroupSectionId, ISessionGroupsService, type ISessionGroup } from '../sessionGroupsService.js';
 import { ISessionsService } from '../sessionsService.js';
 import { getMainChat, getSessionWindowMode, type IChat, type ISession } from '../../../../services/sessions/common/session.js';
-import type { SessionGroupingContext, SessionListStatus } from '../views/sessionsListCommon.js';
+import type { SessionGroupingContext, SessionListStatus, SessionStatusReader } from '../views/sessionsListCommon.js';
 import { getSessionListStatus } from '../views/sessionsListHelpers.js';
 import { ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_ASH_CHAT_COMMAND } from '../../../../services/sessions/common/chatWorkspace.js';
@@ -48,6 +48,7 @@ export interface ChatListForkEvidence {
 
 export interface ChatListEntry extends SessionListOrganization, ChatMenuEntry {
 	readonly status?: SessionListStatus;
+	readonly readStatus?: SessionStatusReader;
 	/** Opaque identity, unique across the entire list. */
 	readonly id: string;
 	readonly title: string;
@@ -367,31 +368,30 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 				for (const { source: childSource, thread: child, id: childId } of children) {
 					const source = forkSource(childSource, rowId);
 					if (!source) continue;
-					const childState = child.management.read(reader);
 					forkEntries.push({
 						id: childId, sessionId: id,
 						title: childSource.title.read(reader) || localize('sessions.list.untitledChat', 'Untitled Chat'),
 						createdAt: childSource.createdAt?.getTime(),
-						updatedAt: child.updatedAt.read(reader)?.getTime() ?? childState?.statusChangedAtUnixMs ?? child.createdAt?.getTime(),
+						updatedAt: child.updatedAt.read(reader)?.getTime() ?? child.management.read(reader)?.statusChangedAtUnixMs ?? child.createdAt?.getTime(),
 						selected: selectedThreadId === child.threadId,
-						status: getSessionListStatus(child, { reader, management: childState }),
+						readStatus: reader => getSessionListStatus(child, { reader }),
 						defaultIcon: Lxicon.chatSession,
 						forkSource: source,
 						forkTarget: { session, threadId: child.threadId },
 						open: (signal, _threadId, sidebarContainerId) => openThread(signal, id, child.threadId, sidebarContainerId),
 					});
 				}
-				const state = thread.management.read(reader) ?? session.management.read(reader);
+				const readManagement = (reader: IReader | undefined) => thread.management.read(reader) ?? session.management.read(reader);
 				rows.push({
 					id: rowId,
 					title,
 					sessionId: id, rootThreadId: root.source.threadId,
 					groupingContext: session,
 					createdAt: root.source.createdAt?.getTime(),
-					updatedAt: (thread.updatedAt.read(reader) ?? session.updatedAt.read(reader))?.getTime() ?? state?.statusChangedAtUnixMs ?? thread.createdAt?.getTime(),
+					updatedAt: (thread.updatedAt.read(reader) ?? session.updatedAt.read(reader))?.getTime() ?? readManagement(reader)?.statusChangedAtUnixMs ?? thread.createdAt?.getTime(),
 					selected: selectedId === id,
 					selectedThreadId,
-					status: getSessionListStatus(session, { reader, management: state, mainChat: children.length ? thread : undefined }),
+					readStatus: reader => getSessionListStatus(session, { reader, management: readManagement(reader), mainChat: children.length ? thread : undefined }),
 					defaultIcon: Lxicon.chatSession,
 					forkSource: forkSource(root.source),
 					pinned: isPinned,
@@ -688,6 +688,7 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 			timestampSource: entry.timestampSource,
 			selected: entry.selected,
 			status: entry.status,
+			readStatus: entry.readStatus,
 			disabled: entry.disabled,
 			actionsDisabled: entry.actionsDisabled,
 			forkSource: forkSource && {
