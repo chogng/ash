@@ -101,12 +101,16 @@
 	);
 }
 
-.ash-sessions-list-tree .ash-tree-row:has([data-parent-section]) {
+.ash-sessions-list-tree .ash-tree-row:not([data-tree-depth="1"]) {
 	--sessions-row-gap: var(--ash-spacing-size20);
 	margin-block-start: var(--sessions-row-gap);
 }
 
-.ash-sessions-list-tree .ash-tree-row:has([data-parent-project-id]) {
+.ash-sessions-list-tree
+	.ash-tree-row:is(
+		.ash-sessions-list-project-member,
+		.ash-sessions-list-project-more
+	) {
 	/* Reserve the leading inset for the project guide. */
 	--ash-list-row-padding-start: calc(
 		var(--ash-toolbar-actionSize) + var(--ash-spacing-size60)
@@ -258,6 +262,11 @@
 	);
 }
 
+/* Observe the intrinsic text width even when only the title changes. */
+.ash-sessions-list-title-viewport > span {
+	display: inline-block;
+}
+
 [dir="rtl"] .ash-sessions-list-title-overflows {
 	--ash-fade-direction: to left;
 	--sessions-row-title-scroll-direction: 1;
@@ -288,7 +297,6 @@
 				var(--sessions-row-title-duration) linear 350ms forwards;
 
 			> span {
-				display: inline-block;
 				animation: ash-sessions-row-title-scroll
 					var(--sessions-row-title-duration) ease-in-out forwards;
 				animation-delay: inherit;
@@ -457,8 +465,9 @@
 			.ash-context-menu-target,
 			:has(.ash-toolbar-menu-visible)
 		)
-		.ash-sessions-list-trailing:has(> .ash-sessions-list-status)
-		> .ash-sessions-list-actions {
+		.ash-sessions-list-trailing
+		> .ash-sessions-list-status
+		~ .ash-sessions-list-actions {
 		position: absolute;
 		inset-inline-end: 0;
 	}

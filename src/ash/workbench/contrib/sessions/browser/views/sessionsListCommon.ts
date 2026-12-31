@@ -80,6 +80,8 @@ export interface SessionItemData {
 	readonly selection?: SessionsViewSelection;
 	readonly target?: { readonly sessionId: string; readonly threadId: string; };
 	readonly selectionThreadId?: string;
+	/** Stable inputs captured by the live readers, excluding data read through observables. */
+	readonly statusInputs?: readonly unknown[];
 	readonly readManagement?: (reader: IReader | undefined) => SessionManagementInfo | undefined;
 	readonly readStatus?: SessionStatusReader;
 	readonly catalog?: SessionsCatalogRow;

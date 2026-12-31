@@ -1115,6 +1115,47 @@ test('Chat sidebar keeps the artifact icon separate from the conversation status
 	assert.equal(icon(), undefined);
 });
 
+test('a catalog rename only rebinds the changed conversation and keeps live sources current', () => {
+	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
+	using lifetime = toDisposable(() => dom.window.close());
+	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'chat-rename', flushInterval: 0 });
+	const reads: string[] = [];
+	const actions: string[] = [];
+	const live = observableValue<SessionsCatalogRow['status']>('conversation status', undefined);
+	const row = (id: string): SessionsCatalogRow => ({
+		id, title: id, selected: false, open() { }, organization: () => undefined,
+		getActions: () => { actions.push(id); return []; },
+		readStatus: reader => { reads.push(id); return id === 'Second' ? live.read(reader) : undefined; },
+	});
+	const catalog = (...rows: SessionsCatalogRow[]): SessionsCatalogSnapshot => ({ loading: false, sections: [{ key: 'recent', projects: [], rows }] });
+	const first = row('First');
+	const second = row('Second');
+	const snapshot = observableValue('rename', catalog(first, second));
+	const management = { ...testSessionLookup, pendingArchives: noPendingArchives, sessions: [], untitledSessions: [], state: 'ready', onDidChange: Event.None } as unknown as ISessionsManagementService;
+	const view = { ...testSessionPanes({}), onDidChange: Event.None } as unknown as ISessionsService;
+	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as IGitHubService;
+	using list = new TestSessionsList(dom.window.document.body, 'Sessions', {
+		catalog: { snapshot, loadMore() { } }, accessibility: chatCatalogAccessibility,
+	}, management, view, github, emptyGroups, storage, emptyProjects, listCommands, listContextMenus, listCustomViews, listMenus, listNotifications,
+		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, menuContexts);
+	const button = list.domNode.querySelector<HTMLButtonElement>('[data-item="Second"] .ash-sessions-list-item')!;
+	assert.ok(button.closest('.ash-tree-row[data-tree-depth="2"]'));
+	reads.length = 0;
+	const renamed = { ...first, title: 'Renamed' };
+	snapshot.set(catalog(renamed, { ...second, getActions: () => { actions.push('updated'); return []; } }), undefined);
+	assert.deepEqual(reads, ['First']);
+	assert.match(list.domNode.textContent!, /Renamed/);
+	button.dispatchEvent(new dom.window.MouseEvent('contextmenu', { bubbles: true }));
+	assert.deepEqual(actions, ['updated']);
+	live.set({ state: 'working', label: 'Working' }, undefined);
+	assert.equal(rowStatus(button), 'working');
+	assert.deepEqual(reads, ['First', 'Second']);
+	snapshot.set(catalog(renamed, { ...second, readStatus: () => ({ state: 'ready', label: 'Unread' }) }), undefined);
+	live.set(undefined, undefined);
+	assert.equal(rowStatus(button), 'ready');
+	assert.deepEqual(reads, ['First', 'Second']);
+});
+
 test('recycling a conversation cancels pending menu actions and binds the button to its new target', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	using lifetime = toDisposable(() => dom.window.close());

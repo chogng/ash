@@ -96,7 +96,7 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 			},
 			rowClassName: element => {
 				if (element.section !== undefined) return 'ash-sessions-list-section-row';
-				if (element.parentProjectId && element.kind !== 'showMore') return 'ash-sessions-list-project-member';
+				if (element.parentProjectId) return element.kind === 'showMore' ? 'ash-sessions-list-project-more' : 'ash-sessions-list-project-member';
 			},
 			renderTwistie: (element, state) => {
 				renderedRows.get(element.id)?.renderCollapse(!state.expanded, state.collapsible);

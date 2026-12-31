@@ -1328,6 +1328,7 @@ export class SessionsList extends DomWidget {
 			const alert = !reference && row.sessionId ? blocked.get(row.sessionId) : undefined;
 			const kind = reference ? 'reference' : 'catalog';
 			const item = itemFor(key, kind, row.title, {
+				statusInputs: [alert?.reason, row.readStatus, row.status, row.groupingContext],
 				readStatus: reader => alert ? alertStatus(alert) : readCatalogStatus(row, reader),
 				catalog: row, active: row.selected && (reference || !selectedFork || row.sessionId !== selectedFork.sessionId), projectName, standalone,
 				target: !standalone && !reference && row.sessionId && targetId ? { sessionId: row.sessionId, threadId: targetId } : undefined,
@@ -1470,6 +1471,7 @@ export class SessionsList extends DomWidget {
 						active, preview: preview(title, chat), forkSource: forkSource(chat),
 						target: { sessionId: session.sessionId, threadId: chat.threadId },
 						selection: { kind: 'session', active: { session, threadId: chat.threadId } },
+						statusInputs: [chat],
 						readManagement: reader => chat.management.read(reader), readStatus: reader => getSessionListStatus(chat, { reader }),
 						open: () => this.openRow(options => this.viewService.openSession(session.sessionId, chat.threadId, options)),
 					});
@@ -1480,14 +1482,16 @@ export class SessionsList extends DomWidget {
 				const readOwnStatus = (reader: IReader | undefined, pendingReview = false) => getSessionListStatus(session, {
 					reader, management: readManagement(reader), mainChat: nested.length ? thread : undefined, pendingReview,
 				});
+				const pendingReview = this.mode === 'code' && requests.some(request => request.state === 'open');
 				const item = itemFor(key, 'session', title, {
+					statusInputs: [session, thread, attentionChat, alert?.reason, !!nested.length, pendingReview],
 					readCollapsedStatus: reader => {
 						// Checks can fail during execution, before a blocked-session alert is raised.
 						const checks = requests.some(request => request.state === 'open' && request.status.hasFailingChecks);
 						const attention = alert ? alertStatus(alert) : checks ? failingChecksStatus() : undefined;
 						return readSubtreeStatus(descendants, reader, readOwnStatus(reader), attention);
 					},
-					readStatus: reader => alert ? alertStatus(alert) : readOwnStatus(reader, this.mode === 'code' && requests.some(request => request.state === 'open')),
+					readStatus: reader => alert ? alertStatus(alert) : readOwnStatus(reader, pendingReview),
 					active: selected, defaultIcon: contributed?.sidebarIcon, preview: preview(title, thread), forkSource: forkSource(thread),
 					target: { sessionId: session.sessionId, threadId: targetId }, selectionThreadId: thread.threadId,
 					selection: { kind: 'session', active: { session, threadId: thread.threadId } }, readManagement,

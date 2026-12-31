@@ -16,7 +16,8 @@ import { createLoadingSpinner } from '../../../../../base/browser/ui/loadingSpin
 import type { IAction } from '../../../../../base/common/actions.js';
 import type { ThemeIcon } from '../../../../../base/common/themables.js';
 import type { Icon } from '../../../../../base/common/icon.js';
-import { localize } from '../../../../../nls.js';
+import { arrayEquals } from '../../../../../base/common/equals.js';
+import { getNLSLanguage, localize } from '../../../../../nls.js';
 import { MenuEntryActionViewItem } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { MenuWorkbenchToolBar, WorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../../platform/actions/browser/toolbar.js';
 import { MenuItemAction } from '../../../../../platform/actions/common/actions.js';
@@ -98,7 +99,7 @@ export class SessionListTitle extends AbstractDisposable {
 	observeActions(actions: HTMLElement): void {
 		const viewport = this.viewport;
 		if (!viewport) return;
-		this.resize = observeResize([viewport, actions], () => {
+		this.resize = observeResize([viewport, actions, this.text], () => {
 			const toolbar = actions.getBoundingClientRect();
 			if (toolbar.width > 0) {
 				const title = this.element.getBoundingClientRect();
@@ -121,9 +122,6 @@ export class SessionListTitle extends AbstractDisposable {
 			return;
 		}
 		this.text.textContent = title;
-		if (this.viewport?.isConnected) {
-			this.updateTitleOverflow(this.viewport);
-		}
 	}
 
 	private updateTitleOverflow(viewport: HTMLElement): void {
@@ -353,7 +351,9 @@ export class SessionItemRenderer extends SessionTreeRenderer<SessionItemTemplate
 
 	renderElement({ element }: SessionNode, _index: number, template: SessionItemTemplate): void {
 		const { storage, hoverService } = this.delegate;
-		template.bind(element, this.delegate.isCurrent(element.id), storage, hoverService, this.delegate.getActions(element));
+		const actions = this.delegate.getActions(element);
+		if (template.reuse(element, actions)) return;
+		template.bind(element, this.delegate.isCurrent(element.id), storage, hoverService, actions);
 		this.delegate.updateScheduledCard(template);
 	}
 }
@@ -789,6 +789,8 @@ export class SessionItemTemplate extends AbstractDisposable {
 	private readonly clickListener;
 	private readonly contextListeners;
 	private getActions: SessionItemActions | undefined;
+	private boundData?: SessionListElement['data'];
+	private language = getNLSLanguage();
 	private moreDropdown: DropdownMenuActionViewItem | undefined;
 	constructor(ownerDocument: Document, contextMenus: IContextMenuService, mode: 'chat' | 'code',
 		showMenuForRow: (item: SessionListElement, delegate: IContextMenuDelegate) => void,
@@ -873,9 +875,41 @@ export class SessionItemTemplate extends AbstractDisposable {
 		}
 	}
 
+	/** The tree replaces data in place. Keep the observer only while all its sources still match. */
+	reuse(element: SessionListElement, actions: SessionItemActions | undefined): boolean {
+		const previous = this.boundData?.item;
+		const item = element.data.item;
+		if (element !== this.element || !previous || !item || this.boundData?.title !== element.data.title
+			|| this.language !== getNLSLanguage() || !!actions !== !!this.getActions
+			|| !previous.statusInputs || !item.statusInputs || !arrayEquals(previous.statusInputs, item.statusInputs)
+			|| !!previous.readCollapsedStatus !== !!item.readCollapsedStatus || (this.collapsed.get() && item.readCollapsedStatus)
+			|| previous.target?.sessionId !== item.target?.sessionId || previous.target?.threadId !== item.target?.threadId
+			|| previous.projectName !== item.projectName || previous.forkSource?.title !== item.forkSource?.title
+			|| previous.standalone?.description !== item.standalone?.description || previous.defaultIcon !== item.defaultIcon
+			|| previous.pullRequest?.icon !== item.pullRequest?.icon || previous.pullRequest?.description !== item.pullRequest?.description) return false;
+		const before = previous.catalog;
+		const after = item.catalog;
+		if (before || after) {
+			if (!before || !after || before.disabled !== after.disabled || before.actionsDisabled !== after.actionsDisabled
+				|| before.sessionId !== after.sessionId || before.rootThreadId !== after.rootThreadId
+				|| before.sidebarIcon !== after.sidebarIcon || before.updatedAt !== after.updatedAt
+				|| before.createdAt !== after.createdAt || before.timestampSource !== after.timestampSource) return false;
+		} else {
+			const a = previous.preview;
+			const b = item.preview;
+			if (a?.kind !== 'codeConversation' || b?.kind !== 'codeConversation'
+				|| a.branch !== b.branch || a.timestamp !== b.timestamp || a.projectName !== b.projectName) return false;
+		}
+		this.getActions = actions;
+		this.boundData = element.data;
+		return true;
+	}
+
 	bind(element: SessionListElement, current: boolean, storage: IStorageService, hoverService: IHoverService | undefined,
 		getActions?: SessionItemActions): void {
 		this.element = element;
+		this.boundData = element.data;
+		this.language = getNLSLanguage();
 		const { title, item } = element.data;
 		if (!item) return;
 		this.hoverService = hoverService;
@@ -893,6 +927,7 @@ export class SessionItemTemplate extends AbstractDisposable {
 
 	reset(): void {
 		this.statusBinding.clear();
+		this.boundData = undefined;
 		this.element = undefined;
 		this.scheduledCard.clear();
 		this.menuRequest?.dispose(true);

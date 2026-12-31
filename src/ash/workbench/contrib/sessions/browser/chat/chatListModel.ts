@@ -1,5 +1,6 @@
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { raceCancellationError } from '../../../../../base/common/async.js';
+import { WeakCachedFunction } from '../../../../../base/common/cache.js';
 import { CancellationError, onUnexpectedError } from '../../../../../base/common/errors.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { sessionCopyOperations, type ChatMenuEntry } from '../views/sessionsListActions.js';
@@ -304,6 +305,9 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 		void management.initialize().catch(onUnexpectedError);
 		const listChanged = observableSignalFromEvent(this, list.onDidChange);
 		const groupsChanged = observableSignalFromEvent(this, groups.onDidChange);
+		// Catalog snapshots rebuild actions and titles independently of the live status sources.
+		const forkReaders = new WeakCachedFunction<IChat, SessionStatusReader>(chat => reader => getSessionListStatus(chat, { reader }));
+		const rootReaders = new WeakMap<ISession, { thread: IChat; branched: boolean; read: SessionStatusReader; }>();
 		this.snapshot = derived<ChatListSnapshot>(reader => {
 			listChanged.read(reader);
 			groupsChanged.read(reader);
@@ -374,7 +378,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 						createdAt: childSource.createdAt?.getTime(),
 						updatedAt: child.updatedAt.read(reader)?.getTime() ?? child.management.read(reader)?.statusChangedAtUnixMs ?? child.createdAt?.getTime(),
 						selected: selectedThreadId === child.threadId,
-						readStatus: reader => getSessionListStatus(child, { reader }),
+						readStatus: forkReaders.get(child),
 						defaultIcon: Lxicon.chatSession,
 						forkSource: source,
 						forkTarget: { session, threadId: child.threadId },
@@ -382,6 +386,12 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 					});
 				}
 				const readManagement = (reader: IReader | undefined) => thread.management.read(reader) ?? session.management.read(reader);
+				const branched = children.length > 0;
+				let status = rootReaders.get(session);
+				if (status?.thread !== thread || status.branched !== branched) {
+					status = { thread, branched, read: reader => getSessionListStatus(session, { reader, management: readManagement(reader), mainChat: branched ? thread : undefined }) };
+					rootReaders.set(session, status);
+				}
 				rows.push({
 					id: rowId,
 					title,
@@ -391,7 +401,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 					updatedAt: (thread.updatedAt.read(reader) ?? session.updatedAt.read(reader))?.getTime() ?? readManagement(reader)?.statusChangedAtUnixMs ?? thread.createdAt?.getTime(),
 					selected: selectedId === id,
 					selectedThreadId,
-					readStatus: reader => getSessionListStatus(session, { reader, management: readManagement(reader), mainChat: children.length ? thread : undefined }),
+					readStatus: status.read,
 					defaultIcon: Lxicon.chatSession,
 					forkSource: forkSource(root.source),
 					pinned: isPinned,
