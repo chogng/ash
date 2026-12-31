@@ -17,6 +17,10 @@ const now = () => performance.timeOrigin + performance.now();
 // Exclude fixture generation, DOM work and correctness checks. Only the
 // fill and clipboard benchmarks include the model write in their timers.
 window[__TRIAL__] = async ({ engine, count, family, round, smoke, ranges, transport, rewrite, packing }) => {
+	if (engine === 'js' && !__PREVIOUS__) {
+		const { loadSheetRuntime } = await import('../../../src/ash/sessions/contrib/sheets/common/sheetRuntime.ts');
+		await loadSheetRuntime();
+	}
 	let factor = 2;
 	const formula = i => expression(family, i, factor);
 	const range = ranges ? rangeFixture(count, family) : undefined;
@@ -100,6 +104,34 @@ window[__TRIAL__] = async ({ engine, count, family, round, smoke, ranges, transp
 			seen[row] = revision;
 			const x = Number(rows[row][0]);
 			let want = x * factor;
+			if (family === 'atan') want = Math.atan(x / 1e7) * factor;
+			if (family === 'convert') want = x * 1000 * factor;
+			if (family === 'workingDays') want = x * 5 * factor;
+			if (family === 'textJoin') want = x * 10 * factor;
+			if (family === 'payment') want = -x * factor * 0.01 / (1 - 1.01 ** -36);
+			if (family === 'variablePayment') {
+				const rate = 0.01 + x / 1e9;
+				want = -1000 * factor * rate / (1 - (1 + rate) ** -36);
+			}
+			if (family === 'normal') want = Math.exp(-0.5 * (x / 1e7 / factor) ** 2) / (factor * Math.sqrt(2 * Math.PI));
+			if (family === 'normalCdf') {
+				// Integrate the Taylor series for the standard normal density near zero.
+				const z = x / 1e7 / factor;
+				let term = z, sum = z;
+				for (let i = 1; i <= 16; i++) {
+					term *= -z * z / (2 * i);
+					sum += term / (2 * i + 1);
+				}
+				want = 0.5 + sum / Math.sqrt(2 * Math.PI);
+			}
+			if (family === 'student') {
+				const theta = Math.atan((1 + x / 1e6) / Math.sqrt(5));
+				want = factor * (0.5 + (theta + 2 / 3 * Math.sin(2 * theta) + Math.sin(4 * theta) / 12) / Math.PI);
+			}
+			if (family === 'exponential') want = 1 - Math.exp(-factor * x / 1e8);
+			if (family === 'effective') want = ((1 + (0.01 + x / 1e9) / 12) ** 12 - 1) * factor;
+			if (family === 'cumulative') want = -x * factor * (1.01 ** 12 - 1) / (1.01 ** 36 - 1);
+			if (family === 'depreciation') want = x * factor / 36;
 			if (family === 'varied' || family === 'mixedVaried') want += row % 97;
 			if (family === 'shifted' && factor % 2) want = Number(rows[row + 1]?.[0] ?? '0') * factor;
 			if (family === 'mixed' || family === 'mixedVaried') want += Math.round(x / 3 * 100) / 100;

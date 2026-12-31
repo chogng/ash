@@ -18,7 +18,7 @@ pub use value::Value;
 const LIMIT: usize = 262_144;
 pub type Result<T> = std::result::Result<T, Rc<str>>;
 
-/// The embedding application owns the catalog and non-native worksheet functions.
+/// The embedding application owns function signatures and localized cell formatting.
 pub trait Functions {
     fn validate(&self, name: &str, count: usize) -> Result<()>;
     fn call(&self, name: &str, args: &[Value]) -> Result<Value>;

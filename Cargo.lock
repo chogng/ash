@@ -3707,6 +3707,11 @@ name = "ash-sheet-calc"
 version = "0.1.0"
 dependencies = [
  "js-sys",
+ "libm",
+ "regex-automata",
+ "ryu-js",
+ "statrs",
+ "url",
  "wasm-bindgen",
 ]
 
@@ -14007,6 +14012,17 @@ name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+
+[[package]]
+name = "statrs"
+version = "0.19.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c1837f9a1bd13dabbdbb04489c39451482d3cdd35a6e1a0d0f3570dea2b8c8be"
+dependencies = [
+ "approx",
+ "num-traits",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "stop-words"

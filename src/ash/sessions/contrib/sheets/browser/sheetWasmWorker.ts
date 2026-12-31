@@ -1,17 +1,8 @@
 import type { Worksheet } from '../../../../../../.build/sheet-calc/web/ash_sheet_calc.js';
-import { calculateFunction, calculationSignatures, type Argument } from '../common/sheetFunctionRuntime.js';
+import { workerWorksheet } from '../common/sheetRuntime.js';
 import type { SheetMetadata } from '../common/sheetPacket.js';
 
-// Rust owns parsing, evaluation order, caching, dependencies and spill placement.
-// Keep the same allowlist, defaults and bounds as synchronous foreground reads.
-const signatures = calculationSignatures();
 const tasks = (globalThis as { scheduler?: { yield?(): Promise<void>; }; }).scheduler;
-const catalog = {
-	invoke(name: string, args: Argument[]) {
-		try { return calculateFunction(name, args); }
-		catch (error) { throw error instanceof Error && error.message.startsWith('#') ? error.message : '#ERROR!'; }
-	},
-};
 
 export class SheetWasmWorker {
 	private sheet?: Worksheet;
@@ -21,9 +12,7 @@ export class SheetWasmWorker {
 		if (metadata) {
 			const Core = await this.ready;
 			this.sheet?.free();
-			this.sheet = new Core(catalog, signatures);
-			for (const { name, range: r } of metadata.names ?? []) this.sheet.range(name, r.top, r.left, r.bottom, r.right);
-			for (const r of metadata.merges ?? []) this.sheet.range('', r.top, r.left, r.bottom, r.right);
+			this.sheet = workerWorksheet(Core, metadata);
 		}
 		const sheet = this.sheet;
 		if (!sheet) throw new Error('Missing initial worksheet');

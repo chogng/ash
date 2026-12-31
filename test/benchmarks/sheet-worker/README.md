@@ -4,6 +4,9 @@ Run from the repository root with the workspace Node dependencies, Playwright Ch
 
 ```sh
 node test/benchmarks/sheet-worker/run.mjs --smoke
+node test/benchmarks/sheet-worker/run.mjs --scalars --smoke
+node test/benchmarks/sheet-worker/run.mjs --migration --smoke
+node test/benchmarks/sheet-worker/run.mjs --patterns --smoke
 node test/benchmarks/sheet-worker/run.mjs
 mkdir -p output/sheet-worker
 node test/benchmarks/sheet-worker/run.mjs --json > output/sheet-worker/production.json
@@ -13,7 +16,7 @@ The runner prepares the editor's release Wasm module with the workspace build to
 
 ## What is measured
 
-The browser loads minified ES modules over a loopback HTTP server with caching disabled. Each trial opens a fresh dedicated worker in the same Chromium page. The JS baseline runs the [test worker](../../../src/ash/sessions/contrib/sheets/test/browser/sheetJsWorker.ts). The Wasm trial starts the production `sheetCalculationWorkerMain.ts` and waits for its compiled module. Both use Ash worker RPC, main-thread formula indexing, `SheetWorkerClient`, edit coalescing and rectangular patches. Both return transferable SHW1 packets through the same decoder. The JS timing includes encoding these packets. Rerun the JS baseline before comparing against results recorded with the old reply format. Each trial checks every returned coordinate and value against the fixture math, with relative tolerance 1e-12. It checks the expected delta size, rejects duplicate keys and samples the published display values. Verification and fixture preparation are outside the timer.
+The browser loads minified ES modules over a loopback HTTP server with caching disabled. Each trial opens a fresh dedicated worker in the same Chromium page. The [structured-clone test worker](../../../src/ash/sessions/contrib/sheets/test/browser/sheetJsWorker.ts) receives JS updates and encodes the SHW1 packet inside its isolate. It keeps the historical JSON key `js`. Production encodes the request on the main thread and transfers its buffer. Both exercise the same Rust evaluator, worker RPC, `SheetWorkerClient`, edit coalescing and reply decoder. Use a paired snapshot to compare calculation performance across revisions. Each trial checks every returned coordinate and value against the fixture math, with relative tolerance 1e-12. It checks the expected delta size, rejects duplicate keys and samples the published display values. Verification and fixture preparation are outside the timer.
 
 All times are in milliseconds. The JSON includes raw samples and pooled medians.
 
@@ -31,9 +34,59 @@ All times are in milliseconds. The JSON includes raw samples and pooled medians.
 
 Each row contains a numeric A cell and a B formula. The linear fixture starts with `=A1*2`. The trig fixture starts with `=SQRT(A1+2)+SIN(A1)`. The mixed fixture starts with `=ROUND(A1/3,2)+ABS(A1*2)` and exercises the Rust rounding path. On full rewrites the constant changes along with the inputs. The fan-out fixture has `B1=A1*2` and `Bn=An+B1` for subsequent rows.
 
+The `--scalars` suite covers PMT at both fixed and varying rates over 36 periods, both forms of NORM.DIST and the native ROUND plus ABS control. The normal fixtures divide inputs by 10 million to keep changes measurable even in the final update of the largest fixture. The runner checks payments and densities against closed forms and integrates the normal density near zero with an independent series. Further fixtures cover T.DIST, EXPON.DIST, EFFECT, CUMPRINC and SLN. With a baseline, the suite also loads the prior function registry and handlers from the snapshot. Use `--paired` with `--baseline` to compare just the two production workers.
+
+### Financial and statistical migration
+
+Apple M2 Max, Chromium 149, release Wasm, five alternating rounds. The baseline already used Rust for annuities and the normal distribution. Times below are pooled end-to-end medians for 100,000 rows with 20 samples per warm operation. A separate untimed replay confirmed 100,000 catalog calls before and zero after migration for each of the five new fixtures.
+
+| Function              | Input edit before (ms) | Input edit after (ms) | Speedup | Rewrite before (ms) | Rewrite after (ms) |
+| --------------------- | ---------------------: | --------------------: | ------: | ------------------: | -----------------: |
+| T.DIST                |                  31.62 |                 23.98 |   1.32× |               45.44 |              36.89 |
+| EXPON.DIST            |                  26.09 |                 10.88 |   2.40× |               41.50 |              26.18 |
+| EFFECT                |                  30.46 |                 13.98 |   2.18× |               43.88 |              26.94 |
+| CUMPRINC              |                  65.06 |                 21.41 |   3.04× |               76.71 |              32.66 |
+| SLN                   |                  25.05 |                  8.80 |   2.85× |               34.82 |              18.71 |
+| PMT, fixed rate       |                   8.02 |                  8.21 |   0.98× |               18.48 |              18.61 |
+| NORM.DIST, cumulative |                  10.70 |                 10.53 |   1.02× |               23.94 |              24.09 |
+
+At this stage the worker JS and Wasm together decreased from 812,363 to 799,133 uncompressed bytes. The benchmark page grew from 486,671 to 699,331 bytes because synchronous reads embedded a separate kernel module. The subsequent shared module removed that copy. These are benchmark asset sizes. Production delivery also depends on bundling and compression.
+
+### Shared Wasm module and eager functions
+
+The `--migration --paired` run compares the previous production worker and embedded synchronous kernel with the shared build. The table gives end-to-end medians for 100,000 rows, with 20 samples per warm operation across five alternating rounds on an Apple M2 Max and Chromium 149. The first two time columns measure replacing the input column. Rewrites also change all formulas. PMT was already native. The fixtures use scalar arguments for SUMPRODUCT, a fixed seven-day interval multiplied by a cell value for NETWORKDAYS and numeric strings for VALUE. The separate callback replay saw no catalog calls for the new worker on open or update. These measurements cover the selected inputs only.
+
+| Formula          | Before (ms) | After (ms) | Speedup | Rewrite before (ms) | Rewrite after (ms) |
+| ---------------- | ----------: | ---------: | ------: | ------------------: | -----------------: |
+| CEILING          |       28.54 |       9.51 |   3.00× |               40.07 |              21.38 |
+| QUOTIENT         |       25.54 |       8.71 |   2.93× |               36.42 |              19.09 |
+| ATAN             |       27.90 |      11.01 |   2.53× |               39.67 |              23.23 |
+| CONVERT          |       86.52 |      24.74 |   3.50× |              141.91 |              79.30 |
+| SUMPRODUCT       |       45.24 |      12.82 |   3.53× |               56.37 |              23.76 |
+| NETWORKDAYS      |       96.13 |      17.42 |   5.52× |              107.45 |              28.19 |
+| TEXTJOIN + VALUE |      187.34 |      36.99 |   5.06× |              241.37 |             102.99 |
+| PMT (control)    |        8.48 |       8.27 |   1.02× |               19.49 |              19.10 |
+
+The page bundle shrank by 281.9 KiB. Worker JavaScript shrank by 22.2 KiB. The shared Wasm asset grew by 125.7 KiB. Counting each asset once, the total fell from 1,499,014 to 1,316,311 uncompressed bytes, saving 178.4 KiB. The page fetched the new binary once across 120 worker trials with HTTP caching disabled. The benchmark excludes the separate JS test worker from asset totals.
+
+### Rust parser, URL and pattern functions
+
+The `--patterns --paired` suite runs 10,000 rows over five alternating rounds. The baseline used a shared Wasm module, a JS foreground parser, RE2JS and the browser URL constructor. These end-to-end medians on an Apple M2 Max and Chromium 149 cover 20 warm samples per operation. Each formula builds a string from a changing input. The pattern stays constant across rows. Results use IF or VALUE so every changed row publishes a numeric result. Linear and mixed arithmetic serve as controls.
+
+| Formula      | Input before (ms) | Input after (ms) | Speedup | Rewrite before (ms) | Rewrite after (ms) |
+| ------------ | ----------------: | ---------------: | ------: | ------------------: | -----------------: |
+| REGEXMATCH   |           101.025 |            8.928 |  11.32× |             106.510 |             16.885 |
+| REGEXEXTRACT |            85.940 |           14.442 |   5.95× |              92.620 |             21.207 |
+| REGEXREPLACE |            85.483 |            8.620 |   9.92× |              88.457 |             16.220 |
+| ISURL        |            16.955 |            6.632 |   2.56× |              23.018 |             13.940 |
+| Linear       |             0.890 |            0.850 |   1.05× |               1.300 |              1.268 |
+| ROUND + ABS  |             1.095 |            1.120 |   0.98× |               2.325 |              2.297 |
+
+The page fetched the current module once across 30 worker trials with the HTTP cache disabled. A separate 100,000-row replay measured 100,000 registry callbacks per new fixture on open and again on update before migration. Both phases now have zero. The combined uncompressed benchmark assets grew from 1,314,940 to 1,490,019 bytes (171.0 KiB). The new URL and regex libraries increased the shared module size while removing the JS implementations reduced both JS bundles. The sheet-wasm profile uses release optimization for the worksheet and size optimization for its dependencies.
+
 ## Comparing two Wasm revisions
 
-Run the following from the current revision with a separate checkout containing the earlier implementation and prepared bindings. The previous worker must support the same reply format. The temporary directory holds its generated bindings, worker entry point, adapter, main-thread client and packet codec. Each revision gets its own browser bundle so changes at both ends are measured together. The runner serves those assets at a separate URL, rotates JS, previous Wasm and new Wasm through the same cases and verifies equal Wasm reply lengths on each paired sample. Each worker receives requests from its own packet encoder and preloads its own Wasm module.
+Run the following from the current revision with a separate checkout containing the earlier implementation and prepared bindings. The previous worker must support the same reply format. The temporary directory holds its generated bindings, worker entry point, adapter, main-thread client and packet codec. Each revision gets its own browser bundle so changes at both ends are measured together. The runner serves those assets at a separate URL, rotates the structured-clone worker, previous Wasm and new Wasm through the same cases and verifies equal Wasm reply lengths on each paired sample. Each worker receives requests from its own packet encoder and preloads its own Wasm module.
 
 ```sh
 (
@@ -48,14 +101,26 @@ Run the following from the current revision with a separate checkout containing 
     cp "$sheets/browser/sheetWasmWorker.ts" "$sheets/browser/sheetWorkerClient.ts" "$snapshot/"
     cp "$sheets/browser/sheetCalculationWorkerMain.ts" "$sheets/common/sheetPacket.ts" "$snapshot/"
     cp "$sheets/common/sheetFormula.ts" "$sheets/common/workbookModel.ts" "$sheets/common/sheetCells.ts" "$snapshot/"
+    cp "$sheets/common/sheetFunctionRuntime.ts" "$snapshot/"
+    if test -d "$sheets/common/functions"; then cp -R "$sheets/common/functions" "$snapshot/"; fi
+    kernel="$prior/.build/sheet-calc/web/ash_sheet_calc_functions.js"
+    if test -f "$kernel"; then cp "$kernel" "$snapshot/"; fi
+    # Make former formula dependencies available to the snapshot resolver.
+    ln -s "$prior/node_modules" "$snapshot/node_modules"
     cp "$prior/src/ash/sessions/common/delimitedText.ts" "$snapshot/"
-    for module in sheetFill sheetTemplates; do
+    for module in sheetFill sheetTemplates sheetRuntime sheetDependencies; do
         if test -f "$sheets/common/$module.ts"; then cp "$sheets/common/$module.ts" "$snapshot/"; fi
     done
     mkdir -p output/sheet-worker
+    node test/benchmarks/sheet-worker/run.mjs --patterns --paired --baseline="$snapshot" --json > output/sheet-worker/patterns.json
+    node test/benchmarks/sheet-worker/bridge.mjs --patterns --baseline="$snapshot" > output/sheet-worker/pattern-calls.json
+    node test/benchmarks/sheet-worker/run.mjs --migration --paired --baseline="$snapshot" --json > output/sheet-worker/shared-module.json
+    node test/benchmarks/sheet-worker/bridge.mjs --migration --baseline="$snapshot" > output/sheet-worker/shared-module-calls.json
     node test/benchmarks/sheet-worker/run.mjs --baseline="$snapshot" --smoke
     node test/benchmarks/sheet-worker/run.mjs --baseline="$snapshot" --json > output/sheet-worker/hot-functions.json
+    node test/benchmarks/sheet-worker/run.mjs --scalars --baseline="$snapshot" --json > output/sheet-worker/scalars.json
     node test/benchmarks/sheet-worker/bridge.mjs --baseline="$snapshot" > output/sheet-worker/catalog-calls.json
+    node test/benchmarks/sheet-worker/bridge.mjs --scalars --baseline="$snapshot" > output/sheet-worker/scalar-calls.json
 )
 ```
 
@@ -72,7 +137,7 @@ node test/benchmarks/sheet-worker/run.mjs --ranges --smoke
 node test/benchmarks/sheet-worker/run.mjs --ranges --baseline="$snapshot" --json > output/sheet-worker/large-ranges.json
 ```
 
-Here `count` measures data rows. The sheet has two columns plus four rows of query inputs and formulas below the data. Each formula references the entire data range. Five rounds rotate the previous and current Wasm workers. Without a baseline the full run measures the current build alone. The standalone smoke test also checks the JS worker at 4,097 rows. Formula.js repeatedly concatenates rows while flattening tall matrices, so the full comparison skips that worker.
+Here `count` measures data rows. The sheet has two columns plus four rows of query inputs and formulas below the data. Each formula references the entire data range. Five rounds rotate the previous and current Wasm workers. Without a baseline the full run measures the current build alone. The standalone smoke test also checks the structured-clone worker at 4,097 rows.
 
 Exact XLOOKUP and VLOOKUP queries target keys near the end of a deterministic permutation. A separate XLOOKUP fixture uses ascending keys. SUMIF, COUNTIFS and SUMIFS query 64 groups with differing frequencies. The plural forms also filter amounts by a lower bound. COUNTIF uses a changing numeric threshold against ascending and permuted amounts.
 

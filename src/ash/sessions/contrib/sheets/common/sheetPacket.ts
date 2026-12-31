@@ -7,7 +7,7 @@ import type { Worksheet } from './worksheet.js';
 /** Row and column coordinates use stable cell keys even as the sheet grows. */
 export type SheetUpdate = {
 	kind: 'open';
-	rows: string[][];
+	rows: readonly (readonly string[])[];
 	text: string[];
 	templates?: TemplateColumns;
 	overrides?: TemplateOverrides;
@@ -16,7 +16,7 @@ export type SheetUpdate = {
 } | (OrderedColumns & {
 	// A checked row-major rewrite can use the model directly until encoding.
 	kind: 'columns';
-	rows: string[][];
+	rows: readonly (readonly string[])[];
 }) | {
 	// A completely filled rectangle needs no per-cell coordinates.
 	kind: 'block';
@@ -130,7 +130,7 @@ export class SheetPackets {
 		const columns = block || ordered ? update.columns : this.width;
 		const count = grid ? height * columns : update.values.length;
 		const full = !sparse && count === this.rows * this.width && columns === this.width && !top && !left;
-		const read: ReadCell = grid ? (r, c) => update.rows[top + r][left + c] : (r, c) => update.values[r * columns + c];
+		const read: ReadCell = grid ? (r, c) => update.rows[top + r][left + c] ?? '' : (r, c) => update.values[r * columns + c];
 		let shared: (PackedColumn | undefined)[] | undefined;
 		if (height >= 256 && !this.hasNames && !this.text.size) {
 			const prepared = grid ? update.templates : undefined;
@@ -220,7 +220,7 @@ export class SheetPackets {
 		let row = top, slot = 0;
 		for (let i = 0; i < remaining; i++) {
 			const column = left + (shared ? ordinary[slot] : slot);
-			const raw = grid ? update.rows[row][column] : shared ? update.values[row * columns + column] : update.values[i];
+			const raw = grid ? update.rows[row][column] ?? '' : shared ? update.values[row * columns + column] : update.values[i];
 			const required = offset + (sparse ? 8 : 4) + raw.length;
 			if (required > bytes.length) grow(required);
 			let text;

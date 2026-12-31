@@ -12,9 +12,11 @@ import { SheetResults, SheetWorkerClient } from '../../browser/sheetWorkerClient
 import { cellKey, parseSheetRange } from '../../common/sheetCells.js';
 import { SheetCalculation } from '../../common/sheetFormula.js';
 import { calculateFunction, calculationSignatures, canCalculate, type Argument, type Scalar } from '../../common/sheetFunctionRuntime.js';
+import { loadSheetRuntime } from '../../common/sheetRuntime.js';
 import { functionGroups } from '../../common/sheetFunctions.js';
 import { readSheetDelta, SheetPackets, type SheetUpdate } from '../../common/sheetPacket.js';
 import { createWorksheet, type Worksheet } from '../../common/worksheet.js';
+import { examples, inputs } from '../common/sheetFunctionCases.js';
 
 async function loadCore() {
 	const url = pathToFileURL('.build/sheet-calc/web/ash_sheet_calc.js');
@@ -91,6 +93,146 @@ test('Wasm restores shared columns with sparse exceptions and tracks only their 
 	const saved = JSON.parse(fresh.snapshot!);
 	assert.deepEqual(saved[0].columns[1].parts, ['=A', 1, '*2']);
 	assert.deepEqual(WorkbookJournal.read(fresh.fields.layout, saved).book.sheets, restored.sheets);
+});
+
+test('Every deterministic calculation has a checked result on the foreground and worker paths', async () => {
+	const volatile = new Set(['NOW', 'TODAY', 'RAND', 'RANDBETWEEN']);
+	const supported = functionGroups.flatMap(g => g.items.map(item => item.name)).filter(name => canCalculate(name));
+	const covered = examples.map(([formula]) => formula.slice(0, formula.indexOf('(')));
+	assert.deepEqual([...covered, ...volatile].sort(), supported.sort());
+	const checks = examples.flatMap(([expr, expected]) =>
+		(Array.isArray(expected) ? expected : [expected]).map((value, offset) => ({ expr, value, offset })));
+	const sheet = createWorksheet(checks.map(({ expr, offset }, i) => [...(inputs[i] ?? Array(8).fill('')), offset ? '' : '=' + expr, '']));
+	const local = SheetCalculation.forSheet(sheet);
+	await exercise(sheet, async (send, results) => {
+		await send(open(sheet));
+		for (const [i, { expr, value: expected }] of checks.entries()) {
+			const value = local.display(i, 8);
+			if (typeof expected === 'number') {
+				assert.ok(value !== '' && Math.abs(Number(value) - expected) <= 1e-7, expr + ' returned ' + value);
+			} else assert.equal(value, expected, expr);
+			assert.equal(results.display(i, 8), value, expr);
+		}
+	});
+});
+
+test('Foreground and worker reuse one compiled module with independent instances', async () => {
+	const [first, second] = await Promise.all([loadSheetRuntime(), loadSheetRuntime()]);
+	assert.ok(first instanceof WebAssembly.Module);
+	assert.equal(first, second);
+	const url = pathToFileURL('.build/sheet-calc/web/ash_sheet_calc.js');
+	url.search = 'isolated-worker';
+	const worker = await import(url.href) as typeof import('../../../../../../../.build/sheet-calc/web/ash_sheet_calc.js');
+	const state = worker.initSync({ module: structuredClone(first) });
+	const foreground = await import('../../../../../../../.build/sheet-calc/web/ash_sheet_calc.js');
+	assert.equal(foreground.compiledModule(), first);
+	assert.notEqual(state.memory, foreground.initSync({ module: first }).memory);
+	using sheet = worker.Worksheet.onDemand({}, calculationSignatures());
+	sheet.begin(new Uint8Array(new SheetPackets().encode(open(createWorksheet([['=FACT(5)', '=PMT(0,10,1000)']])))));
+	assert.equal(sheet.value(0, 0), 120);
+	assert.equal(sheet.value(0, 1), -100);
+});
+
+test('All deterministic catalog examples run without any JS formula callback', async () => {
+	const formulas = examples.flatMap(([expr, value]) => Array.isArray(value) ? value.map((_, i) => i ? '' : expr) : [expr]);
+	const sheet = createWorksheet(formulas.map((expr, i) => [...(inputs[i] ?? Array(8).fill('')), expr ? '=' + expr : '', '']));
+	const Core = await loadCore();
+	const calls = new Set<string>();
+	using core = new Core({
+		invoke(name: string, args: Argument[]) {
+			calls.add(name);
+			return calculateFunction(name, args);
+		},
+	}, calculationSignatures());
+	const packets = new SheetPackets();
+	const results = new SheetResults(sheet);
+	const run = (update: SheetUpdate) => {
+		core.begin(new Uint8Array(packets.encode(update)));
+		while (!core.step(8)) { /* Exercise suspended evaluation as well. */ }
+		results.apply(core.finish().buffer as ArrayBuffer);
+		const local = SheetCalculation.forSheet(sheet);
+		for (const [i, expr] of formulas.entries()) assert.equal(results.display(i, 8), local.display(i, 8), expr);
+	};
+	run(open(sheet));
+	assert.deepEqual([...calls], []);
+	calls.clear();
+	sheet.rows[0][0] = '11';
+	sheet.rows[1][6] = '120';
+	run({ kind: 'edit', height: sheet.rows.length, width: 10, keys: [cellKey(0, 0), cellKey(1, 6)], values: ['11', '120'] });
+	assert.equal(calls.size, 0);
+});
+
+test('Excel examples preserve tail conventions, coupon dates, and cash-flow timing', async () => {
+	// Microsoft Support examples are often printed as rounded currency or percentages.
+	const data = [
+		[6, 7, 9, 15, 21],
+		[20, 28, 31, 38, 40],
+		[-10000, 2750, 4250, 3250, 2750],
+		['2008-01-01', '2008-03-01', '2008-10-30', '2009-02-15', '2009-04-01'],
+		[3, 4, 5, 8, 9, 1, 2, 4, 5],
+		[6, 19, 3, 2, 14, 4, 5, 17, 1],
+	];
+	const cases: [string, number, number][] = [
+		['F.TEST(A1:A5,B1:B5)', 0.64831785, 1e-8],
+		['FTEST(B1:B5,A1:A5)', 0.64831785, 1e-8],
+		['T.TEST(E1:E9,F1:F9,2,1)', 0.196016, 5e-7],
+		['XIRR(C1:C5,D1:D5,0.1)', 0.373362535, 2e-9],
+		['XNPV(XIRR(C1:C5,D1:D5),C1:C5,D1:D5)', 0, 1e-8],
+		['PRICE(DATE(2008,2,15),DATE(2017,11,15),0.0575,0.065,100,2,0)', 94.63, 0.005],
+		['YIELD(DATE(2008,2,15),DATE(2016,11,15),0.0575,95.04287,100,2,0)', 0.065, 1e-8],
+		['MDURATION(DATE(2008,1,1),DATE(2016,1,1),0.08,0.09,2,1)', 5.736, 0.0005],
+		['DURATION(DATE(2018,7,1),DATE(2048,1,1),0.08,0.09,2,1)', 10.9191453, 5e-8],
+		['TBILLPRICE("2008-03-31","2008-06-01",0.09)', 98.45, 1e-12],
+		['TBILLEQ("3/31/2008","6/1/2008",0.0914)', 0.094151493565943, 1e-13],
+		['ACCRINTM(39539,39614,0.1,,3)', 20.54794521, 5e-9],
+		['CUMPRINC(0.05,10,1000,1,1,1)-PMT(0.05,10,1000,,1)', 0, 1e-10],
+		['VDB(2400,300,120,6,18,1.5)', 311.81, 0.005],
+		['BINOM.DIST.RANGE(60,0.75,45,50)', 0.524, 0.0005],
+		['RATE(1,,-100,110)', 0.1, 1e-12],
+		['CHIDIST(18.307,10)', 0.0500006, 5e-8],
+		['FINV(0.01,6,4)', 15.206865, 5e-7],
+		['LOGNORMDIST(4,3.5,1.2)', 0.0390836, 5e-8],
+		['TINV(0.05464,60)', 1.96, 0.00005],
+		['COUPNCD("2024-02-29","2025-08-31",2,1)', 45535, 0],
+	];
+	const sheet = createWorksheet(cases.map(([expr], i) => [...data.map(column => String(column[i] ?? '')), '=' + expr]));
+	const local = SheetCalculation.forSheet(sheet);
+	await exercise(sheet, async (send, results) => {
+		await send(open(sheet));
+		for (const [i, [expr, expected, tolerance]] of cases.entries()) {
+			const value = results.display(i, 6);
+			assert.equal(value, local.display(i, 6), expr);
+			assert.ok(value && Math.abs(Number(value) - expected) <= tolerance, expr + ' returned ' + value);
+		}
+	});
+});
+
+test('SORT moves whole columns and refreshes its spill and dependent cells after edits', async () => {
+	const sheet = createWorksheet([
+		['2', '4', '1', '=SORT(A1:C2,1,-1,TRUE)', '', '', '=E2'],
+		['a', 'b', 'c', '', '', '', ''],
+	]);
+	await exercise(sheet, async (send, results) => {
+		await send(open(sheet));
+		const check = (expected: string[]) => {
+			const local = SheetCalculation.forSheet(sheet);
+			for (const calc of [local, results]) {
+				assert.deepEqual([0, 1].flatMap(row => [3, 4, 5].map(col => calc.display(row, col))), expected);
+				assert.equal(calc.display(0, 6), expected[4]);
+			}
+		};
+		const edit = (row: number, col: number, value: string) => {
+			sheet.rows[row][col] = value;
+			return send({ kind: 'edit', height: 2, width: 7, keys: [cellKey(row, col)], values: [value] });
+		};
+		check(['4', '2', '1', 'b', 'a', 'c']);
+		await edit(0, 0, '5');
+		check(['5', '4', '1', 'a', 'b', 'c']);
+		await edit(1, 4, 'blocked');
+		check(['#SPILL!', '', '', '', 'blocked', '']);
+		await edit(1, 4, '');
+		check(['5', '4', '1', 'a', 'b', 'c']);
+	});
 });
 
 test('Wasm evaluates the same deterministic catalog as synchronous reads, including errors', async () => {
@@ -174,6 +316,151 @@ test('Dense and sparse Wasm transfers preserve coordinates above 32 bits', async
 	});
 });
 
+test('Ordinary, text and invalid range arguments stay in Wasm', async () => {
+	const Core = await loadCore();
+	const calls: string[] = [];
+	using core = new Core({
+		invoke(name: string) { calls.push(name); throw '#VALUE!'; },
+	}, calculationSignatures());
+	const sheet = createWorksheet([
+		['5', '=FACT(A1)', '=SLN(A2,100,10)', '=BETA.DIST(6,2,2,TRUE,2,10)'],
+		['', '=FACT("5")', '=FACT(A1:A2)', '=CHAR(65)'],
+		['', '=ROUND("bad",2)', '=ISODD(A1:A2)', '=IFERROR(SQRT(-1),7)'],
+	]);
+	core.begin(new Uint8Array(new SheetPackets().encode(open(sheet))));
+	while (!core.step(1)) { /* Resume across batches. */ }
+	const result = values(core.finish().buffer as ArrayBuffer);
+	assert.deepEqual(calls, []);
+	assert.equal(result.get(cellKey(0, 1)), 120);
+	assert.equal(result.get(cellKey(0, 2)), -10);
+	assert.equal(result.get(cellKey(0, 3)), 0.5);
+	assert.equal(result.get(cellKey(1, 1)), 120);
+	assert.equal(result.get(cellKey(1, 2)), '#VALUE!');
+	assert.equal(result.get(cellKey(1, 3)), 'A');
+	assert.equal(result.get(cellKey(2, 1)), '#VALUE!');
+	assert.equal(result.get(cellKey(2, 2)), '#VALUE!');
+	assert.equal(result.get(cellKey(2, 3)), 7);
+});
+
+test('Shared reductions preserve lost low digits across synchronous reads and worksheet edits', async () => {
+	const rows = Array.from({ length: 1500 }, () => ['0', '', '']);
+	rows[0] = ['1E16', '1', '=SUM(A1:A1500)'];
+	rows[1] = ['1', '2', '=SUBTOTAL(9,A1:A1500)'];
+	rows[2] = ['0', '3', '=SUM(A1:A1500)+SUM(B1:B3)'];
+	rows[1499][0] = '-1E16';
+	const sheet = createWorksheet(rows);
+	await exercise(sheet, async (send, results) => {
+		const check = (sum: number) => {
+			const local = SheetCalculation.forSheet(sheet);
+			for (const [i, expected] of [sum, sum, sum + 6].entries()) {
+				assert.equal(local.display(i, 2), String(expected));
+				assert.equal(results.display(i, 2), String(expected));
+			}
+		};
+		await send(open(sheet));
+		check(1);
+		sheet.rows[1200][0] = '2';
+		await send({ kind: 'edit', height: rows.length, width: 3, keys: [cellKey(1200, 0)], values: ['2'] });
+		check(3);
+	});
+});
+
+test('Date serials and decimal rounding have independent expectations in both engines', async () => {
+	const cases: [string, string][] = [
+		['DATE(108,1,2)', '39449'], ['DATE(1900,2,29)', '60'], ['DAY(59)', '28'], ['DAY(60)', '29'],
+		['DAY(61)', '1'], ['EOMONTH(32,0)', '60'], ['DATE(2100,2,29)=DATE(2100,3,1)', 'TRUE'],
+		['ROUND(1.005,2)', '1.01'], ['ROUND(1.0049999999999997,2)', '1'], ['FLOOR(0.3,0.1)', '0.3'],
+		['MROUND(0.35,0.1)', '0.4'], ['DEC2HEX(-54)', 'FFFFFFFFCA'], ['COMBIN(1000,2)', '499500'],
+		['NETWORKDAYS(45358,45351)', '-6'], ['WORKDAY.INTL(45351,1,"0000011")', '45352'],
+		['IFERROR(AVERAGEIF(A1:A3,">5"),"none")', 'none'], ['IFERROR(STDEV.S(A1),42)', '42'],
+		['CEILING(-2.5,-2)', '-4'], ['CEILING(-2.5,2)', '-2'], ['FLOOR(-2.5,-2)', '-2'],
+		['FLOOR(2.5,-2)', '#NUM!'], ['FLOOR.MATH(2.5,-2)', '2'], ['CEILING.MATH(-2.5,2,1)', '-4'],
+		['SUMPRODUCT(A1:A2,A1:B1)', '#VALUE!'],
+	];
+	const sheet = createWorksheet(cases.map(([expr]) => ['1', '=' + expr]));
+	await exercise(sheet, async (send, results) => {
+		await send(open(sheet));
+		const local = SheetCalculation.forSheet(sheet);
+		for (const [i, [expr, expected]] of cases.entries()) {
+			assert.equal(local.display(i, 1), expected, expr);
+			assert.equal(results.display(i, 1), expected, expr);
+		}
+	});
+});
+
+test('Native normal distribution errors and argument coercion survive input changes', async () => {
+	const sheet = createWorksheet([['1', '=NORMDIST(0,0,A1,TRUE)', '=IFERROR(NORM.DIST(0,0,A1,FALSE),-1)']]);
+	await exercise(sheet, async (send, results) => {
+		await send(open(sheet));
+		for (const [input, expected] of [['0', '#NUM!'], ['bad', '#VALUE!'], ['2', '0.5']]) {
+			sheet.rows[0][0] = input;
+			await send({ kind: 'edit', height: 1, width: 3, keys: [0], values: [input] });
+			assert.equal(results.display(0, 1), expected);
+			assert.equal(results.display(0, 2), SheetCalculation.forSheet(sheet).display(0, 2));
+		}
+	});
+});
+
+test('Compiled payment and normal formulas follow changing rates, text inputs and zero deviations', async () => {
+	const sheet = createWorksheet(Array.from({ length: 512 }, (_, row) => [
+		String(row + 1), '1', '=PMT(0.01,36,A' + (row + 1) + ')', '=PMT(B' + (row + 1) + '/100,36,A' + (row + 1) + ')',
+		'=NORM.DIST(-10,0,B' + (row + 1) + ',TRUE)',
+	]));
+	await exercise(sheet, async (send, results) => {
+		await send(open(sheet));
+		const row = 500;
+		const edit = async (column: number, raw: string) => {
+			sheet.rows[row][column] = raw;
+			return values(await send({ kind: 'edit', height: 512, width: 5, keys: [cellKey(row, column)], values: [raw] }));
+		};
+		assert.equal(results.display(row, 2), results.display(row, 3));
+		assert.ok(Math.abs(Number(results.display(row, 4)) / 7.61985302416047e-24 - 1) < 2e-14);
+		const delta = await edit(1, '0');
+		assert.equal(delta.size, 2);
+		assert.equal(delta.get(cellKey(row, 3)), -501 / 36);
+		assert.equal(delta.get(cellKey(row, 4)), '#NUM!');
+		assert.equal((await edit(0, 'bad')).size, 2);
+		assert.equal(results.display(row, 2), '#VALUE!');
+		assert.equal(results.display(row, 3), '#VALUE!');
+		await edit(0, '1000');
+		await edit(1, '1');
+		assert.equal(results.display(row, 2), results.display(row, 3));
+		assert.equal(results.display(row, 2), '-33.2143098128512');
+	});
+});
+
+test('Large statistical ranges stay native and publish only changed results after edits', async () => {
+	const count = 100_000;
+	const rows = Array.from({ length: count }, (_, i) => [String(i + 1), '']);
+	rows[0][1] = '=STDEV.S(A1:A100000)';
+	rows[1][1] = '=VAR.P(A1:A100000)';
+	rows[2][1] = '=CORREL(A1:A100000,A1:A100000)';
+	rows[3][1] = '=CORREL(A1:A3*1E100,A1:A3*1E100)';
+	const Core = await loadCore();
+	const calls: string[] = [];
+	using core = new Core({
+		invoke(name: string, args: Argument[]) {
+			calls.push(name);
+			return calculateFunction(name, args);
+		},
+	}, calculationSignatures());
+	const packets = new SheetPackets();
+	const apply = (update: SheetUpdate) => {
+		core.begin(new Uint8Array(packets.encode(update)));
+		while (!core.step(256)) { /* Complete every batch. */ }
+		return values(core.finish().buffer as ArrayBuffer);
+	};
+	const initial = apply(open(createWorksheet(rows)));
+	assert.equal(initial.get(cellKey(0, 1)), Math.sqrt(count * (count + 1) / 12));
+	assert.equal(initial.get(cellKey(1, 1)), (count * count - 1) / 12);
+	assert.equal(initial.get(cellKey(2, 1)), 1);
+	assert.equal(initial.get(cellKey(3, 1)), 1);
+	const edit = (value: string) => apply({ kind: 'edit', height: count, width: 2, keys: [cellKey(count - 1, 0)], values: [value] });
+	assert.deepEqual([...edit('0').keys()], []);
+	assert.equal(edit('1').size, 2);
+	assert.deepEqual(calls, []);
+});
+
 test('Spills settle in row order after collisions and nested output changes', async () => {
 	const sheet = createWorksheet([
 		['=SPLIT(C2&"X"&D2,"X",FALSE,FALSE)', '', '=B1&"!"', '=D2&"!"'],
@@ -235,6 +522,15 @@ test('The 26 deterministic priority functions and common helpers run without hos
 		'XMATCH("east",B1:B3,0,-1)', 'DAY(45323)', 'UPPER(B2)', 'LOWER("HELLO")', 'TRIM("  hello  world  ")',
 		'LEN("📅")', 'LEFT(B1,2)', 'MID(B1,2,2)', 'RIGHT(B1,2)', 'ROUNDUP(A1/3,2)', 'ROUNDDOWN(A1/3,2)',
 		'TRUNC(A1/3,2)', 'INT(A1/3)', 'SIGN(-A1)', 'PI()', 'POWER(A1,2)', 'MOD(A1,2)', 'PRODUCT(A1:A3)',
+		'STDEV.S(A1:A3)', 'STDEV.P(A1:A3)', 'STDEV(A1:B3)', 'STDEVP(A1:A3)', 'VAR(A1:A3)', 'VARP(A1:A3)',
+		'VAR.S(A1,A2,A3)', 'VAR.P(A1:B3)', 'CORREL(A1:A3,A1:A3*-1)', 'PEARSON(A1:A3,A1:A3)',
+		'COVAR(A1:A3,A1:A3)', 'COVARIANCE.S(A1:A3,A1:A3)', 'COVARIANCE.P(A1:A3,A1:A3)',
+		'PMT(0,A1,1000)', 'PMT(0.08/12,10,10000,,1)', 'PV(0,A1,-10)', 'FV(0,A1,-10)',
+		'IPMT(0,1,A1,100)', 'PPMT(0,1,A1,100)', 'ISPMT(0.1,1,A1,10)', 'NPER(0,-10,A1)',
+		'NORM.DIST(A1,A1,1,TRUE)', 'NORMDIST(0,0,1,FALSE)', 'NORM.S.DIST(0,TRUE)', 'NORMSDIST(0)',
+		'STANDARDIZE(A1,1,2)', 'ERF(0,1)', 'ERF.PRECISE(1)', 'ERFC(1)', 'ERFC.PRECISE(1)',
+		'LOG(100)', 'LOG10(100)', 'LN(1)', 'EXP(0)', 'COS(0)', 'TAN(0)', 'RADIANS(180)', 'DEGREES(PI())',
+		'PMT("0",10,A1)', 'PMT("bad",1,A1)', 'PMT(0,A1:A2,1)', 'NORM.DIST(1,0,0,TRUE)',
 	];
 	const names = new Set(expressions.map(e => e.slice(0, e.indexOf('('))));
 	const priority = functionGroups.flatMap(group => group.items).filter(({ priority }) => priority !== undefined && priority < 28);
@@ -265,10 +561,11 @@ test('The 26 deterministic priority functions and common helpers run without hos
 	sheet.rows[0][0] = '12';
 	apply({ kind: 'edit', height: sheet.rows.length, width: 3, keys: [0], values: ['12'] });
 	assert.deepEqual(calls, []);
-	// A compatibility call still works in the same sheet.
-	sheet.rows[0][2] = '=STDEV.P(A1:A2)';
-	apply({ kind: 'edit', height: sheet.rows.length, width: 3, keys: [2], values: ['=STDEV.P(A1:A2)'] });
-	assert.deepEqual(calls, ['STDEV.P']);
+	// Switching from a priority formula to a factorial stays native.
+	sheet.rows[0][2] = '=FACT(5)';
+	apply({ kind: 'edit', height: sheet.rows.length, width: 3, keys: [2], values: [sheet.rows[0][2]] });
+	assert.deepEqual(calls, []);
+	assert.equal(results.display(0, 2), '120');
 });
 
 test('Wasm matches decimal boundaries, serial dates, criteria and lookup defaults', async () => {
@@ -627,4 +924,33 @@ test('Dense fills and repeated pastes send bounded templates with local offsets 
 	} finally {
 		worker.dispose();
 	}
+});
+
+test('Regex spills, replacement captures and URL host checks agree after edits in both modes', async () => {
+	const sheet = createWorksheet([
+		['item-42', '=REGEXEXTRACT(A1:A2,"item-([0-9]+)")', '=REGEXREPLACE(A1,"item-([0-9]+)","$$$1/$&")', 'https://[::1]/', '=ISURL(D1)'],
+		['item-7', '', '=REGEXMATCH(A2,"^item-\\d+$")', 'mailto:user@example.com', '=ISURL(D2)'],
+	]);
+	using local = SheetCalculation.forSheet(sheet);
+	await exercise(sheet, async (send, worker) => {
+		await send(open(sheet));
+		for (const calc of [local, worker]) {
+			assert.equal(calc.display(1, 1), '7');
+			assert.equal(calc.display(0, 1), '42');
+			assert.equal(calc.display(0, 2), '$42/item-42');
+			assert.equal(calc.display(1, 2), 'TRUE');
+			assert.equal(calc.display(0, 4), 'TRUE');
+			assert.equal(calc.display(1, 4), 'FALSE');
+		}
+		sheet.rows[1][0] = 'missing';
+		sheet.rows[0][3] = 'https://bad host/';
+		local.invalidate([{ row: 1, column: 0 }, { row: 0, column: 3 }]);
+		await send({ kind: 'edit', height: 2, width: 5, keys: [cellKey(1, 0), 3], values: ['missing', 'https://bad host/'] });
+		for (const calc of [local, worker]) {
+			assert.equal(calc.display(1, 1), '');
+			assert.equal(calc.display(0, 1), '#N/A');
+			assert.equal(calc.display(1, 2), 'FALSE');
+			assert.equal(calc.display(0, 4), 'FALSE');
+		}
+	});
 });

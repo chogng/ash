@@ -6,6 +6,9 @@ use super::State;
 use crate::Area;
 use crate::Value;
 use crate::formula::Expr;
+use crate::functions::Annuity;
+use crate::functions::CashFlow;
+use crate::functions::ScalarFn;
 
 const STACK: usize = 16;
 
@@ -20,6 +23,8 @@ pub(super) enum Op {
     Sqrt,
     Sin,
     Round(&'static str),
+    Scalar(ScalarFn, usize),
+    FixedAnnuity(Annuity, CashFlow),
 }
 
 pub(super) fn compile(expr: &Expr) -> Option<Box<[Op]>> {
@@ -51,17 +56,40 @@ fn emit(expr: &Expr, code: &mut Vec<Op>, base: usize, depth: usize) -> Option<()
             op
         }
         Expr::Call(name, args) => {
-            let op = match (name.as_str(), args.as_slice()) {
+            let args = args.as_slice();
+            let op = match (name.as_str(), args) {
                 ("ABS", [_]) => Op::Abs,
                 ("SQRT", [_]) => Op::Sqrt,
                 ("SIN", [_]) => Op::Sin,
                 ("ROUND", [_] | [_, _]) => Op::Round("ROUND"),
                 ("ROUNDUP", [_] | [_, _]) => Op::Round("ROUNDUP"),
                 ("ROUNDDOWN", [_] | [_, _]) => Op::Round("ROUNDDOWN"),
-                _ => return None,
+                _ => Op::Scalar(ScalarFn::resolve(name, args.len())?, args.len()),
             };
+            // Only literal terms can be reused. A cell reference must stay
+            // in the program so edits still invalidate every dependent row.
+            if let Op::Scalar(ScalarFn::Annuity(kind), _) = op
+                && let [
+                    Expr::Literal(Value::Number(rate)),
+                    Expr::Literal(Value::Number(periods)),
+                    amount,
+                ] = args
+                && rate.is_finite()
+                && periods.is_finite()
+            {
+                emit(amount, code, base, depth + 1)?;
+                code.push(Op::FixedAnnuity(Annuity::new(*rate, *periods, 0.), kind));
+                return Some(());
+            }
             for (i, arg) in args.iter().enumerate() {
-                emit(arg, code, base + i, depth + 1)?;
+                if let Expr::Literal(Value::Bool(b)) = arg
+                    && matches!(op, Op::Scalar(..))
+                    && base + i < STACK
+                {
+                    code.push(Op::Number(f64::from(*b)));
+                } else {
+                    emit(arg, code, base + i, depth + 1)?;
+                }
             }
             if matches!(op, Op::Round(_)) && args.len() == 1 {
                 if base + 1 >= STACK {
@@ -113,6 +141,18 @@ impl Frame<'_> {
                     stack[len - 1] = stack[len - 1].sqrt();
                 }
                 Op::Sin => stack[len - 1] = stack[len - 1].sin(),
+                Op::FixedAnnuity(terms, kind) => {
+                    let amount = stack[len - 1];
+                    if !amount.is_finite() {
+                        return None;
+                    }
+                    stack[len - 1] = terms.value(kind, amount, 0.);
+                }
+                Op::Scalar(function, count) => {
+                    let start = len - count;
+                    stack[start] = function.apply(&stack[start..len]).ok()?;
+                    len = start + 1;
+                }
                 _ => {
                     len -= 1;
                     let (x, y) = (stack[len - 1], stack[len]);
@@ -160,6 +200,10 @@ mod tests {
             "ROUND(A1/3,2)+ABS(A1*5)",
             "SQRT(A1+B1)-SIN(A2)",
             "ROUNDUP(-A1)+ROUNDDOWN(A1, B1)",
+            "PMT(0.01,36,A1*2)",
+            "PV(A1,36,B1,0,TRUE)",
+            "NORM.DIST(A1/10000,0,1,FALSE)",
+            "NORM.S.DIST(A1,TRUE)",
         ] {
             assert!(supported(text), "{text}");
         }

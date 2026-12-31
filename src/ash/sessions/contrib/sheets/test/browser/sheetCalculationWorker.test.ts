@@ -144,7 +144,8 @@ test('Worker sends just changed numeric results and keeps dependencies even when
 	const rows = [['1', '3', '3', '=IF(A1,B1,C1)', '=D1*2', '=123']];
 	const open = await worker.$calculate({ kind: 'open', rows, text: [], names: undefined, merges: undefined });
 	assert.ok(open instanceof ArrayBuffer);
-	assert.equal(open.byteLength, 16 + 3 * 12);
+	assert.equal(open.byteLength, 24 + 3 * 8);
+	assert.deepEqual(deltaValues(open), [1, 6, 3, 3, 4, 6, 5, 123]);
 	const edit = async (column: number, value: string) => {
 		const result = await worker.$calculate({ kind: 'edit', keys: [column], values: [value], height: 1, width: 6 });
 		assert.ok(result instanceof ArrayBuffer);

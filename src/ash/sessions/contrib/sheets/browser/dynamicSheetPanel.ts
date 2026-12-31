@@ -99,8 +99,8 @@ export class DynamicSheetPanel extends Disposable {
 		if (dynamic.inputs !== this.inputs) {
 			this.inputs = dynamic.inputs;
 			this.keys = Object.keys(dynamic.inputs);
-			this.baseline = result ? this.editor.grid.displayCell(result, SheetCalculation.forSheet(sheet,
-				(at, raw) => dynamic.inputs[cellName(at)] ?? raw)) : '';
+			using baseline = SheetCalculation.forSheet(sheet, (at, raw) => dynamic.inputs[cellName(at)] ?? raw);
+			this.baseline = result ? this.editor.grid.displayCell(result, baseline) : '';
 		}
 		const keys = this.keys;
 		if (this.offset >= keys.length || this.offset < 0) this.offset = 0;

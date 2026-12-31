@@ -1,3 +1,4 @@
+import { initSync } from '../../../../../../.build/sheet-calc/web/ash_sheet_calc.js';
 import { read, utils, type CellObject, type WorkBook, type WorkSheet } from '@e965/xlsx';
 import { excelWorksheet, type ExcelCell, type ExcelFormat, type ExcelResult } from '../common/excelWorksheet.js';
 import { type CellNumberFormat, validPattern } from '../common/sheetFormats.js';
@@ -31,7 +32,8 @@ function* cells(sheet: WorkSheet, omitted: Set<ExcelFormat>): Iterable<ExcelCell
 export class XlsImportWorker {
 	private book?: WorkBook;
 
-	$open(bytes: Uint8Array): string[] {
+	$open(bytes: Uint8Array, module: WebAssembly.Module): string[] {
+		initSync({ module });
 		// Restrict the general-purpose reader to compound files. Renamed CSV, HTML and ZIP files must fail.
 		if (![0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1].every((byte, index) => bytes[index] === byte)) return [];
 		const book = read(bytes, { type: 'array', cellFormula: true, cellNF: true, cellStyles: true, cellHTML: false, cellText: false, bookVBA: false });

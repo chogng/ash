@@ -12,6 +12,13 @@ doctest = false
 [features]
 wasm = ["dep:wasm-bindgen", "dep:js-sys"]
 
+[dependencies]
+libm.workspace = true
+regex-automata = { workspace = true, features = ["std", "syntax", "nfa-pikevm", "unicode-case", "unicode-gencat", "unicode-script"] }
+ryu-js.workspace = true
+statrs.workspace = true
+url.workspace = true
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = { workspace = true, optional = true }
 js-sys = { workspace = true, optional = true }

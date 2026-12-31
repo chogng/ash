@@ -1,3 +1,4 @@
+import { previousFunctions } from './previous.mjs';
 // Run from the repository root with node test/benchmarks/sheet-worker/run.mjs.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -6,13 +7,18 @@ import { cpus } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { build } from 'esbuild';
 import { chromium } from '@playwright/test';
-import { previousSheetImports } from './fixtures.mjs';
+import { migrationFamilies, patternFamilies, previousSheetImports, scalarFamilies } from './fixtures.mjs';
 
 const smoke = process.argv.includes('--smoke');
 const rounds = smoke ? 1 : 5;
-const sizes = smoke ? [4097] : [10_000, 50_000, 100_000];
+const patterns = process.argv.includes('--patterns');
+const sizes = smoke ? [4097] : patterns ? [10_000] : [10_000, 50_000, 100_000];
 const baseline = process.argv.find(arg => arg.startsWith('--baseline='))?.slice('--baseline='.length);
+const paired = process.argv.includes('--paired');
+if (paired && !baseline) throw new Error('--paired requires --baseline');
 const ranges = process.argv.includes('--ranges');
+const migration = process.argv.includes('--migration');
+const scalars = patterns || migration || process.argv.includes('--scalars');
 const tsv = process.argv.includes('--tsv');
 if (tsv && baseline) {
 	for (const file of ['sheetFill', 'sheetCells', 'sheetFormula', 'workbookModel', 'delimitedText', 'sheetWorkerClient']) {
@@ -25,17 +31,18 @@ const evaluation = packing || process.argv.includes('--evaluation');
 const rewrite = evaluation || process.argv.includes('--rewrite');
 if (rewrite && ranges) throw new Error('Choose either --rewrite or --ranges');
 const transport = rewrite || process.argv.includes('--transport');
+if (scalars && (ranges || transport)) throw new Error('Run --scalars separately from range and transport benchmarks');
 const families = ranges
 	? ['XLOOKUP', 'XLOOKUP sorted', 'VLOOKUP', 'SUMIF', 'COUNTIFS', 'SUMIFS', 'COUNTIF', 'COUNTIF unsorted']
-	: tsv ? ['linear', 'mixed', 'trig', 'varied']
-		: templates ? ['linear', 'mixed', 'trig']
-			: evaluation ? ['linear', 'mixed', 'shifted', 'varied', 'trig', 'logic', 'mixedVaried']
-				: rewrite ? ['linear', 'mixed', 'shifted', 'varied']
-					: transport ? ['linear', 'fanout'] : baseline ? ['linear', 'mixed', 'logic', 'lookup', 'criteria'] : ['linear', 'trig', 'mixed', 'fanout'];
-// Formula.js flattens tall matrices with repeated concatenation. Keep that
-// reference in the range smoke test and compare release modules at full size.
+	: patterns ? patternFamilies : migration ? migrationFamilies : scalars ? scalarFamilies
+		: tsv ? ['linear', 'mixed', 'trig', 'varied']
+			: templates ? ['linear', 'mixed', 'trig']
+				: evaluation ? ['linear', 'mixed', 'shifted', 'varied', 'trig', 'logic', 'mixedVaried']
+					: rewrite ? ['linear', 'mixed', 'shifted', 'varied']
+						: transport ? ['linear', 'fanout'] : baseline ? ['linear', 'mixed', 'logic', 'lookup', 'criteria'] : ['linear', 'trig', 'mixed', 'fanout'];
+// Compare release modules for large ranges. The smoke run also checks structured-clone transport.
 const engines = [];
-if (!transport && (!ranges || (smoke && !baseline))) engines.push('js');
+if (!paired && !transport && (!ranges || (smoke && !baseline))) engines.push('js');
 if (baseline) engines.push('before');
 engines.push('wasm');
 const dir = import.meta.dirname;
@@ -50,11 +57,13 @@ async function bundle(entry, footer = '', previous = false) {
 	const oldMain = previous && join(baseline, 'sheetCalculationWorkerMain.ts');
 	const rpc = !previous || oldMain && existsSync(oldMain) && readFileSync(oldMain, 'utf8').includes('WebWorkerServer');
 	const output = await build({
+		nodePaths: previous ? [resolve(baseline, 'node_modules')] : [],
 		plugins: [{
 			name: 'sheet-benchmark',
 			setup(build) {
 				if (previous) build.onResolve({ filter: /\/sheetTemplates\.js$/ }, () => ({ path: resolve(baseline, 'sheetTemplates.ts') }));
-				build.onLoad({ filter: /[/\\](sheet(WasmWorker|WorkerClient|CalculationWorkerMain|Packet|Formula|Templates|Cells|Fill)|workbookModel|delimitedText)\.ts$/ }, ({ path, suffix }) => {
+				if (previous && existsSync(join(baseline, 'sheetFunctionRuntime.ts'))) previousFunctions(build, baseline);
+				build.onLoad({ filter: /[/\\](sheet(WasmWorker|WorkerClient|CalculationWorkerMain|Packet|Formula|Runtime|Templates|Cells|Fill)|workbookModel|delimitedText)\.ts$/ }, ({ path, suffix }) => {
 					if (suffix) return;
 					const old = previous && join(baseline, basename(path));
 					const file = old && existsSync(old) ? old : path;
@@ -120,7 +129,9 @@ if (baseline) {
 	assets.set('/before/ash_sheet_calc_bg.wasm', ['application/wasm', readFileSync(join(baseline, 'ash_sheet_calc_bg.wasm'))]);
 }
 assets.set('/.build/sheet-calc/web/ash_sheet_calc_bg.wasm', assets.get('/ash_sheet_calc_bg.wasm'));
+const wasmRequests = new Map();
 const server = createServer((req, res) => {
+	if (req.url.endsWith('.wasm')) wasmRequests.set(req.url, (wasmRequests.get(req.url) ?? 0) + 1);
 	const asset = assets.get(req.url.split('?')[0]);
 	if (!asset) return res.writeHead(404).end();
 	res.writeHead(200, {
@@ -190,12 +201,16 @@ try {
 		}
 		console.error('Verified round ' + (round + 1) + '/' + rounds);
 	}
+	if ((patterns || migration) && paired && (wasmRequests.get('/ash_sheet_calc_bg.wasm') !== 1 || wasmRequests.has('/.build/sheet-calc/web/ash_sheet_calc_bg.wasm'))) {
+		throw new Error('Expected a single shared Wasm fetch, observed ' + JSON.stringify([...wasmRequests]));
+	}
 	const summary = summarize(trials);
 	const report = {
-		options: { transport, ranges, rewrite, evaluation, packing, templates, tsv, rounds, engines },
+		options: { transport, ranges, scalars, patterns, migration, rewrite, evaluation, packing, templates, tsv, rounds, engines },
 		startedWith: {
 			cpu: cpus()[0].model, platform: process.platform, arch: process.arch, node: process.version,
 			rustc: execFileSync('rustc', ['--version'], { encoding: 'utf8' }).trim(), chromium: browser.version(),
+			wasmRequests: Object.fromEntries(wasmRequests),
 			bytes: Object.fromEntries([...assets].map(([path, [, bytes]]) => [path, bytes.length]))
 		},
 		summary, trials,
@@ -204,8 +219,8 @@ try {
 	else {
 		console.log(report.startedWith);
 		console.table(summary.map(({ count, family, action, n, js, before, wasm }) => ({
-			count, family, action, n, ...(js && { JS: js.total }), ...(before && { Before: before.total }), Wasm: wasm.total, ...(js && { 'JS main': js.main }), 'Wasm main': wasm.main,
-			...(js && { 'JS ready': js.ready }), 'Wasm ready': wasm.ready,
+			count, family, action, n, ...(js && { Structured: js.total }), ...(before && { Before: before.total }), Wasm: wasm.total, ...(js && { 'Structured main': js.main }), 'Wasm main': wasm.main,
+			...(js && { 'Structured ready': js.ready }), 'Wasm ready': wasm.ready,
 		})));
 	}
 } finally {

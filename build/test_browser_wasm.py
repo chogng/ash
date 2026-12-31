@@ -144,6 +144,17 @@ class DiffBuildTests(ArkdownBuildTests):
 class SheetCalcBuildTests(ArkdownBuildTests):
     module = wasm.SHEET_CALC
 
+    def test_synchronous_and_worker_entries_share_one_binary(self) -> None:
+        self.assertEqual(
+            set(self.module.outputs),
+            {
+                "ash_sheet_calc.js",
+                "ash_sheet_calc.d.ts",
+                "ash_sheet_calc_bg.wasm",
+                "ash_sheet_calc_bg.wasm.d.ts",
+            },
+        )
+
 
 class EditorViewBuildTests(ArkdownBuildTests):
     module = wasm.EDITOR_VIEW

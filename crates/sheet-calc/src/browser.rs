@@ -1,6 +1,5 @@
 use crate::Area;
 use crate::Functions;
-use crate::LIMIT;
 use crate::Result;
 use crate::Sheet;
 use crate::Value;
@@ -15,6 +14,11 @@ extern "C" {
     pub type Catalog;
     #[wasm_bindgen(method, structural, catch)]
     fn invoke(this: &Catalog, name: &str, args: &Array) -> std::result::Result<JsValue, JsValue>;
+}
+
+#[wasm_bindgen(js_name = compiledModule)]
+pub fn compiled_module() -> JsValue {
+    wasm_bindgen::module()
 }
 
 fn js(v: &Value) -> JsValue {
@@ -33,30 +37,19 @@ fn js(v: &Value) -> JsValue {
     }
 }
 
-fn scalar(v: &JsValue) -> Result<Value> {
-    if let Some(n) = v.as_f64() {
-        return Ok(Value::Number(n));
-    }
-    if let Some(b) = v.as_bool() {
-        return Ok(Value::Bool(b));
-    }
-    if let Some(s) = v.as_string() {
-        return Ok(Value::Text(s.into()));
-    }
-    if v.is_null() {
-        return Ok(Value::Empty);
-    }
-    Err("#VALUE!".into())
-}
-
 struct BrowserFunctions {
     host: Catalog,
-    arities: HashMap<String, (usize, usize)>,
+    signatures: HashMap<String, Signature>,
+}
+
+struct Signature {
+    min: usize,
+    max: usize,
 }
 
 impl BrowserFunctions {
     fn new(host: Catalog, signatures: &str) -> Result<Self> {
-        let mut arities = HashMap::new();
+        let mut signatures_by_name = HashMap::new();
         for line in signatures.lines() {
             let (name, bounds) = line.split_once(',').ok_or("Missing function signature")?;
             let (min, max) = bounds.split_once(',').ok_or("Missing function bounds")?;
@@ -66,21 +59,35 @@ impl BrowserFunctions {
             } else {
                 max.parse().map_err(|_| "Invalid upper bound")?
             };
-            arities.insert(name.to_owned(), (lower, upper));
+            signatures_by_name.insert(
+                name.to_owned(),
+                Signature {
+                    min: lower,
+                    max: upper,
+                },
+            );
         }
-        Ok(Self { host, arities })
+        Ok(Self {
+            host,
+            signatures: signatures_by_name,
+        })
     }
 }
 
 impl Functions for BrowserFunctions {
     fn validate(&self, name: &str, count: usize) -> Result<()> {
-        let &(min, max) = self.arities.get(name).ok_or("#NAME?")?;
-        if !(min..=max).contains(&count) {
+        let signature = self.signatures.get(name).ok_or("#NAME?")?;
+        if !(signature.min..=signature.max).contains(&count) {
             return Err("#VALUE!".into());
         }
         Ok(())
     }
     fn call(&self, name: &str, args: &[Value]) -> Result<Value> {
+        // A conversion failure in a native function is a formula error. Only
+        // explicitly supported platform services may cross the Wasm boundary.
+        if !matches!(name, "TEXT" | "VALUE" | "parseDate") {
+            return Err("#VALUE!".into());
+        }
         let value = self
             .host
             .invoke(name, &args.iter().map(js).collect())
@@ -92,35 +99,13 @@ impl Functions for BrowserFunctions {
                         .unwrap_or_else(|| "#ERROR!".to_owned()),
                 )
             })?;
-        if !Array::is_array(&value) {
-            return scalar(&value);
+        if let Some(n) = value.as_f64() {
+            return Ok(Value::Number(n));
         }
-        let rows = Array::from(&value);
-        let mut data = Vec::new();
-        let mut width = None;
-        for row in rows.iter() {
-            if !Array::is_array(&row) {
-                return Err("#VALUE!".into());
-            }
-            let cells = Array::from(&row);
-            let n = cells.length() as usize;
-            if n == 0
-                || n.saturating_mul(rows.length() as usize) > LIMIT
-                || *width.get_or_insert(n) != n
-            {
-                return Err("#VALUE!".into());
-            }
-            data.push(
-                cells
-                    .iter()
-                    .map(|v| scalar(&v))
-                    .collect::<Result<Vec<_>>>()?,
-            );
-        }
-        if data.is_empty() {
-            return Err("#VALUE!".into());
-        }
-        Ok(Value::Array(Rc::new(data)))
+        value
+            .as_string()
+            .map(|s| Value::Text(s.into()))
+            .ok_or_else(|| "#VALUE!".into())
     }
 }
 
@@ -142,6 +127,63 @@ impl Worksheet {
             core: Sheet::default(),
             functions: BrowserFunctions::new(host, signatures).map_err(error)?,
         })
+    }
+
+    #[wasm_bindgen(js_name = onDemand)]
+    pub fn on_demand(
+        host: Catalog,
+        signatures: &str,
+        input: Option<js_sys::Function>,
+    ) -> std::result::Result<Self, JsValue> {
+        let core = if let Some(read) = input {
+            Sheet::on_demand(Some(Box::new(move |row, col, number| {
+                read.call3(
+                    &JsValue::UNDEFINED,
+                    &JsValue::from(row as u32),
+                    &JsValue::from(col as u32),
+                    &JsValue::from(number),
+                )
+                .ok()
+                .and_then(|v| v.as_f64())
+                .ok_or_else(|| "#ERROR!".into())
+            })))
+        } else {
+            Sheet::on_demand(None)
+        };
+        Ok(Self {
+            core,
+            functions: BrowserFunctions::new(host, signatures).map_err(error)?,
+        })
+    }
+
+    pub fn supports(&self, expression: &str) -> bool {
+        crate::formula::parse(expression, &self.core.names, &self.functions).is_ok()
+    }
+
+    pub fn pending(&self) -> usize {
+        self.core.pending()
+    }
+
+    pub fn value(&mut self, row: usize, column: usize) -> JsValue {
+        self.core
+            .value(row, column, &self.functions)
+            .map_or_else(error, |v| js(&v))
+    }
+
+    pub fn height(&mut self) -> usize {
+        self.core.prepare_arrays(&self.functions);
+        self.core.dimensions().0
+    }
+
+    pub fn width(&mut self) -> usize {
+        self.core.prepare_arrays(&self.functions);
+        self.core.dimensions().1
+    }
+
+    #[wasm_bindgen(js_name = spilledColumns)]
+    pub fn spilled_columns(&mut self, row: usize) -> Vec<u32> {
+        self.core.prepare_arrays(&self.functions);
+        self.core.spilled_columns(row).map(|v| v as u32).collect()
     }
 
     pub fn range(

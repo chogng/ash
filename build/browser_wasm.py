@@ -41,7 +41,7 @@ EDITOR_VIEW = BrowserModule("editor-view", "release")
 SYNTAX_VIEWPORT = BrowserModule("syntax-viewport", "release")
 TEXT = BrowserModule("text", "release")
 FOLDING = BrowserModule("folding", "release")
-SHEET_CALC = BrowserModule("sheet-calc", "release")
+SHEET_CALC = BrowserModule("sheet-calc", "sheet-wasm")
 
 
 def canvas_runtime(directory: Path) -> None:
@@ -181,7 +181,7 @@ def prepare(module: BrowserModule, root: Path = ROOT) -> Path:
                 "--out-dir",
                 temporary,
             ]
-            if module == CANVAS:
+            if module in (CANVAS, SHEET_CALC):
                 # Keep Rust names in the Cargo artifact for profiling.
                 bindings.append("--remove-name-section")
             subprocess.run(bindings, cwd=root, check=True)

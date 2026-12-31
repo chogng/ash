@@ -7,7 +7,7 @@ use crate::Value::Empty;
 use crate::Value::Number;
 use crate::Value::Text;
 
-fn scalar(value: &Value) -> Answer {
+pub(super) fn scalar(value: &Value) -> Answer {
     match value.at(0) {
         Empty => error("#VALUE!"),
         v => Some(Ok(v.clone())),
@@ -36,14 +36,8 @@ fn index(args: &[Arg]) -> Answer {
     if row < 0. || col < 0. {
         return error("#VALUE!");
     }
-    if row.fract() != 0.
-        || col.fract() != 0.
-        || !matches!(args[1].scalar()?, Number(_))
-        || args
-            .get(2)
-            .is_some_and(|v| !matches!(v.scalar(), Some(Number(_))))
-    {
-        return None;
+    if row.fract() != 0. || col.fract() != 0. {
+        return error("#REF!");
     }
     let row = (row as usize).saturating_sub(1);
     let col = (col as usize).saturating_sub(1);
@@ -53,11 +47,14 @@ fn index(args: &[Arg]) -> Answer {
     scalar(args[0].at(row * width + col))
 }
 
-fn vertical(args: &[Arg]) -> Answer {
+fn table_lookup(args: &[Arg], horizontal: bool) -> Answer {
     let table = &args[1];
     let width = table.width()?;
-    let &Number(col) = args[2].scalar()? else {
-        return None;
+    let col = args[2].scalar()?.number().ok()?;
+    let (step, bound, stride) = if horizontal {
+        (1, width, width)
+    } else {
+        (width, table.len(), 1)
     };
     if col == 0. {
         return error("#N/A");
@@ -71,25 +68,31 @@ fn vertical(args: &[Arg]) -> Answer {
         Some(Bool(false) | Number(0.))
     );
     let mut candidate = None;
-    if !sorted && let Some(positions) = table.candidates(key, true) {
+    if !horizontal
+        && !sorted
+        && let Some(positions) = table.candidates(key, true)
+    {
         candidate = positions
             .iter()
             .map(|&i| i as usize)
             .find(|&i| i % width == 0 && same(key, table.at(i), true));
     } else {
         let mut past_key = false;
-        for i in (0..table.len()).step_by(width) {
+        for i in (0..bound).step_by(step) {
             let first = table.at(i);
             if same(key, first, true) {
                 candidate = Some(i);
                 break;
             }
             if sorted && !past_key {
-                // Locale-dependent approximate ordering stays with the host.
-                let (Number(target), Number(current)) = (key, first) else {
-                    return None;
+                if matches!(key, Empty) || matches!(first, Empty) {
+                    continue;
+                }
+                let before = match (first, key) {
+                    (Text(a), Text(b)) => a.encode_utf16().cmp(b.encode_utf16()).is_le(),
+                    (a, b) => a.number().unwrap_or(f64::NAN) <= b.number().unwrap_or(f64::NAN),
                 };
-                if current <= target {
+                if before {
                     candidate = Some(i);
                 } else {
                     past_key = true;
@@ -100,28 +103,36 @@ fn vertical(args: &[Arg]) -> Answer {
     let Some(row) = candidate else {
         return error("#N/A");
     };
-    if col as usize > width {
+    if col as usize
+        > if horizontal {
+            table.len() / width
+        } else {
+            width
+        }
+    {
         return error("#REF!");
     }
-    scalar(table.at(row + col as usize - 1))
+    scalar(table.at(row + (col as usize - 1) * stride))
 }
 
 pub(super) fn evaluate(name: &str, args: &[Arg]) -> Answer {
     if name == "INDEX" {
         return index(args);
     }
-    if name == "VLOOKUP" {
-        return vertical(args);
+    if matches!(name, "VLOOKUP" | "HLOOKUP") {
+        return table_lookup(args, name == "HLOOKUP");
     }
     let key = args[0].scalar()?;
     let range = &args[1];
-    let lookup = name == "XLOOKUP";
+    let lookup = matches!(name, "XLOOKUP" | "LOOKUP");
     let legacy = name == "MATCH";
     let mode_index = if lookup { 4 } else { 2 };
     let mode = match args.get(mode_index) {
         Some(Arg::Value(Number(n))) if matches!(*n, 0. | 1. | -1.) => *n,
         None => {
-            if legacy {
+            if name == "LOOKUP" {
+                -1.
+            } else if legacy {
                 1.
             } else {
                 0.
@@ -129,9 +140,6 @@ pub(super) fn evaluate(name: &str, args: &[Arg]) -> Answer {
         }
         _ => return None,
     };
-    if legacy && mode != 0. && (!matches!(key, Number(_)) || range.width().is_none()) {
-        return None;
-    }
     let reverse = match args.get(mode_index + 1) {
         Some(Arg::Value(Number(n))) => *n < 0.,
         None => false,
@@ -157,6 +165,7 @@ pub(super) fn evaluate(name: &str, args: &[Arg]) -> Answer {
         };
     } else {
         let mut distance = f64::INFINITY;
+        let mut nearest: Option<String> = None;
         for offset in 0..range.len() {
             let i = if reverse {
                 range.len() - offset - 1
@@ -169,15 +178,31 @@ pub(super) fn evaluate(name: &str, args: &[Arg]) -> Answer {
                 break;
             }
             if mode != 0. {
-                let (Number(target), Number(n)) = (key, current) else {
-                    return None;
-                };
-                // MATCH specifies the opposite direction from XMATCH.
-                let delta = (n - target) * if legacy { -mode } else { mode };
-                if delta > 0.
-                    && (delta < distance
-                        || legacy && best.is_some_and(|j| range.at(j) == &Number(0.)))
-                {
+                let direction = if legacy { -mode } else { mode };
+                if let (Text(target), Text(value)) = (key, current) {
+                    let value = value.to_uppercase();
+                    let order = value
+                        .encode_utf16()
+                        .cmp(target.to_uppercase().encode_utf16());
+                    if (order.is_gt() == (direction > 0.))
+                        && nearest.as_ref().is_none_or(|prior| {
+                            let cmp = value.encode_utf16().cmp(prior.encode_utf16());
+                            if direction > 0. {
+                                cmp.is_lt()
+                            } else {
+                                cmp.is_gt()
+                            }
+                        })
+                    {
+                        best = Some(i);
+                        nearest = Some(value);
+                    }
+                    continue;
+                }
+                let delta = (current.number().unwrap_or(f64::NAN)
+                    - key.number().unwrap_or(f64::NAN))
+                    * direction;
+                if delta > 0. && delta < distance {
                     best = Some(i);
                     distance = delta;
                 }
@@ -186,6 +211,7 @@ pub(super) fn evaluate(name: &str, args: &[Arg]) -> Answer {
     }
     match best {
         Some(i) if !lookup => Some(Ok(Number((i + 1) as f64))),
+        Some(i) if args.len() == 2 => scalar(range.at(i)),
         Some(i) if i < args[2].len() => scalar(args[2].at(i)),
         Some(_) => error("#VALUE!"),
         None if lookup && args.len() > 3 => scalar(args[3].at(0)),

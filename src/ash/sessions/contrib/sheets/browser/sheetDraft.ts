@@ -1,3 +1,4 @@
+import { loadSheetRuntime } from '../common/sheetRuntime.js';
 import { h } from '../../../../base/browser/dom.js';
 import { draftShareSource, registerStoredDraft } from '../../artifact/browser/artifactDraftCatalog.js';
 import { sharePage } from '../../share/browser/sharePage.js';
@@ -35,7 +36,10 @@ export const sheetDraft = registerStoredDraft('sheet', {
 		return new WorkbookModel(id, 'sheet', content, revision, save, title, createdAt);
 	},
 }, {
-	share: draftShareSource(renderWorkbook),
+	share: draftShareSource(async (book, title, owner) => {
+		await loadSheetRuntime();
+		return renderWorkbook(book, title, owner);
+	}),
 	initialContent(content) {
 		if (content.type !== 'blank' && (content.type !== 'sheet' || !content.rows.some(row => row.some(cell => cell.trim())))) throw new Error('Expected a nonempty worksheet.');
 		const rows = content.type === 'blank' ? [['']] : content.rows;

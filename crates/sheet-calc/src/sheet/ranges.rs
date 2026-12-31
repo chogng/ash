@@ -14,7 +14,7 @@ const MIN_CELLS: usize = 256;
 const MAX_RANGES: usize = 16;
 
 impl Area {
-    fn size(self) -> usize {
+    pub(super) fn size(self) -> usize {
         (self.bottom - self.top + 1).saturating_mul(self.right - self.left + 1)
     }
 }
@@ -78,7 +78,8 @@ impl Sheet {
 
 impl Frame<'_> {
     pub(super) fn argument(&mut self, expr: &Expr) -> Result<Arg> {
-        if let Expr::Read(area) = expr
+        if self.sheet.input.is_none()
+            && let Expr::Read(area) = expr
             && (MIN_CELLS..=self.sheet.budget).contains(&area.size())
             && self.sheet.depth < 128
             && self.sheet.expression_depth < 384

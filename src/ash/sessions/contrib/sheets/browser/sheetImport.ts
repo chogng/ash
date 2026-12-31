@@ -1,3 +1,4 @@
+import { loadSheetRuntime } from '../common/sheetRuntime.js';
 import { Lazy } from '../../../../base/common/lazy.js';
 import { subscribeCancellation } from '../../../../base/common/cancellation.js';
 import { office, readOfficePackage } from '../../../../base/browser/officePackage.js';
@@ -180,12 +181,13 @@ async function importXls(bytes: Uint8Array, workers: IWebWorkerService, signal: 
 		createWorker: () => new Worker(new URL('./xlsImportWorkerMain.ts', import.meta.url), { type: 'module', name: 'ash-xls-import' }),
 	}));
 	using cancel = subscribeCancellation(signal, () => worker.dispose());
-	const names = await worker.proxy.$open(bytes).catch(invalid);
+	const names = await worker.proxy.$open(bytes, await loadSheetRuntime()).catch(invalid);
 	return await readWorksheets(names, signal, choose, name => worker.proxy.$worksheet(name).catch(invalid));
 }
 
 export async function importExcel(bytes: Uint8Array, owner: Document, signal: AbortSignal, choose: ExcelSheetPicker, extension: 'xlsx' | 'xlsm' = 'xlsx') {
 	const pkg = await readOfficePackage(bytes, owner, signal, invalid, { discardVba: extension === 'xlsm' }).catch(invalid);
+	await loadSheetRuntime();
 	const { document, rels, parse } = pkg;
 	if (document.documentElement.namespaceURI !== ns || document.documentElement.localName !== 'workbook') return invalid();
 	const sheets = new Map<string, string>();

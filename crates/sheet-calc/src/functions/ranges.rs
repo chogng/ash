@@ -1,5 +1,5 @@
 //! Shared input snapshots for lookups and conditional aggregates. Keep the
-//! rectangular shape for INDEX, VLOOKUP and the host's array ABI.
+//! rectangular shape for INDEX, VLOOKUP and HLOOKUP.
 use crate::Value;
 use crate::Value::Array;
 use crate::Value::Number;
@@ -16,15 +16,6 @@ pub(crate) enum Arg {
 }
 
 impl Arg {
-    pub(crate) fn into_value(self) -> Value {
-        match self {
-            Self::Value(v) => v,
-            Self::Range(r) => Array(Rc::new(
-                r.values.chunks(r.width).map(<[_]>::to_vec).collect(),
-            )),
-        }
-    }
-
     pub(super) fn scalar(&self) -> Option<&Value> {
         match self {
             Self::Value(v) if !matches!(v, Array(_)) => Some(v),

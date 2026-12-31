@@ -7,8 +7,12 @@ const cssModule = /\.css(?:\?inline)?$/;
 
 export const resolve: ResolveHookSync = (specifier, context, nextResolve) => {
 	// Incremental test output relocates source modules. Generated WASM stays at the repository root.
-	const binding = /^(?:\.\.\/)+(\.build\/canvas\/web\/ash_canvas(?:_runtime)?\.js)$/.exec(specifier);
-	if (binding) return { shortCircuit: true, url: new URL('../../' + binding[1], import.meta.url).href };
+	const binding = /^(?:\.\.\/)+(\.build\/(?:canvas\/web\/ash_canvas(?:_runtime)?|sheet-calc\/web\/ash_sheet_calc)\.js)$/.exec(specifier);
+	if (binding) {
+		const url = new URL('../../' + binding[1], import.meta.url);
+		if (binding[1].endsWith('/ash_sheet_calc.js')) url.search = 'node';
+		return { shortCircuit: true, url: url.href };
+	}
 	if (specifier.startsWith('ash:editor/')) {
 		specifier = pathToFileURL(resolvePath(process.env.ASH_UNIT_TEST_OUTPUT_DIRECTORY ?? resolvePath(import.meta.dirname, '../../.build/desktop/test'), 'src/ash', specifier.slice('ash:editor/'.length))).href;
 	}
@@ -22,6 +26,17 @@ export const resolve: ResolveHookSync = (specifier, context, nextResolve) => {
 };
 
 export const load: LoadHookSync = (url, context, nextLoad) => {
+	if (url.endsWith('/.build/sheet-calc/web/ash_sheet_calc.js?node')) {
+		// Synchronous model tests run without the browser editor's async open step.
+		return {
+			format: 'module', shortCircuit: true,
+			source: `import { readFileSync } from 'node:fs';
+				import { initSync } from './ash_sheet_calc.js';
+				export * from './ash_sheet_calc.js';
+				export { default } from './ash_sheet_calc.js';
+				initSync({ module: readFileSync(new URL('./ash_sheet_calc_bg.wasm', import.meta.url)) });`,
+		};
+	}
 	if (url.endsWith('/.build/canvas/web/ash_canvas_runtime.js')) {
 		// Node's fetch does not support the file URL used by the generated browser initializer.
 		return {

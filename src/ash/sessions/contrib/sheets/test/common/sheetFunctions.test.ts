@@ -35,6 +35,18 @@ test('Completion prioritizes frequent names, limits single letters and supports 
 	assert.deepEqual(suggestFunctions('A1'), []);
 });
 
+test('Volatile calculations stay local and retain their values within a revision', () => {
+	const calc = new SheetCalculation([['=RAND()', '=RANDBETWEEN(1,3)', '=TODAY()', '=NOW()']]);
+	assert.equal(calc.workerSafe, false);
+	const random = calc.display(0, 0);
+	assert.ok(Number(random) >= 0 && Number(random) <= 1);
+	assert.equal(calc.display(0, 0), random);
+	assert.ok(['1', '2', '3'].includes(calc.display(0, 1)));
+	const day = Number(calc.display(0, 2));
+	assert.ok(Number.isInteger(day) && day > 0);
+	assert.ok(Number(calc.display(0, 3)) >= day);
+});
+
 function evaluate(expression: string): string {
 	return new SheetCalculation([['2', 'east', '=' + expression], ['4', 'west'], ['6', 'east']]).display(0, 2);
 }
@@ -79,6 +91,72 @@ test('Dated cash flows converge for a one-year return and reject unsolvable date
 	assert.equal(invalid.display(0, 2), '#NUM!');
 });
 
+test('Sample and population statistics preserve range, alias and error semantics', () => {
+	for (const name of ['STDEV', 'STDEV.S', 'VAR', 'VAR.S']) {
+		assert.equal(evaluate(name + '(A1:A3)'), name.startsWith('VAR') ? '4' : '2');
+		assert.equal(evaluate(name + '(A1:B3,D1,TRUE,"9")'), name.startsWith('VAR') ? '4' : '2');
+		assert.equal(evaluate(name + '(A1)'), '#NUM!');
+		assert.equal(evaluate(name + '(B1:B3)'), '0');
+		assert.equal(evaluate(name + '(A1,1/0)'), '#DIV/0!');
+	}
+	for (const name of ['STDEV.P', 'STDEVP', 'VAR.P', 'VARP']) {
+		assert.equal(evaluate(name + '(A1,4)'), '1');
+		assert.equal(evaluate(name + '(A1)'), '0');
+		assert.equal(evaluate(name + '(B1:B3)'), '#NUM!');
+	}
+	assert.equal(evaluate('VAR.S(1000000000001,1000000000002,1000000000003)'), '1');
+	assert.equal(evaluate('STDEV.S(FILTER(A1:A3,A1:A3>0))'), '2');
+	assert.equal(evaluate('CORREL(A1:A3,A1:A3*-1)'), '-1');
+	assert.equal(evaluate('CORREL(A1:A3*1E100,A1:A3*1E100)'), '1');
+	assert.equal(evaluate('CORREL(A1:A3,B1:B3)'), '#VALUE!');
+	assert.equal(evaluate('CORREL(A1:A3,A1:A2)'), '#NUM!');
+	assert.equal(evaluate('CORREL(A1:A3,A1:A3*0)'), '#NUM!');
+	assert.equal(evaluate('VAR.S(D1:D999999)'), '#NUM!');
+});
+
+test('Excel payment timing and normal probabilities work during synchronous calculation', () => {
+	assert.equal(evaluate('ROUND(PMT(0.08/12,10,10000),2)'), '-1037.03');
+	assert.equal(evaluate('ROUND(PMT(0.08/12,10,10000,,1),2)'), '-1030.16');
+	assert.equal(evaluate('NORMSDIST(0)'), '0.5');
+	assert.equal(evaluate('NORM.S.DIST(0,FALSE)'), '0.398942280401433');
+	assert.ok(Math.abs(Number(evaluate('NORM.DIST(-10,0,1,TRUE)')) / 7.61985302416047e-24 - 1) < 2e-14);
+	assert.ok(Math.abs(Number(evaluate('ERFC(10)')) / 2.088487583762545e-45 - 1) < 2e-14);
+});
+
+test('Symmetric beta distributions compare exactly at the midpoint', () => {
+	assert.equal(evaluate('BETADIST(0.5,2,2)=0.5'), 'TRUE');
+	assert.equal(evaluate('BETA.DIST(6,4,4,TRUE,2,10)=0.5'), 'TRUE');
+	assert.equal(evaluate('BETADIST(0.5,0,0)'), '#NUM!');
+	assert.equal(evaluate('BETA.DIST(0.5,2,2,FALSE)'), '1.5');
+});
+
+test('Student t probabilities and densities retain precision across both tails', () => {
+	for (const [expr, expected] of [
+		['T.DIST(1,5,TRUE)', 0.8183912661754387],
+		['T.DIST(-1,5,TRUE)', 0.1816087338245613],
+		['T.DIST.RT(1,5)', 0.1816087338245613],
+		['T.DIST.2T(1,5)', 0.3632174676491226],
+		['T.DIST(1,2,TRUE)', 0.5 + 0.5 / Math.sqrt(3)],
+		['T.DIST(60,1,TRUE)', 0.994695326367377],
+		['T.DIST(8,3,FALSE)', 0.000736906520946927],
+	] as const) {
+		assert.ok(Math.abs(Number(evaluate(expr)) - expected) < 1e-14, expr);
+	}
+	assert.ok(Number(evaluate('T.DIST(-10000,5,TRUE)')) > 0);
+	assert.equal(evaluate('T.DIST(1,0,TRUE)'), '#NUM!');
+});
+
+test('Function argument limits apply before expensive loops and allocations', () => {
+	for (const expr of ['GAMMA.DIST(1,1E9,1,TRUE)', 'POISSON.DIST(1E9,1,TRUE)', 'CHISQ.DIST(2,1E9,TRUE)',
+		'BINOM.INV(1E9,0.25,0.5)', 'BITLSHIFT(1,1E9)', 'BASE(1,2,1E9)', 'WORKDAY(45000,1E9)', 'ROMAN(1E9)']) {
+		assert.equal(evaluate(expr), '#NUM!', expr);
+	}
+	assert.equal(evaluate('IFERROR(SUBSTITUTE("aaa","a",REPT("x",12000)),"large")'), 'large');
+	assert.equal(evaluate('MATCH("v",B1:B2,1)'), '1');
+	assert.equal(evaluate('ERROR.TYPE(NA())'), '7');
+	assert.equal(evaluate('ERROR.TYPE(C1)'), '#CYCLE!');
+});
+
 test('Fill, snapshots and structural edits preserve function names and quoted addresses', () => {
 	const formula = '=IF(LOG10(B1)>1,"A1:C2","no")';
 	assert.equal(translateFormula(formula, 1, 1), '=IF(LOG10(C2)>1,"A1:C2","no")');
@@ -113,6 +191,11 @@ test('Filtered and sorted arrays flow through nested calls and spill without cha
 	assert.equal(evaluate('FILTER(A1:A3,A1:A2>0)'), '#VALUE!');
 	assert.equal(evaluate('LET(x,A1:A3,SUM(FILTER(x,x>2)))'), '10');
 	assert.equal(evaluate('INDEX(SPLIT("first,second",","),1,2)'), 'second');
+	assert.equal(evaluate('INDEX(SORT(A1:B3,2),2,1)'), '6');
+	assert.equal(evaluate('INDEX(SORT(A1:B3,1,-1),2,2)'), 'west');
+	assert.equal(evaluate('SORT(A1:B3,3)'), '#VALUE!');
+	assert.equal(evaluate('SORT(A1:B3,1,0)'), '#VALUE!');
+	assert.equal(evaluate('SORT(A1:B3,4,1,TRUE)'), '#VALUE!');
 	assert.equal(evaluate('SORTN(A1:A3,1,0,2)'), '#VALUE!');
 });
 

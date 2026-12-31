@@ -1,51 +1,98 @@
 use super::Answer;
+use super::arrays::shape;
 use super::error;
+use super::round;
+use super::scalar::NumericResult;
+use crate::Result;
 use crate::Value;
 
-// Match decimal exponent shifting. Multiplication by a binary scale can
-// move 1.005 just below 100.5. Reparse only near a rounding boundary.
-pub(crate) fn round(name: &str, n: f64, places: f64) -> Option<f64> {
-    if places.fract() != 0. || places.abs() > 15. {
-        return None;
+pub(super) fn factorial(n: f64) -> NumericResult {
+    if !(0.0..171.).contains(&n) {
+        return Err("#NUM!");
     }
-    let value = n.abs();
-    if value == 0. {
-        return Some(n);
+    Ok((2..=n as u32).map(f64::from).product())
+}
+
+pub(super) fn arrangements(args: &[f64], combinations: bool) -> NumericResult {
+    let (n, k) = (args[0].trunc(), args[1].trunc());
+    if args[0] < 0. || args[1] < 0. || k > n {
+        return Err("#NUM!");
     }
-    if !(1e-6..1e21).contains(&value) {
-        return None;
+    // Avoid overflowing n! for small selections from a large set. Each
+    // factor in the shorter binomial product is at least two.
+    let count = if combinations { k.min(n - k) } else { k };
+    if count > 1024. {
+        return Err("#NUM!");
     }
-    let scale = 10u64.pow(places.abs() as u32) as f64;
-    let mut shifted = if places >= 0. {
-        value * scale
-    } else {
-        value / scale
-    };
-    if shifted >= 1e21 {
-        return None;
+    let mut result = 1.;
+    for i in 1..=count as u32 {
+        let x = f64::from(i);
+        result *= if combinations {
+            (n - count + x) / x
+        } else {
+            n - (x - 1.)
+        };
     }
-    let fraction = shifted.fract();
-    let distance = if name == "ROUND" {
-        (fraction - 0.5).abs()
-    } else {
-        fraction.min(1. - fraction)
-    };
-    if distance <= shifted * f64::EPSILON * 2. {
-        shifted = format!("{value}e{}", places as i32).parse().ok()?;
+    Ok(result)
+}
+
+fn common(args: &[Value], least: bool) -> Result<f64> {
+    let mut acc = if least { 1u64 } else { 0 };
+    for value in args.iter().flat_map(Value::cells) {
+        let n = value.number()?;
+        if !(0.0..9007199254740992.).contains(&n) {
+            return Err("#NUM!".into());
+        }
+        let (mut a, mut b) = (acc, n as u64);
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
+        acc = if least && a != 0 {
+            (acc / a)
+                .checked_mul(n as u64)
+                .filter(|&n| n < 1 << 53)
+                .ok_or("#NUM!")?
+        } else {
+            a
+        };
     }
-    let integer = match name {
-        "ROUNDUP" => shifted.ceil(),
-        "ROUNDDOWN" => shifted.floor(),
-        _ => shifted.round(),
-    };
-    let result = if integer >= 9_007_199_254_740_992. {
-        format!("{integer}e{}", -(places as i32)).parse().ok()?
-    } else if places >= 0. {
-        integer / scale
-    } else {
-        integer * scale
-    };
-    Some(result.copysign(n))
+    Ok(acc as f64)
+}
+
+fn products(name: &str, args: &[Value]) -> Result<f64> {
+    let len = args[0].len();
+    if args
+        .iter()
+        .any(|a| a.len() != len || name == "SUMPRODUCT" && shape(a) != shape(&args[0]))
+    {
+        return Err(if name == "SUMPRODUCT" {
+            "#VALUE!"
+        } else {
+            "#N/A"
+        }
+        .into());
+    }
+    let mut total = 0.;
+    for i in 0..len {
+        if name == "SUMPRODUCT" {
+            total += args
+                .iter()
+                .map(|v| match v.at(i) {
+                    Value::Number(n) => *n,
+                    _ => 0.,
+                })
+                .product::<f64>();
+        } else {
+            let x = args[0].at(i).number()?;
+            let y = args[1].at(i).number()?;
+            total += match name {
+                "SUMX2MY2" => x * x - y * y,
+                "SUMX2PY2" => x * x + y * y,
+                _ => (x - y).powi(2),
+            };
+        }
+    }
+    Ok(total)
 }
 
 pub(super) fn evaluate(name: &str, args: &[Value]) -> Answer {
@@ -53,15 +100,7 @@ pub(super) fn evaluate(name: &str, args: &[Value]) -> Answer {
     let places = || if args.len() == 1 { Some(0.) } else { arg(1) };
     let result = match name {
         "ROUND" | "ROUNDUP" | "ROUNDDOWN" => round(name, arg(0)?, places()?)?,
-        "TRUNC" => {
-            let n = arg(0)?;
-            let digits = places()?;
-            if digits.fract() != 0. || digits.abs() > 15. {
-                return None;
-            }
-            let scale = 10f64.powi(digits as i32);
-            (n * scale).trunc() / scale
-        }
+        "TRUNC" => round("ROUNDDOWN", arg(0)?, places()?)?,
         "INT" => arg(0)?.floor(),
         "SIGN" => {
             let n = arg(0)?;
@@ -76,15 +115,29 @@ pub(super) fn evaluate(name: &str, args: &[Value]) -> Answer {
             }
             result
         }
-        "MOD" => {
-            let (n, d) = (arg(0)?, arg(1)?);
-            if d == 0. {
-                return error("#DIV/0!");
+        "GCD" | "LCM" => return Some(common(args, name == "LCM").map(Value::Number)),
+        "SUMSQ" => {
+            let mut total = 0.;
+            for v in args.iter().flat_map(Value::cells) {
+                total += v.number().ok()?.powi(2);
             }
-            if n < 0. || d < 0. {
-                return None;
+            total
+        }
+        "SUMPRODUCT" | "SUMX2MY2" | "SUMX2PY2" | "SUMXMY2" => {
+            return Some(products(name, args).map(Value::Number));
+        }
+        "MMULT" => {
+            let [Value::Array(x), Value::Array(y)] = args else {
+                return error("#VALUE!");
+            };
+            if x[0].len() != y.len() {
+                return error("#VALUE!");
             }
-            n % d
+            let mut total = 0.;
+            for (a, b) in x[0].iter().zip(y.iter()) {
+                total += a.number().ok()? * b[0].number().ok()?;
+            }
+            total
         }
         "PRODUCT" => {
             let mut product = None;
@@ -94,15 +147,6 @@ pub(super) fn evaluate(name: &str, args: &[Value]) -> Answer {
                 }
             }
             product.unwrap_or(0.)
-        }
-        "NPV" => {
-            let mut values = args.iter().flat_map(Value::cells);
-            let base = 1. + values.next()?.number().ok()?;
-            let mut total = 0.;
-            for (i, value) in values.enumerate() {
-                total += value.number().ok()? / base.powf((i + 1) as f64);
-            }
-            total
         }
         _ => return None,
     };

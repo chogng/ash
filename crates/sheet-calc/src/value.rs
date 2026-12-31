@@ -54,10 +54,7 @@ impl Value {
     pub(crate) fn text(&self) -> String {
         match self {
             Self::Text(t) => t.to_string(),
-            Self::Number(n) if *n == 0. => "0".to_string(),
-            Self::Number(n) if n.abs() >= 1e21 => format!("{n:e}").replace('e', "e+"),
-            Self::Number(n) if n.abs() < 1e-6 => format!("{n:e}"),
-            Self::Number(n) => n.to_string(),
+            Self::Number(n) => ryu_js::Buffer::new().format(*n).to_owned(),
             Self::Bool(v) => v.to_string(),
             Self::Empty | Self::Array(_) => String::new(),
         }

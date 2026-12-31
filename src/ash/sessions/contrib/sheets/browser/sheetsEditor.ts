@@ -1,3 +1,4 @@
+import { loadSheetRuntime } from '../common/sheetRuntime.js';
 import { cellName } from '../common/sheetCells.js';
 import type { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../base/common/observable.js';
@@ -14,8 +15,10 @@ export class SheetsEditor extends ArtifactDraftEditor<SheetEditorWidget> {
 	protected override readonly versions = workbookVersions;
 	private readonly worker = this.instantiation.get(ISheetWorkerStartup);
 
-	override setInput(input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
+	override async setInput(input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
 		this.worker.prepare();
+		await loadSheetRuntime();
+		if (signal.aborted) return;
 		return super.setInput(input, signal);
 	}
 

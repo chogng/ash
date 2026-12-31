@@ -8,13 +8,14 @@ use crate::Result;
 use crate::Value;
 use crate::formula::Expr;
 use crate::formula::parse;
-use crate::functions::Arg;
 use crate::functions::Range;
+use crate::functions::Reduction;
 use crate::graph::Graph;
 use crate::wire::Batch;
 use crate::wire::Column;
 use crate::wire::Delta;
 use crate::wire::Input;
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -46,7 +47,15 @@ struct Cell {
 }
 
 type Coord = (usize, usize);
-type Spills = HashMap<Coord, (usize, Value)>;
+type Spills = BTreeMap<Coord, (usize, Value)>;
+type InputReader = Box<dyn Fn(usize, usize, f64) -> Result<f64>>;
+
+#[derive(Default, PartialEq, Eq)]
+enum Output {
+    #[default]
+    Delta,
+    OnDemand,
+}
 
 #[derive(Default)]
 pub struct Sheet {
@@ -66,6 +75,10 @@ pub struct Sheet {
     spill: Spills,
     footprints: HashMap<usize, Area>,
     old_spills: HashMap<Coord, Option<Value>>,
+    output: Output,
+    input: Option<InputReader>,
+    volatile: BTreeSet<usize>,
+    pending: usize,
     queue: Vec<usize>,
     cursor: usize,
     touched: Vec<usize>,
@@ -76,7 +89,7 @@ pub struct Sheet {
 
 impl Sheet {
     fn touch(&mut self, key: usize) {
-        if !self.cells[key].touched {
+        if self.output == Output::Delta && !self.cells[key].touched {
             self.touched.push(key);
             self.cells[key].touched = true;
         }
@@ -97,9 +110,17 @@ impl Sheet {
     }
 
     fn rebuild(&mut self, reset_graph: bool) {
-        for (coord, (_, value)) in self.spill.drain() {
-            self.old_spills.insert(coord, Some(value));
+        for (coord, (_, value)) in std::mem::take(&mut self.spill) {
+            if self.output == Output::Delta {
+                self.old_spills.insert(coord, Some(value));
+            }
         }
+        self.queue.clear();
+        self.arrays.clear();
+        self.retry.clear();
+        self.volatile.clear();
+        self.cursor = 0;
+        self.pending = 0;
         self.footprints.clear();
         self.height = self.rows;
         self.width = self.cols;
@@ -112,6 +133,7 @@ impl Sheet {
             }
             if cell.formula.is_some() {
                 cell.state = State::Dirty;
+                self.pending += 1;
                 self.queue.push(key);
                 if cell.array {
                     self.arrays.insert(key);
@@ -123,7 +145,7 @@ impl Sheet {
     /// Apply one complete input transaction. Calls to step may yield between
     /// formulas, but a second transaction cannot observe the intermediate graph.
     pub fn begin(&mut self, packet: &[u8], functions: &dyn Functions) -> Result<()> {
-        if !self.queue.is_empty() || !self.touched.is_empty() {
+        if self.output == Output::Delta && (!self.queue.is_empty() || !self.touched.is_empty()) {
             return Err("Pending calculation".into());
         }
         let mut batch = Batch::new(packet)?;
@@ -181,15 +203,39 @@ impl Sheet {
         // If most templates moved, clearing the graph in bulk costs less
         // than removing the old edges individually during evaluation.
         reset_graph |= moved_columns > shared_columns / 2;
+        self.passes = 0;
         let mut changed = Vec::new();
         let mut literals_only = true;
+        if !rebuild && self.output == Output::OnDemand {
+            // Visible cells may have been read ahead of the background cursor.
+            // Retain the unread work. Bound stale queue entries after repeated edits.
+            if self.pending == 0 {
+                self.queue.clear();
+                self.cursor = 0;
+            } else if self.queue.len() > self.cells.len() * 2 {
+                self.queue.clear();
+                self.cursor = 0;
+                self.queue.extend(
+                    self.cells
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, c)| (c.state == State::Dirty).then_some(i)),
+                );
+            }
+            changed.extend(std::mem::take(&mut self.volatile));
+        }
         while let Some((key, input)) = batch.next_cell()? {
             let cell = &mut self.cells[key];
             let was_formula = cell.formula.is_some();
             if was_formula && !rebuild {
+                if cell.state == State::Dirty {
+                    self.pending -= 1;
+                    self.arrays.remove(&key);
+                }
                 self.graph.replace(key, &cell.reads, &[]);
                 cell.reads.clear();
             }
+            cell.state = State::Ready;
             match input {
                 Input::Shared(column) => {
                     let (program, array) =
@@ -230,6 +276,7 @@ impl Sheet {
         if rebuild {
             self.rebuild(reset_graph);
         } else if literals_only
+            && self.output == Output::Delta
             && changed.len() * 8 >= self.cells.len()
             && self.footprints.is_empty()
             && self
@@ -244,6 +291,7 @@ impl Sheet {
             for (key, cell) in self.cells.iter_mut().enumerate() {
                 if cell.formula.is_some() {
                     cell.state = State::Dirty;
+                    self.pending += 1;
                     self.queue.push(key);
                     if cell.array {
                         self.arrays.insert(key);
@@ -288,6 +336,7 @@ impl Sheet {
             }
             if cell.formula.is_some() {
                 cell.state = State::Dirty;
+                self.pending += 1;
                 self.queue.push(key);
                 if cell.array {
                     self.arrays.insert(key);
@@ -308,7 +357,9 @@ impl Sheet {
                             continue;
                         }
                         if let Some((_, value)) = self.spill.remove(&(r, c)) {
-                            self.old_spills.entry((r, c)).or_insert(Some(value));
+                            if self.output == Output::Delta {
+                                self.old_spills.entry((r, c)).or_insert(Some(value));
+                            }
                             self.graph.readers(r, c, &mut changed);
                         }
                     }
@@ -333,30 +384,79 @@ impl Sheet {
         }
     }
 
-    /// Returns true when all scalar and spill passes have settled.
-    pub fn step(&mut self, functions: &dyn Functions, limit: usize) -> bool {
-        for _ in 0..limit {
-            self.budget = LIMIT * 2;
-            if let Some(key) = self.arrays.pop_first() {
+    /// Synchronous readers consume individual values and may edit the sheet
+    /// between steps. No publication buffer or second copy of results is needed.
+    pub fn on_demand(input: Option<InputReader>) -> Self {
+        Self {
+            output: Output::OnDemand,
+            input,
+            ..Self::default()
+        }
+    }
+
+    pub fn pending(&self) -> usize {
+        self.pending.max(usize::from(!self.retry.is_empty()))
+    }
+
+    pub fn dimensions(&self) -> (usize, usize) {
+        (self.height, self.width)
+    }
+
+    pub fn spilled_columns(&self, row: usize) -> impl Iterator<Item = usize> + '_ {
+        self.spill
+            .range((row, 0)..=(row, usize::MAX))
+            .map(|(&(.., col), _)| col)
+    }
+
+    fn advance_arrays(&mut self, functions: &dyn Functions) -> bool {
+        if let Some(key) = self.arrays.pop_first() {
+            if self.cells[key].state == State::Dirty {
                 if self.passes >= 128 {
                     self.cells[key].state = State::Ready;
+                    self.pending -= 1;
                     self.cells[key].value = Some(Err("#CYCLE!".into()));
                     self.touch(key);
                 } else {
+                    self.budget = LIMIT * 2;
                     let _ = self.read(key, functions);
                 }
-            } else if !self.retry.is_empty() {
-                self.passes += 1;
-                let keys = std::mem::take(&mut self.retry);
-                self.invalidate(keys);
-            } else if self.cursor < self.queue.len() {
-                let key = self.queue[self.cursor];
-                self.cursor += 1;
-                if self.cells[key].state == State::Dirty {
-                    let _ = self.read(key, functions);
-                }
-            } else {
+            }
+        } else if !self.retry.is_empty() {
+            self.passes += 1;
+            let keys = std::mem::take(&mut self.retry);
+            self.invalidate(keys);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// Settle spill anchors before a synchronous read, including a blank cell
+    /// requested before the owner of its spill. Leave unrelated scalars lazy.
+    pub fn prepare_arrays(&mut self, functions: &dyn Functions) {
+        while self.advance_arrays(functions) {}
+    }
+
+    pub fn value(&mut self, row: usize, column: usize, functions: &dyn Functions) -> Result<Value> {
+        self.prepare_arrays(functions);
+        self.budget = LIMIT * 2;
+        self.read_at(row, column, functions)
+    }
+
+    /// Returns true when all scalar and spill passes have settled.
+    pub fn step(&mut self, functions: &dyn Functions, limit: usize) -> bool {
+        for _ in 0..limit {
+            if self.advance_arrays(functions) {
+                continue;
+            }
+            if self.cursor >= self.queue.len() {
                 return true;
+            }
+            let key = self.queue[self.cursor];
+            self.cursor += 1;
+            if self.cells[key].state == State::Dirty {
+                self.budget = LIMIT * 2;
+                let _ = self.read(key, functions);
             }
         }
         false
@@ -412,7 +512,15 @@ impl Sheet {
         self.budget -= 1;
         let cell = &mut self.cells[key];
         match cell.state {
-            State::Ready => return cell.value.clone().unwrap_or(Ok(Value::Empty)),
+            State::Ready => {
+                if let Some(input) = &self.input
+                    && cell.formula.is_none()
+                    && let Some(Ok(Value::Number(n))) = &cell.value
+                {
+                    return input(key / self.cols, key % self.cols, *n).map(Value::Number);
+                }
+                return cell.value.clone().unwrap_or(Ok(Value::Empty));
+            }
             State::Computing => return Err("#CYCLE!".into()),
             State::Dirty => {}
         }
@@ -432,7 +540,8 @@ impl Sheet {
                     reads: &mut reads,
                     locals: Vec::new(),
                 };
-                let value = if let Some(code) = &program.numeric
+                let value = if frame.sheet.input.is_none()
+                    && let Some(code) = &program.numeric
                     && let Some(number) = frame.numeric(code)
                 {
                     Ok(Value::Number(number))
@@ -463,6 +572,7 @@ impl Sheet {
         reads.clear();
         self.scratch_reads = reads;
         cell.state = State::Ready;
+        self.pending -= 1;
         cell.value = Some(result.clone());
         self.touch(key);
         result
@@ -549,7 +659,9 @@ impl Sheet {
                     continue;
                 }
                 let point = (top + dy, left + dx);
-                self.old_spills.entry(point).or_insert(None);
+                if self.output == Output::Delta {
+                    self.old_spills.entry(point).or_insert(None);
+                }
                 self.spill.insert(point, (key, value.clone()));
                 let offset = self.retry.len();
                 self.graph.readers(point.0, point.1, &mut self.retry);
@@ -573,41 +685,6 @@ struct Frame<'a> {
     offset: usize,
     reads: &'a mut Vec<Area>,
     locals: Vec<Value>,
-}
-
-#[derive(Default)]
-struct Aggregate {
-    count: usize,
-    total: f64,
-    min: f64,
-    max: f64,
-}
-
-impl Aggregate {
-    fn add(&mut self, v: &Value) {
-        match v {
-            Value::Number(n) => {
-                self.min = if self.count == 0 {
-                    *n
-                } else {
-                    self.min.min(*n)
-                };
-                self.max = if self.count == 0 {
-                    *n
-                } else {
-                    self.max.max(*n)
-                };
-                self.total += n;
-                self.count += 1;
-            }
-            Value::Array(rows) => {
-                for cell in rows.iter().flatten() {
-                    self.add(cell);
-                }
-            }
-            _ => {}
-        }
-    }
 }
 
 impl Frame<'_> {
@@ -672,7 +749,27 @@ impl Frame<'_> {
         }
     }
 
+    fn visit(&mut self, args: &[Expr], mut add: impl FnMut(&Value)) -> Result<()> {
+        for arg in args {
+            if let Expr::Read(a) = arg {
+                let a = self.area(*a);
+                self.reads.push(a);
+                for r in a.top..=a.bottom.min(self.sheet.height - 1) {
+                    for c in a.left..=a.right.min(self.sheet.width - 1) {
+                        add(&self.sheet.read_at(r, c, self.functions)?);
+                    }
+                }
+            } else {
+                add(&self.eval(arg)?);
+            }
+        }
+        Ok(())
+    }
+
     fn call(&mut self, name: &str, args: &[Expr]) -> Result<Value> {
+        if matches!(name, "TODAY" | "NOW" | "RAND" | "RANDBETWEEN") {
+            self.sheet.volatile.insert(self.owner);
+        }
         let get = |i: usize| args.get(i).ok_or("#VALUE!");
         match name {
             "ROW" | "COLUMN" | "ISFORMULA" => {
@@ -707,6 +804,21 @@ impl Frame<'_> {
                     Ok(Value::Bool(false))
                 }
             }
+            "ERROR.TYPE" => {
+                let Err(error) = self.eval(get(0)?) else {
+                    return Err("#N/A".into());
+                };
+                if &*error == "#CYCLE!" {
+                    return Err(error);
+                }
+                [
+                    "#NULL!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#N/A",
+                ]
+                .iter()
+                .position(|&s| s == &*error)
+                .map(|i| Value::Number((i + 1) as f64))
+                .ok_or_else(|| "#N/A".into())
+            }
             "IFERROR" | "IFNA" | "ISNA" | "ISERROR" | "ISERR" => match self.eval(get(0)?) {
                 Ok(v) => Ok(if name.starts_with("IS") {
                     Value::Bool(false)
@@ -730,66 +842,38 @@ impl Frame<'_> {
                     ))
                 }
             },
-            "SUM" | "COUNT" | "MIN" | "MAX" | "AVERAGE" => {
-                let mut acc = Aggregate::default();
-                for arg in args {
-                    if let Expr::Read(a) = arg {
-                        let a = self.area(*a);
-                        self.reads.push(a);
-                        for r in a.top..=a.bottom.min(self.sheet.height - 1) {
-                            for c in a.left..=a.right.min(self.sheet.width - 1) {
-                                acc.add(&self.sheet.read_at(r, c, self.functions)?);
-                            }
-                        }
-                    } else {
-                        acc.add(&self.eval(arg)?);
-                    }
+            _ if let Some(mut reduction) = Reduction::new(name) => {
+                if reduction.uses_moments()
+                    && args
+                        .iter()
+                        .any(|arg| matches!(arg, Expr::Read(a) if a.size()>LIMIT))
+                {
+                    return Err("#NUM!".into());
                 }
-                Ok(Value::Number(match name {
-                    "COUNT" => acc.count as f64,
-                    "MIN" => acc.min,
-                    "MAX" => acc.max,
-                    "AVERAGE" if acc.count == 0 => return Err("#DIV/0!".into()),
-                    "AVERAGE" => acc.total / acc.count as f64,
-                    _ => acc.total,
-                }))
+                self.visit(args, |value| reduction.add(value))?;
+                reduction.result()
             }
-            "SIN" | "SQRT" | "ABS" => {
-                let arg = self.eval(get(0)?)?;
-                if let Value::Number(n) = arg {
-                    return Ok(Value::Number(match name {
-                        "SQRT" if n < 0. => return Err("#NUM!".into()),
-                        "SQRT" => n.sqrt(),
-                        "ABS" => n.abs(),
-                        _ => n.sin(),
-                    }));
-                }
-                self.functions.call(name, &[arg])
-            }
-            "SUMIF" | "SUMIFS" | "COUNTIF" | "COUNTIFS" | "AVERAGEIF" | "AVERAGEIFS"
-            | "XLOOKUP" | "XMATCH" | "MATCH" | "VLOOKUP" | "INDEX" => {
+            _ if crate::functions::uses_ranges(name) => {
                 let inputs = args
                     .iter()
                     .map(|arg| self.argument(arg))
                     .collect::<Result<Vec<_>>>()?;
-                if let Some(result) = crate::functions::ranged(name, &inputs) {
-                    return result;
-                }
-                let values = inputs.into_iter().map(Arg::into_value).collect::<Vec<_>>();
-                self.functions.call(name, &values)
+                crate::functions::ranged(name, &inputs).unwrap_or_else(|| Err("#VALUE!".into()))
             }
             _ => {
-                // Short eager calls are common even in non-shared formulas.
-                // Preserve evaluation order and pass the same values to a host fallback.
                 let functions = self.functions;
-                let invoke = |values: &[Value]| {
-                    crate::functions::evaluate(name, values)
-                        .unwrap_or_else(|| functions.call(name, values))
-                };
+                let invoke = |values: &[Value]| crate::functions::eager(functions, name, values);
                 match args {
                     [] => invoke(&[]),
                     [a] => invoke(&[self.eval(a)?]),
                     [a, b] => invoke(&[self.eval(a)?, self.eval(b)?]),
+                    _ if args.len() <= 6 => {
+                        let mut values = [const { Value::Empty }; 6];
+                        for (dst, arg) in values.iter_mut().zip(args) {
+                            *dst = self.eval(arg)?;
+                        }
+                        invoke(&values[..args.len()])
+                    }
                     _ => {
                         let values = args
                             .iter()

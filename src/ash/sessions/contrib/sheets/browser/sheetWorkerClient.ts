@@ -1,3 +1,4 @@
+import { loadSheetRuntime } from '../common/sheetRuntime.js';
 import { runWhenWindowIdle } from '../../../../base/browser/dom.js';
 import { Disposable, MutableDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import type { WorkbookModel } from '../common/workbookModel.js';
@@ -19,7 +20,6 @@ type SheetPort = Pick<IWebWorkerClient<{ $calculate(input: SheetUpdate): Promise
 
 // Only the worksheet codec is domain-specific. Worker RPC owns transfer, failure and disposal.
 export class PackedSheetPort extends Disposable implements SheetPort {
-	private static compilation?: Promise<WebAssembly.Module>;
 	private readonly packets = new SheetPackets();
 	private pending = false;
 	readonly onDidFail: Event<Error>;
@@ -34,13 +34,7 @@ export class PackedSheetPort extends Disposable implements SheetPort {
 
 	private async preload(): Promise<void> {
 		try {
-			const url = new URL('../../../../../../.build/sheet-calc/web/ash_sheet_calc_bg.wasm', import.meta.url);
-			// Module code is immutable. Instances and sheet data still belong to
-			// individual workers, including when several sheets open together.
-			const module = await (PackedSheetPort.compilation ??= WebAssembly.compileStreaming(fetch(url)).catch(error => {
-				PackedSheetPort.compilation = undefined;
-				throw error;
-			}));
+			const module = await loadSheetRuntime();
 			if (!this.isDisposed) await this.client.proxy.$start(module);
 		} catch {
 			if (this.isDisposed) return;

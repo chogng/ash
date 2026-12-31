@@ -1,10 +1,12 @@
+import { previousFunctions } from './previous.mjs';
 // Count catalog calls in an untimed replay. The timed workers stay uninstrumented.
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
-import { formula, previousSheetImports } from './fixtures.mjs';
+import { formula, migrationFamilies, patternFamilies, previousSheetImports, scalarFamilies } from './fixtures.mjs';
 
 const baseline = process.argv.find(arg => arg.startsWith('--baseline='))?.slice('--baseline='.length);
 const count = process.argv.includes('--smoke') ? 4097 : 100_000;
@@ -15,9 +17,11 @@ async function runtime(prior) {
 			contents: "export * from './sheetFunctionRuntime.ts'; export * from './sheetPacket.ts';",
 			resolveDir: common,
 		},
+		nodePaths: prior ? [resolve(prior, 'node_modules')] : [],
 		plugins: prior ? [{
 			name: 'previous-codec',
 			setup(build) {
+				if (existsSync(resolve(prior, 'sheetFunctionRuntime.ts'))) previousFunctions(build, prior);
 				build.onResolve({ filter: /\/sheetTemplates\.js$/ }, () => ({ path: resolve(prior, 'sheetTemplates.ts') }));
 				build.onLoad({ filter: /sheetPacket\.ts$/ }, async () => ({
 					contents: previousSheetImports(await readFile(resolve(prior, 'sheetPacket.ts'), 'utf8')), loader: 'ts',
@@ -30,8 +34,8 @@ async function runtime(prior) {
 	return import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 }
 
-const { calculateFunction, canCalculate, calculationSignatures, readSheetDelta, SheetPackets } = await runtime();
-const PreviousPackets = baseline && (await runtime(baseline)).SheetPackets;
+const currentRuntime = await runtime();
+const oldRuntime = baseline && await runtime(baseline);
 
 async function load(folder) {
 	const url = pathToFileURL(resolve(folder, 'ash_sheet_calc.js'));
@@ -40,7 +44,8 @@ async function load(folder) {
 	return bindings.Worksheet;
 }
 
-function replay(Core, rows, packets) {
+function replay(Core, rows, { calculateFunction, canCalculate, calculationSignatures, readSheetDelta, SheetPackets }) {
+	const packets = new SheetPackets();
 	let accepts = 0, invoke = 0;
 	const sheet = new Core({
 		accepts(name, arity) {
@@ -76,10 +81,11 @@ function replay(Core, rows, packets) {
 const current = await load('.build/sheet-calc/web');
 const previous = baseline && await load(baseline);
 const results = [];
-for (const family of ['linear', 'mixed', 'logic', 'lookup', 'criteria']) {
+const families = process.argv.includes('--patterns') ? patternFamilies : process.argv.includes('--migration') ? migrationFamilies : process.argv.includes('--scalars') ? scalarFamilies : ['linear', 'mixed', 'logic', 'lookup', 'criteria'];
+for (const family of families) {
 	const rows = Array.from({ length: count }, (_, i) => [String(i + 1), formula(family, i, 2)]);
-	const before = previous && replay(previous, rows, new PreviousPackets());
-	const wasm = replay(current, rows, new SheetPackets());
+	const before = previous && replay(previous, rows, oldRuntime);
+	const wasm = replay(current, rows, currentRuntime);
 	for (const phase of [wasm.cold, wasm.inputs]) assert.equal(phase.accepts + phase.invoke, 0, family);
 	results.push({ family, count, before, wasm });
 }

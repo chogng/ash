@@ -419,6 +419,7 @@ export const functionGroups = [
 		],
 	},
 	{
+		financial: true,
 		label: localize({ bundle: 'ash.artifacts', key: 'functionGroup.financial' }, 'Financial'),
 		items: [
 			entry('NPV(rate, value range, …)', localize({ bundle: 'ash.artifacts', key: 'sheetFunction.NPV' }, 'Discounts periodic cash flows to their net present value'), 27),

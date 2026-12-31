@@ -59,7 +59,7 @@ export function updateDynamic(sheet: Worksheet): string | undefined {
 	const inputs: Record<string, string> = {};
 	let output: string | undefined;
 	if (result) {
-		const calculation = SheetCalculation.forSheet(sheet, (at, value) => {
+		using calculation = SheetCalculation.forSheet(sheet, (at, value) => {
 			const key = cellName(at);
 			inputs[key] = dynamic.inputs[key] ?? value;
 			return value;

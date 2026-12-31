@@ -1,3 +1,4 @@
+import { loadSheetRuntime } from '../../common/sheetRuntime.js';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { test } from 'mocha';
@@ -17,9 +18,9 @@ async function read(bytes: Uint8Array, cancel = false) {
 	} finally { dom.window.close(); }
 }
 
-test('XLS import reads a selected binary worksheet with Chinese labels, formats, literal text and merges', () => {
+test('XLS import reads a selected binary worksheet with Chinese labels, formats, literal text and merges', async () => {
 	const reader = new XlsImportWorker();
-	assert.deepEqual(reader.$open(xlsFixture()), ['目录', '销售明细']);
+	assert.deepEqual(reader.$open(xlsFixture(), await loadSheetRuntime()), ['目录', '销售明细']);
 	const result = reader.$worksheet('销售明细');
 	assert.ok('sheet' in result);
 	assert.deepEqual(result.sheet.rows, [['城市', '销量', '增长率', '完成'], ['杭州', '32', '0.125', 'TRUE'], ['', '', '', ''], ['=A1', '', '', '']]);
@@ -29,10 +30,10 @@ test('XLS import reads a selected binary worksheet with Chinese labels, formats,
 	assert.ok(isWorkbook({ sheets: [result.sheet], activeSheet: 0 }));
 });
 
-test('XLS import rejects renamed text and oversized sparse worksheets without importing a partial table', () => {
+test('XLS import rejects renamed text and oversized sparse worksheets without importing a partial table', async () => {
 	const reader = new XlsImportWorker();
-	assert.deepEqual(reader.$open(new TextEncoder().encode('A,B\n1,2')), []);
-	reader.$open(xlsFixture(true));
+	assert.deepEqual(reader.$open(new TextEncoder().encode('A,B\n1,2'), await loadSheetRuntime()), []);
+	reader.$open(xlsFixture(true), await loadSheetRuntime());
 	assert.deepEqual(reader.$worksheet('销售明细'), { error: 'size' });
 	assert.deepEqual(reader.$worksheet('unknown'), { error: 'invalid' });
 });

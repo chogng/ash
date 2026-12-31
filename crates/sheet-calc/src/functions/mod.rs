@@ -1,15 +1,30 @@
-//! Eager functions receive evaluated arguments. None delegates the original
-//! arguments to the host when its coercion or locale rules are needed.
+//! Shared eager kernels for the foreground and the worksheet interpreter.
+mod arrays;
+mod bonds;
 mod criteria;
 mod dates;
+mod decimal;
+mod distributions;
+mod engineering;
+mod financial;
 mod lookup;
 mod numeric;
+mod pattern;
 mod ranges;
+mod samples;
+mod scalar;
+mod statistics;
 mod text;
+mod units;
 
-pub(crate) use self::numeric::round;
+pub(crate) use self::decimal::round;
 pub(crate) use self::ranges::Arg;
 pub(crate) use self::ranges::Range;
+pub(crate) use self::scalar::Annuity;
+pub(crate) use self::scalar::CashFlow;
+pub(crate) use self::scalar::ScalarFn;
+pub(crate) use self::statistics::Moments;
+pub(crate) use self::statistics::Reduction;
 use crate::Result;
 use crate::Value;
 use crate::Value::Array;
@@ -51,6 +66,35 @@ impl Value {
     }
 }
 
+pub(crate) fn eager(host: &dyn crate::Functions, name: &str, args: &[Value]) -> Result<Value> {
+    let value = match name {
+        "TODAY" | "NOW" | "RAND" | "RANDBETWEEN" => dates::volatile(name, args),
+        "DATE" | "DATEVALUE" | "DATEDIF" | "DAY" | "HOUR" | "MINUTE" | "SECOND" | "MONTH"
+        | "YEAR" | "DAYS" | "DAYS360" | "EDATE" | "EOMONTH" | "TIME" | "TIMEVALUE" | "WEEKDAY"
+        | "ISOWEEKNUM" | "WEEKNUM" | "NETWORKDAYS" | "NETWORKDAYS.INTL" | "WORKDAY"
+        | "WORKDAY.INTL" | "EPOCHTODATE" | "TO_DATE" | "YEARFRAC" => {
+            dates::calculate(host, name, args).map(Number)
+        }
+        "DGET" | "DAVERAGE" | "DCOUNT" | "DCOUNTA" | "DMAX" | "DMIN" | "DPRODUCT" | "DSTDEV"
+        | "DSTDEVP" | "DSUM" | "DVAR" | "DVARP" => criteria::database(name, args),
+        "FILTER" | "SORT" | "SORTN" | "SPLIT" | "CHOOSECOLS" | "CHOOSEROWS" | "TAKE" | "DROP" => {
+            arrays::evaluate(name, args)
+        }
+        "REGEXMATCH" | "REGEXEXTRACT" | "REGEXREPLACE" => pattern::evaluate(name, args),
+        "ISURL" => {
+            Ok(Bool(url::Url::parse(&args[0].text()).is_ok_and(|url| {
+                url.host_str().is_some_and(|host| !host.is_empty())
+            })))
+        }
+        "CONVERT" => units::convert(args).map(Number),
+        _ => evaluate(name, args).unwrap_or_else(|| host.call(name, args)),
+    }?;
+    if matches!(value, Number(n) if !n.is_finite()) {
+        return Err("#NUM!".into());
+    }
+    Ok(value)
+}
+
 pub(crate) fn evaluate(name: &str, args: &[Value]) -> Answer {
     let first = args.first();
     let result = match name {
@@ -66,13 +110,15 @@ pub(crate) fn evaluate(name: &str, args: &[Value]) -> Answer {
             Array(_) => Bool(false),
             value => Bool(!value.truth().ok()?),
         },
-        "AND" | "OR" => {
+        "AND" | "OR" | "XOR" => {
             let mut result = None;
             for value in args.iter().flat_map(Value::cells) {
                 if let Number(_) | Bool(_) = value {
                     let truth = value.truth().ok()?;
                     result = Some(if name == "AND" {
                         result.unwrap_or(true) && truth
+                    } else if name == "XOR" {
+                        result.unwrap_or(false) ^ truth
                     } else {
                         result.unwrap_or(false) || truth
                     });
@@ -99,23 +145,142 @@ pub(crate) fn evaluate(name: &str, args: &[Value]) -> Answer {
                 rows[0].len()
             } as f64)
         }
-        // The host unwraps tuple-like Formula.js results to the first scalar.
-        "UNIQUE" => match first?.at(0) {
+        "ISNONTEXT" => Bool(!matches!(first?, Text(_))),
+        "TYPE" => Number(match first? {
+            Array(_) => 64.,
+            Bool(_) => 4.,
+            Text(_) => 2.,
+            _ => 1.,
+        }),
+        "ISEVEN" | "ISODD" => {
+            Bool((first?.number().ok()?.trunc() % 2. == 0.) == (name == "ISEVEN"))
+        }
+        "N" => Number(match first? {
+            Number(n) => *n,
+            Bool(v) => f64::from(*v),
+            _ => 0.,
+        }),
+        "ISBETWEEN" => {
+            let n = args[0].number().ok()?;
+            let low = args[1].number().ok()?;
+            let high = args[2].number().ok()?;
+            Bool(
+                (if args.get(3).is_none_or(|v| v.truth() == Ok(true)) {
+                    n >= low
+                } else {
+                    n > low
+                }) && (if args.get(4).is_none_or(|v| v.truth() == Ok(true)) {
+                    n <= high
+                } else {
+                    n < high
+                }),
+            )
+        }
+        "ISEMAIL" => {
+            let address = first?.text();
+            Bool(
+                !address.chars().any(char::is_whitespace)
+                    && address.split_once('@').is_some_and(|(user, domain)| {
+                        !user.is_empty()
+                            && !domain.contains('@')
+                            && domain
+                                .char_indices()
+                                .any(|(i, c)| c == '.' && i > 0 && i + 1 < domain.len())
+                    }),
+            )
+        }
+        "IFS" | "SWITCH" => {
+            let switch = name == "SWITCH";
+            let (pairs, rest) = args[usize::from(switch)..].as_chunks::<2>();
+            let found = pairs.iter().find(|[key, _]| {
+                if switch {
+                    key == &args[0]
+                } else {
+                    key.truth() == Ok(true)
+                }
+            });
+            let Some(value) = found
+                .map(|pair| &pair[1])
+                .or_else(|| if switch { rest.first() } else { None })
+            else {
+                return error("#N/A");
+            };
+            return lookup::scalar(value);
+        }
+        "CHOOSE" => {
+            let i = first?.number().ok()?;
+            if i < 1. || i.fract() != 0. {
+                return error("#VALUE!");
+            }
+            return args
+                .get(i as usize)
+                .map_or_else(|| error("#VALUE!"), lookup::scalar);
+        }
+        "HYPERLINK" => return lookup::scalar(args.last()?),
+        // Only registered spill functions return a matrix.
+        "UNIQUE" | "TRANSPOSE" | "HSTACK" | "VSTACK" => match first?.at(0) {
             Empty => return error("#VALUE!"),
             v => v.clone(),
         },
-        "DATE" | "MONTH" | "YEAR" | "DAY" => return dates::evaluate(name, args),
-        "TEXT" | "UPPER" | "LOWER" | "TRIM" | "LEN" | "LEFT" | "RIGHT" | "MID" => {
+        "TEXT" | "UPPER" | "LOWER" | "TRIM" | "LEN" | "LEFT" | "RIGHT" | "MID" | "CHAR"
+        | "UNICHAR" | "UNICODE" | "CODE" | "CLEAN" | "CONCAT" | "CONCATENATE" | "TEXTJOIN"
+        | "JOIN" | "EXACT" | "FIND" | "SEARCH" | "PROPER" | "T" | "VALUE" | "NUMBERVALUE"
+        | "REPLACE" | "REPT" | "SUBSTITUTE" | "FIXED" | "DOLLAR" | "ENCODEURL" => {
             return text::evaluate(name, args);
         }
-        _ => return numeric::evaluate(name, args),
+        "BITAND" | "BITOR" | "BITXOR" | "BITLSHIFT" | "BITRSHIFT" | "BASE" | "DECIMAL"
+        | "BIN2DEC" | "OCT2DEC" | "HEX2DEC" | "DEC2BIN" | "DEC2OCT" | "DEC2HEX" | "ROMAN"
+        | "ARABIC" => return Some(engineering::evaluate(name, args)),
+        _ => {
+            return native(name, args)
+                .or_else(|| numeric::evaluate(name, args))
+                .or_else(|| statistics::evaluate(name, args));
+        }
     };
     Some(Ok(result))
 }
 
+pub(crate) fn native(name: &str, args: &[Value]) -> Answer {
+    if let Some(function) = ScalarFn::resolve(name, args.len()) {
+        return Some(function.evaluate(args));
+    }
+    financial::evaluate(name, args).or_else(|| samples::evaluate(name, args))
+}
+
+pub(crate) fn uses_ranges(name: &str) -> bool {
+    matches!(
+        name,
+        "SUMIF"
+            | "SUMIFS"
+            | "COUNTIF"
+            | "COUNTIFS"
+            | "AVERAGEIF"
+            | "AVERAGEIFS"
+            | "MAXIFS"
+            | "MINIFS"
+            | "CORREL"
+            | "PEARSON"
+            | "COVAR"
+            | "COVARIANCE.P"
+            | "COVARIANCE.S"
+            | "XLOOKUP"
+            | "XMATCH"
+            | "MATCH"
+            | "VLOOKUP"
+            | "HLOOKUP"
+            | "LOOKUP"
+            | "INDEX"
+    )
+}
+
 pub(crate) fn ranged(name: &str, args: &[Arg]) -> Answer {
     match name {
-        "XLOOKUP" | "XMATCH" | "MATCH" | "VLOOKUP" | "INDEX" => lookup::evaluate(name, args),
+        "CORREL" | "PEARSON" | "COVAR" | "COVARIANCE.P" | "COVARIANCE.S" => {
+            statistics::paired(name, args)
+        }
+        "XLOOKUP" | "XMATCH" | "MATCH" | "VLOOKUP" | "HLOOKUP" | "LOOKUP" | "INDEX" => {
+            lookup::evaluate(name, args)
+        }
         _ => criteria::evaluate(name, args),
     }
 }

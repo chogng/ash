@@ -305,7 +305,7 @@ test('A partial scalar sweep can resume from an intervening edit without retaini
 	const calc = new SheetCalculation(rows);
 	calc.calculateBatch(() => false);
 	rows[0][0] = '5';
-	assert.ok(calc.invalidateAllInputs(1));
+	calc.invalidate([{ row: 0, column: 0 }]);
 	calc.calculateBatch(() => true);
 	assert.ok(calc.hasPendingFormulas);
 	assert.equal(calc.display(0, 1), '10');
@@ -478,4 +478,16 @@ test('Compact paste offsets preserve sparse edits, unchanged fields and earlier 
 	} finally {
 		subscription.dispose();
 	}
+});
+
+test('On-demand reads respect slider overrides on shared columns, lazy branches and indexed ranges', () => {
+	const rows = Array.from({ length: 512 }, (_, i) => [String(i + 1), '=A' + (i + 1) + '*2', '']);
+	rows[0][2] = '=IF(B512=6,SUMIF(A1:A512,">500"),1/0)';
+	let last = 3;
+	using calc = new SheetCalculation(rows, undefined, (at, raw) => at.row === 511 ? String(last) : raw);
+	assert.equal(calc.display(0, 2), '5566');
+	last = 4;
+	calc.invalidate([{ row: 511, column: 0 }]);
+	assert.equal(calc.display(0, 2), '#DIV/0!');
+	assert.equal(calc.display(511, 1), '8');
 });

@@ -1,11 +1,13 @@
 use super::Answer;
 use super::Arg;
+use crate::Result;
 use crate::Value;
 use crate::Value::Array;
 use crate::Value::Empty;
 use crate::Value::Number;
 use crate::Value::Text;
 use std::cmp::Ordering;
+use std::collections::HashMap;
 
 enum Condition {
     All,
@@ -159,11 +161,6 @@ pub(super) fn evaluate(name: &str, args: &[Arg]) -> Answer {
         tests.push((&pair[0], Condition::parse(pair[1].scalar()?)?));
     }
     let amounts = if !plural && !count && args.len() > 2 {
-        if let Some(value) = args[2].scalar()
-            && !value.truth().ok()?
-        {
-            return None;
-        }
         if name == "SUMIF" && matches!(tests[0].1, Condition::All) {
             &args[0]
         } else {
@@ -208,10 +205,7 @@ pub(super) fn evaluate(name: &str, args: &[Arg]) -> Answer {
         } else {
             match amounts.at(i) {
                 Number(n) => *n,
-                Empty if name == "AVERAGEIF" => return None,
-                Text(_) if name == "SUMIF" => return None,
-                value if name == "SUMIFS" => value.number().unwrap_or(0.),
-                value => value.number().ok()?,
+                value => value.number().unwrap_or(0.),
             }
         };
         for (range, condition) in &tests {
@@ -219,14 +213,95 @@ pub(super) fn evaluate(name: &str, args: &[Arg]) -> Answer {
                 continue 'row;
             }
         }
+        total = match name {
+            "MAXIFS" if matched > 0 => f64::max(total, amount),
+            "MINIFS" if matched > 0 => f64::min(total, amount),
+            _ => total + amount,
+        };
         matched += 1;
-        total += amount;
     }
     Some(Ok(Number(if count {
         f64::from(matched)
-    } else if average && (matched > 0 || !plural) {
+    } else if average && matched == 0 {
+        return super::error("#DIV/0!");
+    } else if average {
         total / f64::from(matched)
     } else {
         total
     })))
+}
+
+// Each row of the criteria table is an alternative. Within a row, all
+// nonblank fields must match, including repeated tests on the same field.
+pub(super) fn database(name: &str, args: &[Value]) -> Result<Value> {
+    let [Array(table), field, Array(criteria)] = args else {
+        return Err("#VALUE!".into());
+    };
+    if table.len().saturating_mul(args[2].len()) > 8_000_000 {
+        return Err("#NUM!".into());
+    }
+    let mut fields = HashMap::new();
+    for (i, v) in table[0].iter().enumerate() {
+        fields.entry(v.text().to_uppercase()).or_insert(i);
+    }
+    let column = |v: &Value| {
+        fields
+            .get(&v.text().to_uppercase())
+            .copied()
+            .ok_or("#VALUE!")
+    };
+    let output = if let Number(n) = field {
+        if n.fract() != 0. || *n < 1. || *n > table[0].len() as f64 {
+            return Err("#VALUE!".into());
+        }
+        *n as usize - 1
+    } else {
+        column(field)?
+    };
+    let columns = criteria[0]
+        .iter()
+        .map(column)
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let mut alternatives = Vec::new();
+    for row in &criteria[1..] {
+        let mut tests = Vec::new();
+        for (v, &i) in row.iter().zip(&columns) {
+            if !v.blank() {
+                tests.push((i, Condition::parse(v).ok_or("#VALUE!")?));
+            }
+        }
+        alternatives.push(tests);
+    }
+    let mut matches = Vec::new();
+    for row in &table[1..] {
+        if alternatives.iter().any(|tests| {
+            tests
+                .iter()
+                .all(|(i, test)| test.matches(&row[*i]) == Some(true))
+        }) {
+            matches.push(row[output].clone());
+        }
+    }
+    let code = match name {
+        "DGET" => {
+            return match matches.as_slice() {
+                [one] => Ok(one.clone()),
+                [] => Err("#VALUE!".into()),
+                _ => Err("#NUM!".into()),
+            };
+        }
+        "DAVERAGE" => 1,
+        "DCOUNT" => 2,
+        "DCOUNTA" => 3,
+        "DMAX" => 4,
+        "DMIN" => 5,
+        "DPRODUCT" => 6,
+        "DSTDEV" => 7,
+        "DSTDEVP" => 8,
+        "DSUM" => 9,
+        "DVAR" => 10,
+        "DVARP" => 11,
+        _ => unreachable!(),
+    };
+    super::samples::subtotal(code, &matches).map(Number)
 }

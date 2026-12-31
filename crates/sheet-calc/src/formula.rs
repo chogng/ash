@@ -40,8 +40,10 @@ impl Expr {
             Self::Let(_) => true,
             Self::Call(name, args) => match name.as_str() {
                 "IF" | "IFNA" | "IFERROR" => args.iter().any(Self::may_spill),
-                "FILTER" | "SPLIT" | "SORTN" | "REGEXMATCH" | "REGEXEXTRACT" | "REGEXREPLACE" => {
-                    true
+                "FILTER" | "SPLIT" | "SORT" | "SORTN" | "CHOOSECOLS" | "CHOOSEROWS" | "TAKE"
+                | "DROP" => true,
+                "REGEXMATCH" | "REGEXEXTRACT" | "REGEXREPLACE" => {
+                    args.first().is_some_and(Self::may_spill)
                 }
                 _ => false,
             },
@@ -258,7 +260,22 @@ impl<'a> Parser<'a> {
             let mut args = Vec::new();
             if !self.take(")") {
                 loop {
-                    args.push(self.expression(0)?);
+                    let default = match (name.as_ref(), args.len()) {
+                        ("PMT" | "PV" | "FV" | "NPER", 3)
+                        | ("IPMT" | "PPMT", 4)
+                        | ("RATE", 1 | 3 | 4)
+                        | ("ACCRINT", 6) => Some(0.),
+                        ("ACCRINT", 4) | ("ACCRINTM", 3) => Some(1000.),
+                        ("VDB", 5) => Some(2.),
+                        _ => None,
+                    };
+                    if let Some(n) = default
+                        && self.rest.starts_with(',')
+                    {
+                        args.push(Expr::Literal(Value::Number(n)));
+                    } else {
+                        args.push(self.expression(0)?);
+                    }
                     if !self.take(",") {
                         break;
                     }
