@@ -6,7 +6,7 @@ import { bufferedPath, samePathContours } from './canvasPathBuffer.js';
 import { structuralEquals } from '../../../../../base/common/equals.js';
 import { LRUCachedFunction } from '../../../../../base/common/cache.js';
 import type { ArtifactCanvasEdit } from '../../../../../platform/agentHost/common/appServerApi.js';
-import { canvasEdits } from '../commands/canvasEdits.js';
+import { canvasEdits, type CanvasTextResolver } from '../commands/canvasEdits.js';
 import { canvasInput, canvasRuntime, type CanvasScene, type CanvasSelectionState, type CanvasStore, type CanvasWrite } from '../engine/canvasRuntime.js';
 import { CanvasFrameSet, canvasSlotIndex, flattenCanvasShapes, CanvasShapeIndex, canvasSlots, mapCanvasShapes, mapCanvasSiblings, type ShapeEntry } from './canvasShapes.js';
 import type { CanvasTextMeasurer } from './canvasText.js';
@@ -19,7 +19,6 @@ import { recordCanvasEdit, resolveCanvasComponents } from './components.js';
 import { emptyCanvasResources, getCanvasLibraryShapes, resolveCanvasResources, type CanvasResources } from './canvasResources.js';
 import { reconcileInteractionLinks } from './canvasInteractions.js';
 import { resolveCanvasEditLayout, resolveCanvasLayout } from './layout.js';
-import { resolveSceneCharts } from './canvasSceneChart.js';
 
 type OrderEdit = { type: 'front' | 'back' | 'forward' | 'backward' | 'wrap' | 'duplicate'; }
 	| { type: 'place'; target: string; after: boolean; copy: boolean; }
@@ -162,7 +161,10 @@ export class CanvasModel extends Disposable {
 	private content?: string;
 	private revision?: string;
 
-	constructor(mode: CanvasWorkspaceId = CanvasWorkspaceId.Design, public readonly measureText?: CanvasTextMeasurer, private readonly checkWrite?: () => void) {
+	constructor(mode: CanvasWorkspaceId = CanvasWorkspaceId.Design, public readonly measureText?: CanvasTextMeasurer, private readonly options: {
+		readonly checkWrite?: () => void;
+		readonly resolveTextChanges?: CanvasTextResolver;
+	} = {}) {
 		super();
 		this.document = documentFromShapes([], { documentId: generateUuid(), artifactId: generateUuid(), mode, createdAt: Date.now() });
 		const { CanvasStore } = canvasRuntime();
@@ -301,7 +303,7 @@ export class CanvasModel extends Disposable {
 	}
 
 	public changeIdentity(documentId: string): void {
-		this.checkWrite?.();
+		this.options.checkWrite?.();
 		this.rewriteHistory(document => snapshotCanvasValue({ ...document, documentId }), documentId);
 	}
 
@@ -482,8 +484,8 @@ export class CanvasModel extends Disposable {
 			documentFromShapes(resolveCanvasLayout(document.shapes, document.shapes, this.measureText), document, document.assets));
 	}
 
-	public undo(base = this.version): void { this.checkWrite?.(); if (this.store.undo(base)) this.publish('edit'); }
-	public redo(base = this.version): void { this.checkWrite?.(); if (this.store.redo(base)) this.publish('edit'); }
+	public undo(base = this.version): void { this.options.checkWrite?.(); if (this.store.undo(base)) this.publish('edit'); }
+	public redo(base = this.version): void { this.options.checkWrite?.(); if (this.store.redo(base)) this.publish('edit'); }
 
 	/** Rebuild only the path to the changed object, then commit through the normal history boundary. */
 	public replaceShape(shape: CanvasShape, assets?: readonly CanvasAsset[], undoGroup?: object): void {
@@ -650,11 +652,11 @@ export class CanvasModel extends Disposable {
 				return this.store.prepareLayers(base, canvasInput(layers), next);
 			}
 		}
-		const charts = resolveSceneCharts(shapes, shape => {
+		const layers = this.options.resolveTextChanges?.(shapes, shape => {
 			const old = this.getShapeEntry(shape.id)?.shape;
 			return old?.kind === 'text' && old.text !== shape.text;
-		});
-		const source = resolveCanvasResources(this.recordEdits(charts), resources);
+		}) ?? shapes;
+		const source = resolveCanvasResources(this.recordEdits(layers), resources);
 		// Removing a wire target is derived cleanup, not an explicit instance override.
 		const resolved = reconcileInteractionLinks(this.resolveComponents(source, resources, this.document.shapes), this.store);
 		const { coverFrameId, resources: _previousResources, ...identity } = this.document;
@@ -700,7 +702,7 @@ export class CanvasModel extends Disposable {
 	}
 
 	public commitEdit(edit: CanvasWrite, undoGroup?: object, beforeNotify?: () => void): boolean {
-		this.checkWrite?.();
+		this.options.checkWrite?.();
 		let group: string | undefined;
 		if (undoGroup) {
 			group = this.groups.get(undoGroup) ?? generateUuid();

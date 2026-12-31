@@ -1,9 +1,9 @@
 import { localize } from '../../../../nls.js';
 import type { CanvasPageShare } from '../../canvasEditor/browser/rendering/canvasHtmlRenderer.js';
-import { isCanvasLinkFrame, relativePages } from '../../canvasEditor/common/model/canvasInteractions.js';
+import { canvasObjectLink, isCanvasLinkFrame, relativePages } from '../../canvasEditor/common/model/canvasInteractions.js';
 
 export const slidesShare: CanvasPageShare = {
-	links: 'objects',
+	objectLink: shape => canvasObjectLink(shape)?.href,
 	relativeLinks: relativePages,
 	isPage: isCanvasLinkFrame,
 	description: count => localize('sessions.share.slides', 'Slides ({0}) · Speaker notes excluded', count),

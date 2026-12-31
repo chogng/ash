@@ -203,17 +203,6 @@ export interface CanvasSceneTiming {
 	readonly ratio?: '16:9' | '9:16' | '1:1' | '4:5';
 }
 
-export const minSceneDuration = 100;
-export const maxSceneDuration = 600000;
-
-export function retimeScene(scene: CanvasSceneTiming, duration: number): CanvasSceneTiming {
-	if (!Number.isInteger(duration) || duration < minSceneDuration || duration > maxSceneDuration) {
-		throw new TypeError(localize('sessions.motion.invalidDuration', 'Scene length must be between 0.1 and 600 seconds.'));
-	}
-	const { sourceDuration = scene.duration, ...rest } = scene;
-	return { ...rest, duration, ...(sourceDuration === duration ? {} : { sourceDuration }) };
-}
-
 /** Path points use fractions of the shape bounds, so resizing preserves the curve. */
 export interface CanvasPathNode extends CanvasVertex {
 	readonly incoming: CanvasPoint;

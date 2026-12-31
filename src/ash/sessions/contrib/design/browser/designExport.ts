@@ -2,9 +2,29 @@ import { localize } from '../../../../nls.js';
 import type { ArtifactExportFormat } from '../../artifact/browser/artifactExport.js';
 import { canvasSvgExport } from '../../canvasEditor/browser/controller/canvasFileActions.js';
 import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
-import { generateStandaloneWebsite } from '../../canvasEditor/browser/rendering/canvasHtmlRenderer.js';
+import { type CanvasPageShare, renderCanvasPages } from '../../canvasEditor/browser/rendering/canvasHtmlRenderer.js';
+import type { CanvasDocument } from '../../canvasEditor/common/model/canvasDocument.js';
+import type { CanvasImageSource } from '../../canvasEditor/browser/rendering/canvasMedia.js';
+import { canvasLinkHref, canvasObjectLink } from '../../canvasEditor/common/model/canvasInteractions.js';
 import { generateDesignCode } from './designCodeGenerator.js';
 import { isVisibleFrame } from '../../canvasEditor/common/model/canvasShapes.js';
+
+export const websitePages: CanvasPageShare = {
+	objectLink: shape => {
+		const step = shape.interactions?.find(item => item.trigger === 'click')?.actions[0];
+		return step ? canvasLinkHref(step) : canvasObjectLink(shape)?.href;
+	},
+	isPage: isVisibleFrame,
+	page: (frame, index) => ({
+		label: frame.name || localize('sessions.artifacts.pageNumber', 'Page {0}', index + 1),
+		slug: frame.name?.toLowerCase().replace(/[^a-z0-9]+/gu, '-').slice(0, 54).replace(/^-|-$/gu, '') || 'page-' + (index + 1),
+	}),
+	navigation: (_current, _target, _count, label) => ({ text: label }),
+};
+
+export function generateStandaloneWebsite(document: CanvasDocument, images: ReadonlyMap<string, CanvasImageSource>): string | undefined {
+	return renderCanvasPages(document, images, websitePages, true)[0]?.content;
+}
 
 export function designExports(document: CanvasWorkingCopy): readonly ArtifactExportFormat[] {
 	const label = localize('sessions.design.exportCode', 'Export code');

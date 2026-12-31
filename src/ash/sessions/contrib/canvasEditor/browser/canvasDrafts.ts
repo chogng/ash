@@ -66,13 +66,14 @@ for (const kind of canvasKinds) {
 			if (content.type !== 'blank' && content.type !== 'canvas') throw new Error('Expected canvas edits.');
 			const assetContext = caller?.artifact.assetGrant ? accessor.get(IArtifactAssetContextService) : undefined;
 			if (caller && (caller.artifact.type !== 'create' || caller.artifact.kind !== kind)) throw mismatchedEdit();
-			const context = caller && getCanvasDocumentOptions(kind)?.designSystems ? accessor.getOptional(IDesignSystemContextService) : undefined;
+			const options = getCanvasDocumentOptions(kind);
+			const context = caller && options?.designSystems ? accessor.getOptional(IDesignSystemContextService) : undefined;
 			if (!context && caller?.artifact.type === 'create' && caller.artifact.designSystemGrant) throw artifactUnavailable();
 			const libraries = caller && context?.resolve(caller);
 			const resources = libraries?.length ? withDesignSystems(undefined, libraries) : undefined;
 			const empty = documentFromShapes([]);
 			const prepared = content.type === 'canvas' ? await resolveImages(assetContext, kind, content.edits, caller) : undefined;
-			const initial = content.type === 'canvas' ? canvasEdits(kind, serializeCanvasDocument({ ...empty, mode: canvasModes[kind], resources }), content.edits, prepared?.images) : undefined;
+			const initial = content.type === 'canvas' ? canvasEdits(kind, serializeCanvasDocument({ ...empty, mode: canvasModes[kind], resources }), content.edits, prepared?.images, options?.resolveTextChanges) : undefined;
 			const shapes = initial?.shapes ?? [];
 			if (!shapes.length && content.type !== 'blank') throw new Error('Expected a nonempty canvas.');
 			const document = canvases.createArtifactDocument(kind, shapes, title, { assets: initial?.assets, media: prepared?.media, resources });

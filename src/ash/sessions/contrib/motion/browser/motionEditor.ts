@@ -19,9 +19,9 @@ import { ArtifactPresentation } from '../../artifact/browser/artifactPresentatio
 import type { ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import { getCanvasRenderBounds } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
 import { CanvasEditorMode } from '../../canvasEditor/common/canvasKinds.js';
-import { type CanvasShape, minSceneDuration, shapeCommentThread } from '../../canvasEditor/common/model/canvasDocument.js';
+import { type CanvasShape, shapeCommentThread } from '../../canvasEditor/common/model/canvasDocument.js';
 import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
-import { isMotionFrame, motionFps, MotionTimeline, motionVideos, scenePreviewProgress, visibleMotionLayers, type MotionFrame, type MotionShot } from '../common/motion.js';
+import { fillMotionScene, isMotionFrame, minSceneDuration, motionFps, MotionTimeline, motionVideos, scenePreviewProgress, visibleMotionLayers, type MotionFrame, type MotionShot } from '../common/motion.js';
 import { MotionCommands, sceneLabel } from '../common/motionCommands.js';
 import { DesignMotionWidget } from './designMotionWidget.js';
 import { MotionInspector } from './motionInspector.js';
@@ -584,7 +584,9 @@ export class MotionEditor extends DesignMotionWidget {
 		const generation = this.viewGeneration;
 		const isCurrent = () => !this.isDisposed && this.active && this.viewGeneration === generation && this.current?.frame === frame;
 		await this.context.workingCopy.imports.fromFile({
-			frameId: frame.id, x: frame.x + frame.width / 2, y: frame.y + frame.height / 2, fitEmptyScene: true, isCurrent,
+			frameId: frame.id, x: frame.x + frame.width / 2, y: frame.y + frame.height / 2, isCurrent,
+			fillFrame: !frame.locked && !frame.instance && !frame.children.length
+				? (image, seconds) => fillMotionScene(frame, image, seconds) : undefined,
 		}, kind);
 	}
 

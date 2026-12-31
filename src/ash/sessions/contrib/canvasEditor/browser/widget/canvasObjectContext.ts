@@ -20,7 +20,6 @@ import { CanvasColorItem, CanvasSelectionToolbar, type ICanvasSelectionToolbarOp
 import type { CanvasEditorWidget } from './canvasEditorWidget.js';
 import { IAssetLibraryService } from '../../../assets/browser/assetLibraryService.js';
 import { RawContextKey } from '../../../../../platform/contextkey/common/contextkey.js';
-import { canvasObjectLink } from '../../common/model/canvasInteractions.js';
 import { canvasFillTarget, getCanvasDocumentOptions } from '../canvasDocumentOptions.js';
 
 export const canvasObjectSelection = new RawContextKey<boolean>('sessions.canvas.objectSelection', false);
@@ -145,10 +144,8 @@ export class CanvasObjectContext extends Disposable {
 		const placeholder = shape?.kind === 'rectangle' && shape.imagePlaceholder;
 		const media = shape && getCanvasImage(workingCopy.model.value, shape);
 		const video = media?.version.video;
-		const links = getCanvasDocumentOptions(workingCopy.kind)?.objectLinks;
-		const link = links && modify && shape && shape.kind !== 'text' && !video && !placeholder &&
-			(links === 'objects' || shape.kind === 'image') && !commands.components.isInstanceChild(shape.id)
-			? canvasObjectLink(shape) : undefined;
+		const link = modify && shape && shape.kind !== 'text' && !video && !placeholder && !commands.components.isInstanceChild(shape.id)
+			? getCanvasDocumentOptions(workingCopy.kind)?.editableObjectLink?.(shape) : undefined;
 		const type = !selected.length ? '' : !shape ? 'multiple' : labeled ? 'label' : placeholder ? 'placeholder' : video ? 'video' : shape.kind;
 		scope.bufferChangeEvents(() => {
 			scope.setContext(canvasEditable.key, editable);

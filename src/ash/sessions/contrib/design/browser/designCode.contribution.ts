@@ -83,7 +83,7 @@ class DesignCodeWidget extends Disposable {
 
 registerCanvasEditorContribution(DesignCodeWidget, {
 	mode: {
-		id: CanvasEditorMode.Code, interaction: 'none',
+		id: CanvasEditorMode.Code, interaction: 'none', requiresFullBoard: true,
 		title: localize2('sessions.design.codeMode', 'Code'), icon: Lxicon.code,
 		help: () => localize('sessions.design.codeToolsHelp', 'Code shows generated HTML/CSS/SVG, CSS keyframes and editable JSON with object IDs. Export code saves a runnable HTML file; it does not mark the design as saved.'),
 	},

@@ -63,10 +63,23 @@ export const motionSizes = {
 	'4:5': { width: 864, height: 1080 },
 } satisfies Record<MotionRatio, { width: number; height: number; }>;
 
+export const minSceneDuration = 100;
+export const maxSceneDuration = 600000;
+
 export type MotionFrame = Extract<CanvasShape, { kind: 'frame'; }> & { readonly scene: CanvasSceneTiming; };
 
 export function isMotionFrame(shape: CanvasShape): shape is MotionFrame {
 	return shape.kind === 'frame' && !!shape.scene;
+}
+
+/** The first clip fills the empty scene in local coordinates and starts its own clock. */
+export function fillMotionScene(frame: MotionFrame, image: Extract<CanvasShape, { kind: 'image'; }>, seconds?: number): MotionFrame {
+	const scale = Math.min(frame.width / image.width, frame.height / image.height);
+	const width = image.width * scale, height = image.height * scale;
+	const child = { ...image, x: (frame.width - width) / 2, y: (frame.height - height) / 2, width, height };
+	const duration = seconds && Number.isFinite(seconds) ? Math.max(minSceneDuration, Math.min(maxSceneDuration, Math.round(seconds * 1000))) : undefined;
+	const scene = duration ? { ...frame.scene, duration, sourceStart: undefined, sourceDuration: undefined } : frame.scene;
+	return { ...frame, scene, children: [child] };
 }
 
 export function visibleMotionLayers(shapes: readonly CanvasShape[]): CanvasShape[] {

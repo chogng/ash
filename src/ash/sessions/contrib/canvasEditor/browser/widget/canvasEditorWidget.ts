@@ -608,14 +608,14 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 	}
 
 	public setMode(mode: CanvasEditorMode): void {
-		if (mode === CanvasEditorMode.Code && this.workingCopy.hasPendingTiles) {
+		const action = getCanvasMode(mode);
+		if (!action || (action.contribution && !this.getContribution(action.contribution))) return;
+		if (action.requiresFullBoard && this.workingCopy.hasPendingTiles) {
 			void this.workingCopy.loadBoard().then(() => { if (!this.isDisposed) this.setMode(mode); }, error => this.notifications.error(error));
 			return;
 		}
 		this.comments.view.setReviewing(false);
 		if (this.workingCopy.isPageBased && mode !== CanvasEditorMode.Design) return;
-		const action = getCanvasMode(mode);
-		if (!action || (action.contribution && !this.getContribution(action.contribution))) return;
 		this.input.cancelGesture();
 		const previous = this.activeContribution;
 		if (previous) this.domNode.classList.remove(this.mode + '-mode');
@@ -646,8 +646,6 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		return this.camera.toWorld({ x: this.dimension.width / 2, y: this.canvas.domNode.clientHeight / 2 });
 	}
 
-	public get assetDropTarget(): HTMLElement { return this.workingCopy.kind === 'motion' ? this.domNode : this.canvas.domNode; }
-
 	public toViewportPoint(point: { clientX: number; clientY: number; }): CanvasPoint {
 		const rect = this.canvasDomNode.getBoundingClientRect();
 		return { x: point.clientX - rect.left, y: point.clientY - rect.top };
@@ -658,7 +656,8 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 	}
 
 	public canInsertAsset(event?: DragEvent): boolean {
-		if (this.isDisposed || !this.visible || this.workingCopy.isBusy || (this.interaction !== 'edit' && this.mode !== CanvasEditorMode.Motion) || this.presentationActive) return false;
+		if (this.isDisposed || !this.visible || this.workingCopy.isBusy || this.presentationActive) return false;
+		if (this.interaction !== 'edit' && !getCanvasMode(this.mode)?.acceptsAssets) return false;
 		if (this.presentedFrame) return !!this.presentedFrame.insertionPoint(event);
 		const frame = this.pageView?.pages.selectedFrame;
 		if (!event || !frame) return true;

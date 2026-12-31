@@ -6,7 +6,8 @@ import { DocumentCommands } from '../../../canvasEditor/common/commands/document
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../../canvasEditor/common/model/canvasDocument.js';
 import { flattenCanvasShapes } from '../../../canvasEditor/common/model/canvasShapes.js';
 import { CanvasModel } from '../../../canvasEditor/common/model/canvasModel.js';
-import { isMotionFrame, motionSizes, MotionTimeline, MotionTracks, sampleDesignMotion, type MotionFrame } from '../../common/motion.js';
+import { resolveSceneCharts } from '../../common/motionChart.js';
+import { fillMotionScene, isMotionFrame, motionSizes, MotionTimeline, MotionTracks, sampleDesignMotion, type MotionFrame } from '../../common/motion.js';
 import { mediaStream, parseMotionPlan } from '../../browser/motionRender.js';
 import { MotionCommands } from '../../common/motionCommands.js';
 import { filmPalettes } from '../../common/motionPalette.js';
@@ -85,7 +86,7 @@ test('Motion applies palettes in one undo and skips a layout change that would m
 });
 
 test('Motion links chart values across editable scenes, tool edits, cuts, undo and reload', () => {
-	using model = new CanvasModel();
+	using model = new CanvasModel(undefined, undefined, { resolveTextChanges: resolveSceneCharts });
 	const commands = new DocumentCommands(model);
 	const edits = new MotionCommands(model, commands);
 	model.applyEdit(createMotionTemplate({ template: motionTemplates()[0], ratio: '16:9', seconds: 15 }));
@@ -128,7 +129,7 @@ test('Motion links chart values across editable scenes, tool edits, cuts, undo a
 	check(parseCanvasDocument(saved).shapes.filter(isMotionFrame), 24);
 	const second = frames().find(frame => frame.id === copy)!;
 	assert.notEqual(second.scene.chart?.headline, headline.id);
-	const next = canvasEdits('motion', saved, [{ type: 'update', id: second.scene.chart!.headline, fields: { text: '32%' } }]);
+	const next = canvasEdits('motion', saved, [{ type: 'update', id: second.scene.chart!.headline, fields: { text: '32%' } }], undefined, resolveSceneCharts);
 	check(next.shapes.filter(isMotionFrame), 32);
 	assert.throws(() => parseCanvasDocument(saved.replace(/"primary":\s*2/, '"primary":99')));
 });
@@ -148,6 +149,24 @@ function shot(duration = 3000): MotionFrame {
 		kind: 'frame', clip: true, children: [child], scene: { duration, caption: 'Morning' },
 	};
 }
+
+test('An empty scene fits the first clip and uses its duration without carrying over an earlier cut', () => {
+	const original = shot();
+	const frame = { ...original, children: [], scene: { ...original.scene, sourceStart: 500, sourceDuration: 6000 } };
+	const image: Extract<CanvasShape, { kind: 'image'; }> = {
+		kind: 'image', id: generateUuid(), assetId: generateUuid(), assetVersionId: generateUuid(),
+		x: 12, y: 30, width: 100, height: 200, rotation: 0, fill: '#ffffff', crop: { x: 0, y: 0, width: 1, height: 1 },
+	};
+	const clip = fillMotionScene(frame, image, 2.375);
+	assert.deepEqual(clip.children, [{ ...image, x: 460, y: 0, width: 360, height: 720 }]);
+	assert.equal(clip.scene.duration, 2375);
+	assert.equal(clip.scene.caption, frame.scene.caption);
+	assert.equal(clip.scene.sourceStart, undefined);
+	assert.equal(clip.scene.sourceDuration, undefined);
+	assert.equal(fillMotionScene(frame, image).scene, frame.scene);
+	assert.equal(fillMotionScene(frame, image, 0.01).scene.duration, 100);
+	assert.equal(fillMotionScene(frame, image, 700).scene.duration, 600000);
+});
 
 test('Motion plays finite scenes, samples loops locally and holds the last frame', () => {
 	const first = shot();

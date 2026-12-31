@@ -1,7 +1,7 @@
-import { canvasInput, canvasRuntime } from '../engine/canvasRuntime.js';
-import { translateCanvasMotion, type CanvasShape } from './canvasDocument.js';
-import { mapCanvasShapes } from './canvasShapes.js';
-import { updateCanvasText, type CanvasTextShape } from './canvasText.js';
+import { canvasInput, canvasRuntime } from '../../canvasEditor/common/engine/canvasRuntime.js';
+import { translateCanvasMotion, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import { mapCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
+import { updateCanvasText, type CanvasTextShape } from '../../canvasEditor/common/model/canvasText.js';
 
 /** Keep geometry, text runs and animation tracks in the projection. Chart
  * dependencies only need the editable leaves of their own scene. */

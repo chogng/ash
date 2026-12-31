@@ -141,6 +141,7 @@ await import('../../contrib/whiteboard/browser/whiteboard.contribution.js');
 await import('../../contrib/slides/browser/slides.contribution.js');
 const { getCanvasDocumentOptions, canvasPreviewScene } = await import('../../contrib/canvasEditor/browser/canvasDocumentOptions.js');
 const slidesShare = getCanvasDocumentOptions('slides')!.share!;
+const whiteboardShare = getCanvasDocumentOptions('whiteboard')!.share!;
 const websitePages = getCanvasDocumentOptions('design')!.share!;
 await import('../../contrib/motion/browser/motion.contribution.js');
 const { createSlides } = await import('./fixtures/artifactExampleShapes.js');
@@ -1946,6 +1947,24 @@ class ArtifactFixture extends Disposable {
 	}
 }
 
+test('Whiteboard help keeps canvas shortcuts without Design file and code instructions', async () => {
+	const { AccessibleViewRegistry } = await import('../../../platform/accessibility/browser/accessibleViewRegistry.js');
+	const help = AccessibleViewRegistry.getImplementations().find(entry => entry.name === 'sessionsDesignCanvasHelp')!;
+	using fixture = new ArtifactFixture();
+	const content = (mode: Parameters<typeof fixture.openMode>[0]) => {
+		fixture.openMode(mode);
+		using provider = help.getProvider(fixture.child, fixture.editors.activeEditor.get()!.domNode)!;
+		return provider.provideContent();
+	};
+	const design = content(CanvasWorkspaceId.Design);
+	assert.match(design, /Open design accepts a package/);
+	assert.match(design, /Code shows generated HTML/);
+	const board = content(CanvasWorkspaceId.Whiteboard);
+	assert.match(board, /Shift\+F10/);
+	assert.match(board, /Choose a shape, then click or drag on the board/);
+	assert.doesNotMatch(board, /Open design accepts a package|Code shows generated HTML/);
+});
+
 test('Whiteboard offers object links only on images and publishes the same destination as Slides', async () => {
 	const { canvasCanLink } = await import('../../contrib/canvasEditor/browser/widget/canvasObjectContext.js');
 	const { renderCanvasPages } = await import('../../contrib/canvasEditor/browser/rendering/canvasHtmlRenderer.js');
@@ -1959,6 +1978,8 @@ test('Whiteboard offers object links only on images and publishes the same desti
 	const other = commands.addShape('rectangle', { x: 300, y: 100 });
 	editor.selectShape(other);
 	assert.equal(editor.canRun(canvasCanLink.isEqualTo(true)), false);
+	// A pasted layer can carry an interaction from another workspace.
+	commands.setObjectLink(editor.selectedShapes[0], 'https://example.org/rectangle');
 	editor.selectShape(image.id);
 	assert.equal(editor.canRun(canvasCanLink.isEqualTo(true)), true);
 	const url = 'https://example.org/photo?name=cover&v=1';
@@ -1970,11 +1991,11 @@ test('Whiteboard offers object links only on images and publishes the same desti
 	assert.deepEqual(openedInteractionLinks.slice(count), [url]);
 	const images = copy.getEmbeddedImageSources();
 	const slides = documentFromShapes([{ ...frame, children: [linked] }], undefined, [asset]);
-	const pages = [...renderCanvasPages(copy.model.value, images, 'board'), ...renderCanvasPages(slides, images, slidesShare)];
+	const pages = [...renderCanvasPages(copy.model.value, images, whiteboardShare), ...renderCanvasPages(slides, images, slidesShare)];
 	assert.equal(pages.length, 2);
 	for (const file of pages) {
 		const page = new browser.window.DOMParser().parseFromString(file.content, 'text/html');
-		assert.equal(page.querySelector('svg a')?.getAttribute('href'), url);
+		assert.deepEqual(Array.from(page.querySelectorAll('svg a'), link => link.getAttribute('href')), [url]);
 	}
 	const stale = { isCurrent: editor.captureSelection() };
 	editor.selectShape(other);
@@ -2718,7 +2739,7 @@ test('Slides paginate visible frames without notes, and Whiteboard keeps loose o
 	assert.equal(pages[0].querySelector('a[rel="next"]')?.getAttribute('href'), './slide-2/');
 	assert.equal(pages[1].querySelector('a[rel="prev"]')?.getAttribute('href'), '../');
 	assert.deepEqual(pages.map(page => page.querySelector('main')?.textContent?.trim()), ['Intro', 'Closing']);
-	const board = renderCanvasPages(snapshot, new Map(), 'board');
+	const board = renderCanvasPages(snapshot, new Map(), whiteboardShare);
 	assert.deepEqual(board.map(file => file.path), ['index.html']);
 	const page = new browser.window.DOMParser().parseFromString(board[0].content, 'text/html');
 	assert.equal(page.querySelector('nav'), null);
@@ -3338,7 +3359,8 @@ test('Slides resolves fixed and relative links independently after reorder in ed
 });
 
 test('Design text and object links share prototype navigation, Back and public artboard targets', async () => {
-	const { renderCanvasPages, generateStandaloneWebsite } = await import('../../contrib/canvasEditor/browser/rendering/canvasHtmlRenderer.js');
+	const { renderCanvasPages } = await import('../../contrib/canvasEditor/browser/rendering/canvasHtmlRenderer.js');
+	const { generateStandaloneWebsite } = await import('../../contrib/design/browser/designExport.js');
 	const { frameHref } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
 	const { canvasLinkTargets } = await import('../../contrib/canvasEditor/browser/canvasFrameNavigator.js');
 	using view = createView();

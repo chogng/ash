@@ -61,6 +61,8 @@ export interface CanvasModeAction {
 	readonly icon: Icon;
 	readonly help?: () => string;
 	readonly interaction?: CanvasInteraction;
+	readonly requiresFullBoard?: boolean;
+	readonly acceptsAssets?: boolean;
 }
 
 const currentMode = new RawContextKey<CanvasEditorMode | undefined>('sessions.design.toolbar.mode', undefined);
@@ -102,6 +104,10 @@ export function registerCanvasModeAction(mode: CanvasEditorMode, action: CanvasM
 
 export function getCanvasMode(mode: CanvasEditorMode) {
 	return modes.get(mode);
+}
+
+export function canvasContextMenuHelp(): string {
+	return localize('sessions.design.contextMenuHelp', 'Right-click the canvas background for insertion, history and file actions. Right-click an object for selection and path commands. Shift+F10 or the Menu key opens the menu for the current selection. Escape returns focus to the canvas.');
 }
 
 export function canvasModeHelp(): string {

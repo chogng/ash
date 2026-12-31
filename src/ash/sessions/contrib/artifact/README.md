@@ -123,6 +123,10 @@ Each canvas working copy owns its document, save baseline and undo history. Sele
 
 [Slides](../slides/browser/slides.contribution.ts) registers the [cover selection rule](../slides/common/slideCover.ts) for previews and PNG export, and the [page order, labels and navigation](../slides/browser/slidesShare.ts) for public copies. The [canvas model](../canvasEditor/common/model/canvasModel.ts) tracks the cover reference through edits and undo. [Document validation](../canvasEditor/common/model/canvasDocument.ts) and [package storage](../canvasEditor/common/model/canvasPackage.ts) use the persisted workspace mode to recognize paged documents before an editor opens.
 
+[Design](../design/browser/designExport.ts) maps artboards to website pages and resolves prototype links. [Whiteboard](../whiteboard/browser/whiteboard.contribution.ts) publishes a single board with object links on images. The [HTML renderer](../canvasEditor/browser/rendering/canvasHtmlRenderer.ts) validates destinations and writes the shared output.
+
+Design and [Motion](../motion/browser/motion.contribution.ts) share a stored workspace mode. The working copy uses the document kind to choose editing behavior. Motion [fits media into empty scenes](../motion/common/motion.ts) and [updates chart layers](../motion/common/motionChart.ts) in the same undo entry as the edit that triggered the change.
+
 | 模式       | 当前操作                                                                                                                                                    |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Design     | Frame presets, size variants, images, vectors, interaction playback, code, HTML preview, website export and publishing, Agent drafts and automatic recovery |

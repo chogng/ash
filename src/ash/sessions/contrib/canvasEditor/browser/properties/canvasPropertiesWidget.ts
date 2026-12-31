@@ -423,7 +423,7 @@ export class CanvasPropertiesWidget extends Disposable {
 	private bindLinks(): void {
 		const { editor } = this;
 		const scope = editor.contextKeys;
-		if (!getCanvasDocumentOptions(this.editor.workingCopy.kind)?.objectLinks) return;
+		if (!getCanvasDocumentOptions(this.editor.workingCopy.kind)?.editableObjectLink) return;
 		const title = localize({ bundle: 'ash.artifacts', key: 'sheetLink' }, 'Link');
 		const body = this.createSection(title);
 		const section = body.parentElement!;

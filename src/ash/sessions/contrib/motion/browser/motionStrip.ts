@@ -7,8 +7,7 @@ import { localize } from '../../../../nls.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IndexRail, type IndexRailItem, type IndexRailItemRenderer } from '../../../../workbench/contrib/indexRail/browser/indexRail.js';
 import type { CanvasImageSource } from '../../canvasEditor/browser/rendering/canvasMedia.js';
-import { maxSceneDuration, minSceneDuration } from '../../canvasEditor/common/model/canvasDocument.js';
-import { scenePreviewProgress, type MotionFrame, type MotionPosition, type MotionShot, type MotionTimeline } from '../common/motion.js';
+import { maxSceneDuration, minSceneDuration, scenePreviewProgress, type MotionFrame, type MotionPosition, type MotionShot, type MotionTimeline } from '../common/motion.js';
 import { sceneLabel } from '../common/motionCommands.js';
 import { MotionRenderer } from './motionRenderer.js';
 

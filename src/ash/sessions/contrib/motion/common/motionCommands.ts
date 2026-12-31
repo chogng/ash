@@ -2,9 +2,9 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import type { CanvasBounds } from '../../canvasEditor/common/canvasGeometry.js';
 import type { DocumentCommands } from '../../canvasEditor/common/commands/documentCommands.js';
-import { maxSceneDuration, minSceneDuration, retimeScene, offsetCanvasShape, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import { offsetCanvasShape, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import type { CanvasModel } from '../../canvasEditor/common/model/canvasModel.js';
-import { designMotionDuration, isMotionFrame, motionSizes, splitScene, type MotionFrame, type MotionRatio } from './motion.js';
+import { designMotionDuration, isMotionFrame, maxSceneDuration, minSceneDuration, motionSizes, splitScene, type MotionFrame, type MotionRatio } from './motion.js';
 import { paletteChanges } from './motionPalette.js';
 import { canReframeMotion, reframeMotion } from './motionLayout.js';
 
@@ -62,7 +62,12 @@ export class MotionCommands {
 
 	retime(frame: MotionFrame, duration: number, undoGroup?: object): void {
 		if (frame.locked || frame.scene.duration === duration) return;
-		this.commands.updateShapes([{ ...frame, scene: retimeScene(frame.scene, duration) }], undefined, undoGroup);
+		if (!Number.isInteger(duration) || duration < minSceneDuration || duration > maxSceneDuration) {
+			throw new TypeError(localize('sessions.motion.invalidDuration', 'Scene length must be between 0.1 and 600 seconds.'));
+		}
+		const { sourceDuration = frame.scene.duration, ...rest } = frame.scene;
+		const scene = { ...rest, duration, ...(sourceDuration === duration ? {} : { sourceDuration }) };
+		this.commands.updateShapes([{ ...frame, scene }], undefined, undoGroup);
 	}
 
 	copy(frame: MotionFrame, cut?: number): string | undefined {

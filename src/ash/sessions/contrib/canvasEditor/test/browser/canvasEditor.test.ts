@@ -20,7 +20,7 @@ import { CanvasWorkingCopy } from '../../browser/canvasWorkingCopy.js';
 import { CanvasEditorWidget } from '../../browser/widget/canvasEditorWidget.js';
 import '../../browser/canvasEditor.contribution.js';
 
-test('A standalone canvas offers SVG export without Code, Motion or interaction controls', () => {
+test('A standalone canvas offers only SVG without a registered source importer or workspace tools', () => {
 	using services = createTestEditorServices();
 	using contextView = new ContextView(document.body);
 	using notifications = new TestNotificationService();
@@ -63,5 +63,5 @@ test('A standalone canvas offers SVG export without Code, Motion or interaction 
 	assert.equal(editor.hasProperties, true);
 	assert.deepEqual(editor.propertySections, []);
 	const formats = editor.properties.getExportSection().querySelectorAll('option');
-	assert.deepEqual(Array.from(formats, option => option.value), ['svg', 'ash']);
+	assert.deepEqual(Array.from(formats, option => option.value), ['svg']);
 });

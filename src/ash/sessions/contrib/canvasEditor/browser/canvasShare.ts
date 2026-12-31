@@ -37,13 +37,13 @@ export function createCanvasShareSource(document: CanvasWorkingCopy, active: () 
 		resource,
 		get title() { return document.name; },
 		get description() {
-			if (typeof layout === 'object' && layout.description) return layout.description(document.model.value.shapes.filter(layout.isPage).length);
+			if ('isPage' in layout && layout.description) return layout.description(document.model.value.shapes.filter(layout.isPage).length);
 			return getArtifactTitle(document.kind);
 		},
 		createPreview: (owner, signal) => createCanvasPreview(document, owner, signal),
 		isCurrent: () => active() && !document.isDisposed && !document.isBusy && document.model.value.documentId === resource.fragment,
 		canRender: () => (options.sequence?.frames(document.model.value) ?? document.model.value.shapes)
-			.some(typeof layout === 'object' ? layout.isPage : isVisible),
+			.some('isPage' in layout ? layout.isPage : isVisible),
 		render: async () => {
 			await document.loadAllPages();
 			const snapshot = document.model.value;

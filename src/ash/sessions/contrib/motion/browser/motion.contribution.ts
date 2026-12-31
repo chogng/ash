@@ -20,6 +20,7 @@ import { motionExports } from './motionExport.js';
 import { renderMotionSvg } from './motionRenderer.js';
 import { isMotionFrame, MotionTimeline, visibleMotionLayers } from '../common/motion.js';
 import { motionToolView } from '../common/motionToolView.js';
+import { resolveSceneCharts } from '../common/motionChart.js';
 
 registerArtifactStarter('motion', (owner, services, prompt, draft) => new MotionDraft(owner, services, prompt, draft));
 
@@ -27,7 +28,7 @@ registerCanvasEditorContribution(MotionEditor, { kind: 'motion' });
 registerCanvasEditorContribution(DesignMotionWidget, {
 	kind: 'design',
 	mode: {
-		id: CanvasEditorMode.Motion, interaction: 'select',
+		id: CanvasEditorMode.Motion, interaction: 'select', acceptsAssets: true,
 		title: localize2('sessions.design.motionMode', 'Motion'), icon: Lxicon.motionLarge,
 		help: () => localize('sessions.design.motionToolsHelp', 'Motion opens an animation timeline: select an object, Add keyframe creates start and end frames, select a keyframe and edit its position, rotation or opacity. Scrub Animation time to add intermediate frames. Duration and Loop apply to the object. Play previews the document with linear interpolation. Animated groups must have their own animation removed before ungrouping.'),
 	},
@@ -59,8 +60,10 @@ registerCanvasTextTool('motion', {
 
 registerCanvasSource('motion');
 registerCanvasDocumentOptions('motion', {
-	share: 'motion',
+	share: { animate: true },
+	assetDropTarget: 'editor',
 	toolView: motionToolView,
+	resolveTextChanges: resolveSceneCharts,
 	sequence: {
 		frames: document => document.shapes.some(isMotionFrame) ? new MotionTimeline(document.shapes).shots.map(shot => shot.frame) : undefined,
 		render: renderMotionSvg,

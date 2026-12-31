@@ -215,8 +215,9 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			this.labelChange.fire();
 		}));
 		if (writes) this._register(writes.onDidReconnect(() => { if (this.access.generation) void this.retryWriteAccess(); }));
-		this.model = this._register(new CanvasModel(this.mode, measureCanvasText, () => {
-			if (this.isReadOnly) throw canvasWriteConflict();
+		this.model = this._register(new CanvasModel(this.mode, measureCanvasText, {
+			checkWrite: () => { if (this.isReadOnly) throw canvasWriteConflict(); },
+			resolveTextChanges: getCanvasDocumentOptions(this.kind)?.resolveTextChanges,
 		}));
 		if (initial?.source) {
 			const { document, media } = initial.source;

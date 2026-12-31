@@ -2,12 +2,15 @@ import { localize } from '../../../../../nls.js';
 import type { ArtifactCanvasEdit } from '../../../../../platform/agentHost/common/appServerApi.js';
 import type { CanvasKind } from '../canvasKinds.js';
 import { canvasInput, canvasRuntime, type CanvasStore } from '../engine/canvasRuntime.js';
-import { documentFromShapes, readCanvasPlan, type CanvasAsset, type CanvasDocument } from '../model/canvasDocument.js';
-import { resolveSceneCharts } from '../model/canvasSceneChart.js';
+import { documentFromShapes, readCanvasPlan, type CanvasAsset, type CanvasDocument, type CanvasShape } from '../model/canvasDocument.js';
+import type { CanvasTextShape } from '../model/canvasText.js';
 import { resolveCanvasResources, type CanvasResources } from '../model/canvasResources.js';
 
+/** Project dependent layers into the same revision as the text edit that changed them. */
+export type CanvasTextResolver = (shapes: readonly CanvasShape[], didChange: (shape: CanvasTextShape) => boolean) => readonly CanvasShape[];
+
 /** Preflight the complete tool batch without publishing or modifying the working copy. */
-export function canvasEdits(kind: CanvasKind, source: string | { writer: CanvasStore; base: string; resources?: CanvasResources; }, edits: readonly ArtifactCanvasEdit[], images?: ReadonlyMap<string, CanvasAsset>): CanvasDocument {
+export function canvasEdits(kind: CanvasKind, source: string | { writer: CanvasStore; base: string; resources?: CanvasResources; }, edits: readonly ArtifactCanvasEdit[], images?: ReadonlyMap<string, CanvasAsset>, resolveTextChanges?: CanvasTextResolver): CanvasDocument {
 	let result: string;
 	try {
 		const batch = canvasInput(edits), assets = canvasInput(Object.fromEntries(images ?? []));
@@ -21,10 +24,13 @@ export function canvasEdits(kind: CanvasKind, source: string | { writer: CanvasS
 	}
 	// Validate feature payloads with the same reader as a reopen, before any host I/O.
 	const next = readCanvasPlan(JSON.parse(result), typeof source === 'string' ? undefined : source.writer.projection(0));
-	// Live edits resolve charts once in CanvasModel against the previous projection.
-	const changedText = new Set(typeof source === 'string' ? edits.flatMap(edit => edit.type === 'update' && edit.fields.text != null ? [edit.id] : []) : []);
-	const shapes = kind === 'motion' && changedText.size ? resolveSceneCharts(next.shapes, shape => changedText.has(shape.id))
-		: edits.some(edit => edit.type === 'bindDesign') ? resolveCanvasResources(next.shapes, next.resources) : next.shapes;
+	// Live edits use the previous model projection. A new draft only has its initial batch.
+	let shapes = next.shapes;
+	if (typeof source === 'string' && resolveTextChanges) {
+		const changed = new Set(edits.flatMap(edit => edit.type === 'update' && edit.fields.text != null ? [edit.id] : []));
+		if (changed.size) shapes = resolveTextChanges(shapes, shape => changed.has(shape.id));
+	}
+	if (edits.some(edit => edit.type === 'bindDesign')) shapes = resolveCanvasResources(shapes, next.resources);
 	return shapes === next.shapes ? next : documentFromShapes(shapes, next, next.assets);
 }
 

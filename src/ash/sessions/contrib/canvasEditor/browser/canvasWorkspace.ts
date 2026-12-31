@@ -143,7 +143,7 @@ export class CanvasWorkspace extends Disposable {
 		this.assetPicker = this._register(scopedInstantiation.createInstance(ArtifactAssetMount, this, this.contentDomNode, {
 			get documentId() { return document.model.value.documentId; },
 			supportsImages: true,
-			dropTarget: this.editor.assetDropTarget,
+			dropTarget: getCanvasDocumentOptions(document.kind)?.assetDropTarget === 'editor' ? this.editor.domNode : this.editor.canvasDomNode,
 			canInsert: event => this.editor.canInsertAsset(event),
 			insert: (asset, event) => this.editor.insertAsset(asset, event),
 			focus: () => this.focus(),

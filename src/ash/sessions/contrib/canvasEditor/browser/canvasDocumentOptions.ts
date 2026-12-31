@@ -8,7 +8,9 @@ import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 import { localize, type ILocalizedString } from '../../../../nls.js';
 import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import type { CanvasKind, CanvasEditorMode } from '../common/canvasKinds.js';
+import type { CanvasTextResolver } from '../common/commands/canvasEdits.js';
 import type { CanvasAsset, CanvasDocument, CanvasShape } from '../common/model/canvasDocument.js';
+import type { canvasObjectLink } from '../common/model/canvasInteractions.js';
 import type { CanvasHtmlLayout } from './rendering/canvasHtmlRenderer.js';
 import type { CanvasImageSource } from './rendering/canvasMedia.js';
 
@@ -41,8 +43,11 @@ export interface CanvasDocumentOptions {
 	readonly textStyles?: boolean;
 	/** Use the caller's approved design libraries when creating and editing a draft. */
 	readonly designSystems?: boolean;
+	readonly resolveTextChanges?: CanvasTextResolver;
 	/** Object hyperlinks are optional even when the workspace supports rich text. */
-	readonly objectLinks?: 'objects' | 'images';
+	readonly editableObjectLink?: typeof canvasObjectLink;
+	/** Include overlays outside the canvas surface when they accept dropped assets. */
+	readonly assetDropTarget?: 'canvas' | 'editor';
 	/** Return the paintable body when a compound object has a separate text label. */
 	labeledShapeBody?(shape: CanvasShape): CanvasShape | undefined;
 	readonly untitled?: ILocalizedString;

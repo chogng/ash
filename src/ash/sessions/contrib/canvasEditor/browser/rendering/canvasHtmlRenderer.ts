@@ -1,14 +1,13 @@
 import { mainWindow } from '../../../../../base/browser/window.js';
-import { localize } from '../../../../../nls.js';
 import { isArtifactWebLink } from '../../../artifact/common/artifactWebLink.js';
 import type { CanvasDocument, CanvasShape } from '../../common/model/canvasDocument.js';
-import { canvasLinkFrames, canvasLinkHref, frameHref, relativePageHref, type RelativePage, resolveCanvasPage, canvasObjectLink } from '../../common/model/canvasInteractions.js';
-import { flattenCanvasShapes, isVisible, isVisibleFrame, visibleShape } from '../../common/model/canvasShapes.js';
+import { canvasLinkFrames, frameHref, relativePageHref, type RelativePage, resolveCanvasPage } from '../../common/model/canvasInteractions.js';
+import { flattenCanvasShapes, isVisible, visibleShape } from '../../common/model/canvasShapes.js';
 import type { CanvasImageSource } from './canvasMedia.js';
 import { exportCanvasSvg } from './canvasSvgRenderer.js';
 
 export interface CanvasPageShare {
-	readonly links: 'prototype' | 'objects';
+	objectLink(shape: CanvasShape): string | undefined;
 	readonly relativeLinks?: readonly RelativePage[];
 	isPage(shape: CanvasShape): boolean;
 	description?(count: number): string;
@@ -16,7 +15,10 @@ export interface CanvasPageShare {
 	navigation(current: number, target: number, count: number, label: string): { text: string; rel?: 'prev' | 'next'; } | undefined;
 }
 
-export type CanvasHtmlLayout = 'board' | 'motion' | CanvasPageShare;
+export type CanvasHtmlLayout = CanvasPageShare | {
+	readonly animate: boolean;
+	objectLink?(shape: CanvasShape): string | undefined;
+};
 
 export function renderCanvasPage(document: CanvasDocument, path: string, sections: string, navigation = '') {
 	const title = mainWindow.document.createElement('title');
@@ -43,9 +45,8 @@ function objectLinks(shapes: readonly CanvasShape[], layout: CanvasHtmlLayout, d
 	// Object IDs and text fragments both map to approved public hrefs. No private IDs reach the SVG.
 	const links = new Map(destinations);
 	for (const shape of flattenCanvasShapes(shapes)) {
-		if (!shape.interactions?.length || (layout === 'board' && shape.kind !== 'image')) continue;
-		const step = shape.interactions.find(item => item.trigger === 'click')?.actions[0];
-		const href = typeof layout === 'object' && layout.links === 'prototype' && step ? canvasLinkHref(step) : canvasObjectLink(shape)?.href;
+		if (!shape.interactions?.length) continue;
+		const href = layout.objectLink?.(shape);
 		if (!href) continue;
 		const destination = isArtifactWebLink(href) ? new URL(href).href : destinations?.get(href);
 		if (destination) links.set(shape.id, destination);
@@ -53,25 +54,11 @@ function objectLinks(shapes: readonly CanvasShape[], layout: CanvasHtmlLayout, d
 	return links;
 }
 
-export const websitePages: CanvasPageShare = {
-	links: 'prototype',
-	isPage: isVisibleFrame,
-	page: (frame, index) => ({
-		label: frame.name || localize('sessions.artifacts.pageNumber', 'Page {0}', index + 1),
-		slug: frame.name?.toLowerCase().replace(/[^a-z0-9]+/gu, '-').slice(0, 54).replace(/^-|-$/gu, '') || 'page-' + (index + 1),
-	}),
-	navigation: (_current, _target, _count, label) => ({ text: label }),
-};
-
-export function generateStandaloneWebsite(document: CanvasDocument, images: ReadonlyMap<string, CanvasImageSource>): string | undefined {
-	return renderCanvasPages(document, images, websitePages, true)[0]?.content;
-}
-
 export function renderCanvasPages(document: CanvasDocument, images: ReadonlyMap<string, CanvasImageSource>, layout: CanvasHtmlLayout, standalone = false) {
-	const visible = document.shapes.filter(typeof layout === 'object' ? layout.isPage : isVisible).map(visibleShape);
+	const visible = document.shapes.filter('isPage' in layout ? layout.isPage : isVisible).map(visibleShape);
 	if (!visible.length) return [];
-	if (layout === 'board' || layout === 'motion') {
-		const board = exportCanvasSvg({ ...document, shapes: visible }, images, 24, layout === 'board' ? objectLinks(visible, layout) : undefined, layout === 'motion');
+	if ('animate' in layout) {
+		const board = exportCanvasSvg({ ...document, shapes: visible }, images, 24, layout.objectLink ? objectLinks(visible, layout) : undefined, layout.animate);
 		return [renderCanvasPage(document, '', `<section>${board}</section>`)];
 	}
 
