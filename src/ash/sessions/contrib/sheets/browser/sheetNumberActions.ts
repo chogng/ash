@@ -8,7 +8,8 @@ import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { numberLabels, cellFormatLabels } from './sheetLabels.js';
-import { maxPatternLength, type NumberSettings, currencyCodes, dateFormats, maxDecimals, sameNumberFormat, type CellNumberFormat, type CurrencyCode, type DecimalFormat, CellFormat, type SheetNumbers, validPattern } from '../common/sheetFormats.js';
+import { currencyForLocale } from '../common/sheetCurrency.js';
+import { maxPatternLength, type NumberSettings, currencyCodes, dateFormats, maxDecimals, sameNumberFormat, type CellNumberFormat, type DecimalFormat, CellFormat, type SheetNumbers, validPattern } from '../common/sheetFormats.js';
 import { isNumeric } from '../common/sheetCells.js';
 import { sheetInput, sheetSelect, showSheetDialog } from './sheetForm.js';
 import { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
@@ -171,17 +172,10 @@ function example(spec: CellNumberFormat): string {
 	}
 }
 
-const currencyByRegion: Record<string, CurrencyCode> = {
-	US: 'USD', GB: 'GBP', CA: 'CAD', AU: 'AUD', CN: 'CNY', TW: 'TWD', HK: 'HKD', JP: 'JPY', KR: 'KRW', IN: 'INR',
-	NZ: 'NZD', SG: 'SGD', SE: 'SEK', NO: 'NOK', MX: 'MXN', BR: 'BRL', CH: 'CHF', ZA: 'ZAR', PL: 'PLN',
-	DE: 'EUR', FR: 'EUR', ES: 'EUR', IT: 'EUR', NL: 'EUR', PT: 'EUR', IE: 'EUR', AT: 'EUR', FI: 'EUR', BE: 'EUR',
-};
-
 // Changing the selection should not reconstruct the currency and date formatters.
 const catalog = new LRUCachedFunction({ getCacheKey: (locale: string) => getNLSLanguage() + ':' + locale }, locale => {
 	const language = getNLSLanguage();
 	const names = new Intl.DisplayNames(language, { type: 'currency' });
-	const region = new Intl.Locale(locale).maximize().region ?? 'US';
 	const currencies = currencyCodes.map(currency => ({
 		label: currency + ' · ' + names.of(currency),
 		spec: {
@@ -189,7 +183,7 @@ const catalog = new LRUCachedFunction({ getCacheKey: (locale: string) => getNLSL
 			decimals: new Intl.NumberFormat(locale, { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2,
 		},
 	}));
-	return { currencies, defaultCurrency: currencyByRegion[region] ?? 'USD' };
+	return { currencies, defaultCurrency: currencyForLocale(locale) };
 });
 
 export function sheetNumberMenu(editor: SheetEditorWidget, options: NumberMenuOptions): ToolBarMenu {

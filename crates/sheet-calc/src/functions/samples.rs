@@ -144,6 +144,9 @@ fn z_test(args: &[Value]) -> Result<f64> {
 fn describe(name: &str, args: &[Value]) -> Result<f64> {
     let data = || numbers(args);
     if matches!(name, "GEOMEAN" | "HARMEAN") {
+        if name == "HARMEAN" && data().next().is_none() {
+            return Err("#N/A".into());
+        }
         if data().any(|x| x <= 0.) {
             return Err("#NUM!".into());
         }
@@ -160,7 +163,11 @@ fn describe(name: &str, args: &[Value]) -> Result<f64> {
     let n = stats.count as f64;
     let deviations = || data().map(|x| (x - stats.origin) - stats.mean);
     if name == "DEVSQ" {
-        return Ok(stats.squares);
+        return if stats.count == 0 {
+            Err("#NUM!".into())
+        } else {
+            Ok(stats.squares)
+        };
     }
     if name == "AVEDEV" {
         return Ok(deviations().map(f64::abs).sum::<f64>() / n);
@@ -201,7 +208,12 @@ fn order(name: &str, args: &[Value]) -> Result<f64> {
             .ok_or_else(|| "#N/A".into());
     }
     if n == 0 {
-        return Err("#NUM!".into());
+        return Err(if name.starts_with("PERCENTRANK") {
+            "#N/A"
+        } else {
+            "#NUM!"
+        }
+        .into());
     }
     if name == "MEDIAN" {
         return Ok(Data::new(data).median());

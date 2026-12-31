@@ -24,9 +24,7 @@ fn same(a: &Value, b: &Value, lower: bool) -> bool {
 }
 
 fn index(args: &[Arg]) -> Answer {
-    let Some(width) = args[0].width() else {
-        return error("#VALUE!");
-    };
+    let width = args[0].width().unwrap_or(1);
     let row = args[1].scalar()?.number().ok()?;
     let col = if args.len() > 2 {
         args[2].scalar()?.number().ok()?

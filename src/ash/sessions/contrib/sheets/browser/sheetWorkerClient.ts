@@ -52,7 +52,7 @@ export class PackedSheetPort extends Disposable implements SheetPort {
 		this.ensureAvailable();
 		if (this.pending) throw new Error('Pending sheet calculation');
 		const packet = this.packets.encode(update);
-		const metadata = update.kind === 'open' ? { names: update.names, merges: update.merges } : undefined;
+		const metadata = update.kind === 'open' ? { names: update.names, merges: update.merges, locale: update.locale } : undefined;
 		this.pending = true;
 		// Pass the packet as a direct argument so RPC transfers ownership in both directions.
 		return this.client.proxy.$calculate(packet, metadata).then(reply => {
@@ -328,7 +328,7 @@ export class SheetWorkerClient extends Disposable {
 		if (this.opening) {
 			this.opening = false;
 			const text = Object.keys(numberFormats ?? {}).filter(key => numberFormats![key].kind === 'text');
-			return { kind: 'open', rows, names: namedRanges, merges, text, ...this.calculation.openingColumns };
+			return { kind: 'open', rows, names: namedRanges, merges, locale: this.calculation.locale, text, ...this.calculation.openingColumns };
 		}
 		const keys = [], values = [];
 		for (const key of this.edited) {

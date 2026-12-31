@@ -204,7 +204,22 @@ impl ScalarFn {
         Ok(match self {
             Self::Numeric(function) | Self::Security(function, _) => function(args)?,
             Self::Unary(function) => function(x),
-            Self::Log => x.log(args.get(1).copied().unwrap_or(10.)),
+            Self::Log => {
+                let base = args.get(1).copied().unwrap_or(10.);
+                if x <= 0. || base <= 0. {
+                    return Err("#NUM!");
+                }
+                if base == 1. {
+                    return Err("#DIV/0!");
+                }
+                x.log(base)
+            }
+            Self::Annuity(CashFlow::Present) if x == -1. && args[1] > 0. => return Err("#DIV/0!"),
+            Self::Annuity(CashFlow::Payment) | Self::Interest | Self::Principal | Self::Periods
+                if x <= -1. =>
+            {
+                return Err("#NUM!");
+            }
             Self::Annuity(kind) => {
                 Annuity::new(x, args[1], optional(4)).value(kind, args[2], optional(3))
             }

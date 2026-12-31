@@ -79,7 +79,7 @@ export class WorkbookModel {
 	public calculationFor(sheet: Worksheet): SheetCalculation {
 		let calculation = this.calculations.get(sheet);
 		if (!calculation) {
-			calculation = SheetCalculation.forSheet(sheet, undefined, this.journal?.takeOpening(sheet));
+			calculation = SheetCalculation.forSheet(sheet, undefined, this.journal?.takeOpening(sheet), this.locale);
 			this.calculations.set(sheet, calculation);
 		}
 		return calculation;
@@ -94,6 +94,7 @@ export class WorkbookModel {
 	public get timeZone(): string { return this.book.timeZone ?? defaults.timeZone; }
 	public setNumberSettings(settings: NumberSettings): void {
 		if (this.locale === settings.locale && this.timeZone === settings.timeZone) return;
+		if (this.locale !== settings.locale) this.calculations = new WeakMap();
 		this.book.locale = settings.locale;
 		this.book.timeZone = settings.timeZone;
 		this.changed();

@@ -73,6 +73,7 @@ pub struct Sheet {
     retry: Vec<usize>,
     passes: usize,
     spill: Spills,
+    last_rate: Option<(Vec<(f64, f64)>, f64, f64)>,
     footprints: HashMap<usize, Area>,
     old_spills: HashMap<Coord, Option<Value>>,
     output: Output,
@@ -497,6 +498,9 @@ impl Sheet {
 
     fn read_at(&mut self, row: usize, col: usize, f: &dyn Functions) -> Result<Value> {
         if let Some((_, v)) = self.spill.get(&(row, col)) {
+            if let Value::Error(e) = v {
+                return Err((*e).into());
+            }
             return Ok(v.clone());
         }
         match self.index(row, col) {
@@ -584,12 +588,16 @@ impl Sheet {
         data: &[Vec<Value>],
         reads: &mut Vec<Area>,
     ) -> Result<Value> {
+        let projected = |v: &Value| match v {
+            Value::Empty => Value::Number(0.),
+            _ => v.clone(),
+        };
         let (top, left) = self.coordinate(key);
         let Some(first) = data.first().filter(|r| !r.is_empty()) else {
             return Err("#VALUE!".into());
         };
         if data.len() == 1 && first.len() == 1 {
-            return Ok(first[0].clone());
+            return Ok(projected(&first[0]));
         }
         let area = Area {
             top,
@@ -662,7 +670,7 @@ impl Sheet {
                 if self.output == Output::Delta {
                     self.old_spills.entry(point).or_insert(None);
                 }
-                self.spill.insert(point, (key, value.clone()));
+                self.spill.insert(point, (key, projected(value)));
                 let offset = self.retry.len();
                 self.graph.readers(point.0, point.1, &mut self.retry);
                 for i in (offset..self.retry.len()).rev() {
@@ -674,7 +682,7 @@ impl Sheet {
         }
         self.footprints.insert(key, area);
         reads.push(area);
-        Ok(first[0].clone())
+        Ok(projected(&first[0]))
     }
 }
 
@@ -749,18 +757,18 @@ impl Frame<'_> {
         }
     }
 
-    fn visit(&mut self, args: &[Expr], mut add: impl FnMut(&Value)) -> Result<()> {
+    fn visit(&mut self, args: &[Expr], reduction: &mut Reduction) -> Result<()> {
         for arg in args {
             if let Expr::Read(a) = arg {
                 let a = self.area(*a);
                 self.reads.push(a);
                 for r in a.top..=a.bottom.min(self.sheet.height - 1) {
                     for c in a.left..=a.right.min(self.sheet.width - 1) {
-                        add(&self.sheet.read_at(r, c, self.functions)?);
+                        reduction.accept(self.sheet.read_at(r, c, self.functions), false)?;
                     }
                 }
             } else {
-                add(&self.eval(arg)?);
+                reduction.accept(self.eval(arg), true)?;
             }
         }
         Ok(())
@@ -771,6 +779,11 @@ impl Frame<'_> {
             self.sheet.volatile.insert(self.owner);
         }
         let get = |i: usize| args.get(i).ok_or("#VALUE!");
+        if name == "XIRR"
+            && let Some(answer) = self.numeric_rate(args)
+        {
+            return answer;
+        }
         match name {
             "ROW" | "COLUMN" | "ISFORMULA" => {
                 let (r, c) = match args.first() {
@@ -779,6 +792,31 @@ impl Frame<'_> {
                         let area = self.area(*area);
                         if name == "ISFORMULA" {
                             self.reads.push(area);
+                        }
+                        if !area.single() {
+                            if area.size() > LIMIT {
+                                return Err("#NUM!".into());
+                            }
+                            let bottom = if name == "COLUMN" {
+                                area.top
+                            } else {
+                                area.bottom
+                            };
+                            let right = if name == "ROW" { area.left } else { area.right };
+                            let data = (area.top..=bottom)
+                                .map(|r| {
+                                    (area.left..=right)
+                                        .map(|c| match name {
+                                            "ROW" => Value::Number((r + 1) as f64),
+                                            "COLUMN" => Value::Number((c + 1) as f64),
+                                            _ => Value::Bool(self.sheet.index(r, c).is_some_and(
+                                                |i| self.sheet.cells[i].formula.is_some(),
+                                            )),
+                                        })
+                                        .collect()
+                                })
+                                .collect();
+                            return Ok(Value::Array(Rc::new(data)));
                         }
                         (area.top, area.left)
                     }
@@ -802,6 +840,31 @@ impl Frame<'_> {
                     self.eval(&args[2])
                 } else {
                     Ok(Value::Bool(false))
+                }
+            }
+            "ISBLANK" | "ISNUMBER" | "ISLOGICAL" | "ISTEXT" | "ISNONTEXT" | "TYPE" => {
+                match self.eval(get(0)?) {
+                    Err(e) if &*e == "#CYCLE!" => Err(e),
+                    Err(_) if name == "TYPE" => Ok(Value::Number(16.)),
+                    Err(_) => Ok(Value::Bool(name == "ISNONTEXT")),
+                    Ok(Value::Array(rows)) if name != "TYPE" => {
+                        let data = rows
+                            .iter()
+                            .map(|row| {
+                                row.iter()
+                                    .map(|v| {
+                                        crate::functions::eager(
+                                            self.functions,
+                                            name,
+                                            std::slice::from_ref(v),
+                                        )
+                                    })
+                                    .collect::<Result<Vec<_>>>()
+                            })
+                            .collect::<Result<Vec<_>>>()?;
+                        Ok(Value::Array(Rc::new(data)))
+                    }
+                    Ok(v) => crate::functions::eager(self.functions, name, &[v]),
                 }
             }
             "ERROR.TYPE" => {
@@ -850,15 +913,46 @@ impl Frame<'_> {
                 {
                     return Err("#NUM!".into());
                 }
-                self.visit(args, |value| reduction.add(value))?;
+                self.visit(args, &mut reduction)?;
                 reduction.result()
             }
             _ if crate::functions::uses_ranges(name) => {
-                let inputs = args
-                    .iter()
-                    .map(|arg| self.argument(arg))
-                    .collect::<Result<Vec<_>>>()?;
-                crate::functions::ranged(name, &inputs).unwrap_or_else(|| Err("#VALUE!".into()))
+                let invoke = |inputs: &[crate::functions::Arg]| {
+                    crate::functions::ranged(name, inputs).unwrap_or_else(|| Err("#VALUE!".into()))
+                };
+                // Avoid a heap allocation for common two- and three-range calls.
+                match args {
+                    [a, b] => invoke(&[self.argument(a)?, self.argument(b)?]),
+                    [a, b, c] => {
+                        // SUMIF and AVERAGEIF use the criteria rectangle's dimensions
+                        // starting at the top-left of the supplied result range.
+                        let resized;
+                        let result = if matches!(name, "SUMIF" | "AVERAGEIF")
+                            && let (Expr::Read(criteria), Expr::Read(anchor)) = (a, c)
+                        {
+                            let mut area = *anchor;
+                            area.bottom = area
+                                .top
+                                .checked_add(criteria.bottom - criteria.top)
+                                .ok_or("#REF!")?;
+                            area.right = area
+                                .left
+                                .checked_add(criteria.right - criteria.left)
+                                .ok_or("#REF!")?;
+                            resized = Expr::Read(area);
+                            &resized
+                        } else {
+                            c
+                        };
+                        invoke(&[self.argument(a)?, self.argument(b)?, self.argument(result)?])
+                    }
+                    _ => invoke(
+                        &args
+                            .iter()
+                            .map(|arg| self.argument(arg))
+                            .collect::<Result<Vec<_>>>()?,
+                    ),
+                }
             }
             _ => {
                 let functions = self.functions;

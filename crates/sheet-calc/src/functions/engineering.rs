@@ -119,7 +119,7 @@ fn encode(n: f64, base: f64, width: f64, signed: bool) -> Result<String> {
 
 fn decode(input: &str, base: f64, signed: bool) -> Result<f64> {
     let s = input.trim();
-    if s.is_empty() || s.len() > if signed { 10 } else { 255 } || !(2.0..=36.).contains(&base) {
+    if s.len() > if signed { 10 } else { 255 } || !(2.0..=36.).contains(&base) {
         return Err(NUM.into());
     }
     let radix = base.trunc();

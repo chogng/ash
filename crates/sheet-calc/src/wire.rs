@@ -284,6 +284,10 @@ impl Delta {
                     }
                     bytes.extend(n.to_le_bytes());
                 }
+                Some(Value::Error(t)) => {
+                    bytes.extend((FLAG | t.len() as u32).to_le_bytes());
+                    bytes.extend(t.as_bytes());
+                }
                 Some(Value::Text(t)) => {
                     bytes.extend((FLAG | t.len() as u32).to_le_bytes());
                     bytes.extend(t.as_bytes());

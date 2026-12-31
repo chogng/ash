@@ -83,8 +83,8 @@ export class SheetCalculation {
 		return { templates, overrides: offsets && { first, offsets: [...offsets].sort((a, b) => a - b) } };
 	}
 
-	static forSheet(sheet: Worksheet, readInput?: ReadInput, opening?: SheetOpening): SheetCalculation {
-		const calculation = new SheetCalculation(sheet.rows, sheet.numberFormats, readInput, sheet.namedRanges, sheet.merges);
+	static forSheet(sheet: Worksheet, readInput?: ReadInput, opening?: SheetOpening, locale?: string): SheetCalculation {
+		const calculation = new SheetCalculation(sheet.rows, sheet.numberFormats, readInput, sheet.namedRanges, sheet.merges, locale);
 		if (opening && !readInput) {
 			calculation.rememberColumns(opening.templates, opening.overrides);
 			if (opening.count !== undefined && !sheet.numberFormats) {
@@ -96,7 +96,7 @@ export class SheetCalculation {
 	}
 
 	constructor(private rows: readonly (readonly string[])[], private formats?: Worksheet['numberFormats'],
-		private readonly readInput?: ReadInput, private readonly names?: Worksheet['namedRanges'], private readonly merges?: Worksheet['merges']) { }
+		private readonly readInput?: ReadInput, private readonly names?: Worksheet['namedRanges'], private readonly merges?: Worksheet['merges'], readonly locale?: string) { }
 
 	/** Dropdown, date and agent edits may supply a new row buffer for the same grid. */
 	updateRows(rows: Worksheet['rows']): void {
@@ -286,7 +286,7 @@ export class SheetCalculation {
 		const { names, merges, rows, formats, readInput } = this;
 		const text = Object.keys(formats ?? {}).filter(key => formats![key].kind === 'text');
 		const packet = this.packets.encode({ kind: 'open', rows, names, merges, text, ...this.openingColumns });
-		const core = localWorksheet({ names, merges }, readInput && inputReader(rows, readInput));
+		const core = localWorksheet({ names, merges, locale: this.locale }, readInput && inputReader(rows, readInput));
 		core.begin(new Uint8Array(packet));
 		this.localHeight = rows.length;
 		this.localWidth = rows[0].length;

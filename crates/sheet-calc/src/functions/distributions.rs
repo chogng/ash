@@ -82,9 +82,12 @@ fn beta(a: &[f64], inverse: bool) -> NumericResult {
     let p = probability(if inverse { a[0] } else { (a[0] - low) / width })?;
     let symmetric = a[1] == a[2] && p == 0.5;
     if inverse {
+        if p == 0. || p == 1. {
+            return Err(NUM);
+        }
         return Ok(low
             + width
-                * if symmetric || p == 0. || p == 1. {
+                * if symmetric {
                     p
                 } else {
                     quantile(1., |x| d.cdf(x) - p)?

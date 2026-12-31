@@ -234,7 +234,7 @@ test('Coalesced edits keep intermediate deltas private, skip presentation data a
 	};
 	owner.schedule();
 	await Promise.resolve();
-	assert.deepEqual(Object.keys(requests[0].args[0]).sort(), ['kind', 'merges', 'names', 'rows', 'text']);
+	assert.deepEqual(Object.keys(requests[0].args[0]).sort(), ['kind', 'locale', 'merges', 'names', 'rows', 'text']);
 	edit('4');
 	edit('7');
 	await answer(0);
@@ -270,10 +270,10 @@ test('Packed sheet transport transfers one request, keeps metadata on open and r
 		},
 	}));
 	const names = [{ name: 'Price', range: parseSheetRange('A1')! }];
-	const open: SheetUpdate = { kind: 'open', rows: [['2', '=Price']], names, merges: [], text: [] };
+	const open: SheetUpdate = { kind: 'open', rows: [['2', '=Price']], names, merges: [], locale: 'zh-CN', text: [] };
 	const edit: SheetUpdate = { kind: 'edit', height: 1, width: 2, keys: [0], values: ['3'] };
 	const opening = port.proxy.$calculate(open);
-	assert.deepEqual(sent[0].args[1], { names, merges: [] });
+	assert.deepEqual(sent[0].args[1], { names, merges: [], locale: 'zh-CN' });
 	assert.throws(() => port.proxy.$calculate(edit), /Pending/);
 	const reply = new Uint32Array([sheetMagic, 2, 1, 2]).buffer;
 	replies.fire({ ...sent.at(-1), kind: 'result', result: reply });

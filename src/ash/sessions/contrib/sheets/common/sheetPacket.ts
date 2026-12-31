@@ -12,6 +12,7 @@ export type SheetUpdate = {
 	templates?: TemplateColumns;
 	overrides?: TemplateOverrides;
 	names: Worksheet['namedRanges'];
+	locale?: string;
 	merges: Worksheet['merges'];
 } | (OrderedColumns & {
 	// A checked row-major rewrite can use the model directly until encoding.
@@ -40,7 +41,7 @@ const flag = 0x80000000;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
-export type SheetMetadata = Pick<Extract<SheetUpdate, { kind: 'open'; }>, 'names' | 'merges'>;
+export type SheetMetadata = Pick<Extract<SheetUpdate, { kind: 'open'; }>, 'names' | 'merges' | 'locale'>;
 
 function header(buffer: ArrayBuffer, kind: number, rows: number, width: number, top: number, left: number, columns: number, count: number): void {
 	const data = new DataView(buffer);

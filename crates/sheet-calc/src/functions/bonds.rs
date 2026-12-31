@@ -9,7 +9,7 @@ use super::scalar::NumericResult;
 const NUM: &str = "#NUM!";
 
 fn date(n: f64) -> Result<i32, &'static str> {
-    (1.0..2958466.).contains(&n).then_some(n as i32).ok_or(NUM)
+    (0.0..2958466.).contains(&n).then_some(n as i32).ok_or(NUM)
 }
 
 fn basis(a: &[f64], index: usize) -> Result<i32, &'static str> {
@@ -106,7 +106,8 @@ impl Coupons {
         if shift(maturity, -step * count) > settle {
             count += 1;
         }
-        let previous = shift(maturity, -step * count);
+        // Excel clips coupon schedules at the workbook epoch.
+        let previous = shift(maturity, -step * count).max(0);
         let next = shift(maturity, step * (1 - count));
         let elapsed = days(previous, settle, basis);
         let frequency = f64::from(freq);
@@ -115,7 +116,7 @@ impl Coupons {
         } else {
             year_days(previous, next, basis) / frequency
         };
-        let remaining = if matches!(basis, 0 | 4) {
+        let remaining = if previous > 0 && matches!(basis, 0 | 4) {
             period - elapsed
         } else {
             f64::from(next - settle)
@@ -191,11 +192,17 @@ fn coupon(a: &[f64]) -> Result<Coupons, &'static str> {
     Ok(Coupons::new(s, m, frequency(a[2])?, basis(a, 3)?))
 }
 
+// Pricing requires a full coupon schedule. Date-only coupon functions
+// can still report a clipped period when the prior coupon predates the epoch.
+fn full_schedule(c: Coupons) -> Result<Coupons, &'static str> {
+    if c.previous == 0 { Err(NUM) } else { Ok(c) }
+}
+
 fn bond(a: &[f64], kind: &str) -> NumericResult {
     let (s, m) = interval(a)?;
     let duration = matches!(kind, "DURATION" | "MDURATION");
     let i = if duration { 4 } else { 5 };
-    let c = Coupons::new(s, m, frequency(a[i])?, basis(a, i + 1)?);
+    let c = full_schedule(Coupons::new(s, m, frequency(a[i])?, basis(a, i + 1)?))?;
     if a[2] < 0. || a[3] < 0. || (!duration && a[4] <= 0.) {
         return Err(NUM);
     }
@@ -249,7 +256,7 @@ fn maturity(a: &[f64], price: bool) -> NumericResult {
 fn accrued(a: &[f64]) -> NumericResult {
     let (issue, first, settle) = (date(a[0])?, date(a[1])?, date(a[2])?);
     let (freq, b) = (frequency(a[5])?, basis(a, 6)?);
-    if issue >= settle || first <= issue || a[3] <= 0. || a[4] <= 0. {
+    if issue == 0 || issue >= settle || first <= issue || a[3] <= 0. || a[4] <= 0. {
         return Err(NUM);
     }
     let start = if a.get(7) == Some(&0.) && settle > first {
@@ -294,7 +301,7 @@ pub(super) fn resolve(name: &str, arity: usize) -> Option<Kernel> {
         ("COUPDAYS", 3..=4) => |a| Ok(coupon(a)?.period),
         ("COUPDAYSNC", 3..=4) => |a| Ok(coupon(a)?.remaining),
         ("COUPNCD", 3..=4) => |a| Ok(f64::from(coupon(a)?.next)),
-        ("COUPNUM", 3..=4) => |a| Ok(f64::from(coupon(a)?.count)),
+        ("COUPNUM", 3..=4) => |a| Ok(f64::from(full_schedule(coupon(a)?)?.count)),
         ("COUPPCD", 3..=4) => |a| Ok(f64::from(coupon(a)?.previous)),
         ("DURATION", 5..=6) => |a| bond(a, "DURATION"),
         ("MDURATION", 5..=6) => |a| bond(a, "MDURATION"),

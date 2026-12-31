@@ -8,7 +8,7 @@ export const inputs = [
 	['', '', 'Z', '8', '', '', '', ''],
 ];
 
-export const examples: readonly [string, number | string | number[]][] = [
+export const examples: readonly [string, number | string | (number | string)[]][] = [
 	// Arithmetic
 	['SUM(A1:A4)', 10], ['SUMIF(B1:B4,">6",A1:A4)', 7], ['ROUND(-1.005,2)', -1.01], ['SUMIFS(A1:A4,B1:B4,">6")', 7],
 	['ABS(-2)', 2], ['CEILING(2.1,1)', 3], ['EXP(1)', 2.7182818285], ['FLOOR(2.1,1)', 2], ['INT(-1.1)', -2],
@@ -26,7 +26,7 @@ export const examples: readonly [string, number | string | number[]][] = [
 	['DSUM(C1:D5,"Price",E1:E2)', 12], ['ERF(1)', 0.84270079295], ['ERF.PRECISE(1)', 0.84270079295],
 	['ERFC(1)', 0.15729920705], ['ERFC.PRECISE(1)', 0.15729920705], ['EVEN(-3)', -4], ['FACT(5)', 120],
 	['FLOOR.MATH(-5,2)', -6], ['FLOOR.PRECISE(5,2)', 4], ['GCD(18,12)', 6], ['HEX2DEC("FF")', 255],
-	['ISO.CEILING(3.4,1)', 4], ['LCM(4,6)', 12], ['MMULT(A1:B2,A3:B4)', 11], ['OCT2DEC("10")', 8], ['ODD(4)', 5],
+	['ISO.CEILING(3.4,1)', 4], ['LCM(4,6)', 12], ['MMULT(A1:B2,A3:B4)', [11, 22]], ['OCT2DEC("10")', 8], ['ODD(4)', 5],
 	['ROMAN(14)', 'XIV'], ['SIN(0)', 0], ['SINH(0)', 0], ['SUMX2MY2(A1:A4,B1:B4)', -310], ['SUMX2PY2(A1:A4,B1:B4)', 370],
 	['SUMXMY2(A1:A4,B1:B4)', 174], ['TAN(0)', 0], ['TANH(0)', 0],
 	// Statistics
@@ -55,7 +55,7 @@ export const examples: readonly [string, number | string | number[]][] = [
 	['F.DIST(1,3,3,TRUE)', 0.5], ['F.DIST.RT(1,3,3)', 0.5], ['F.INV(0.5,3,3)', 1], ['F.INV.RT(0.5,3,3)', 1],
 	['F.TEST(A1:A4,B1:B4)', 0.0285139582988279], ['FDIST(1,3,3)', 0.5], ['FINV(0.5,3,3)', 1],
 	['FISHER(0.5)', 0.54930614433], ['FISHERINV(1)', 0.76159415596], ['FORECAST(5,B1:B4,A1:A4)', 19],
-	['FORECAST.LINEAR(5,B1:B4,A1:A4)', 19], ['FREQUENCY(A1:A4,A1:A2)', 1], ['FTEST(A1:A4,B1:B4)', 0.0285139582988279],
+	['FORECAST.LINEAR(5,B1:B4,A1:A4)', 19], ['FREQUENCY(A1:A4,A1:A2)', [1, 1, 2]], ['FTEST(A1:A4,B1:B4)', 0.0285139582988279],
 	['GAMMA(5)', 24], ['GAMMA.DIST(2,2,1,TRUE)', 0.59399415029], ['GAMMA.INV(0.5,2,1)', 1.67834699001666],
 	['GAMMADIST(2,2,1,TRUE)', 0.59399415029], ['GAMMAINV(0.5,2,1)', 1.67834699001666], ['GAMMALN(5)', 3.1780538303],
 	['GAMMALN.PRECISE(5)', 3.1780538303], ['GEOMEAN(A1:A4)', 2.2133638394], ['GROWTH(B1:B4,A1:A4,5)', 32],
@@ -87,11 +87,11 @@ export const examples: readonly [string, number | string | number[]][] = [
 	['ISFORMULA(A1)', 'FALSE'], ['ISNONTEXT(2)', 'TRUE'], ['ISURL("https://ash.test")', 'TRUE'], ['TYPE(TRUE)', 4],
 	// Lookups
 	['XLOOKUP(2,A1:A4,B1:B4)', 4], ['VLOOKUP(3,A1:B4,2,FALSE)', 8], ['INDEX(A1:B4,2,2)', 4], ['MATCH(2,A1:A4,0)', 2],
-	['UNIQUE(C2:C5)', 'X'], ['CHOOSE(2,3,4)', 4], ['COLUMN(B1)', 2], ['COLUMNS(A1:B4)', 2], ['FILTER(A1:A4,A1:A4>3)', 4],
-	['HLOOKUP(2,A1:B4,2,FALSE)', 4], ['HSTACK(A1:A3,B1:B3)', 1], ['HYPERLINK("url","link")', 'link'],
+	['UNIQUE(C2:C5)', ['X', 'Y', 'Z']], ['CHOOSE(2,3,4)', 4], ['COLUMN(B1)', 2], ['COLUMNS(A1:B4)', 2], ['FILTER(A1:A4,A1:A4>3)', 4],
+	['HLOOKUP(2,A1:B4,2,FALSE)', 4], ['HSTACK(A1:A3,B1:B3)', [1, 2, 3]], ['HYPERLINK("url","link")', 'link'],
 	['LOOKUP(2,A1:A4,B1:B4)', 4], ['ROW(A4)', 4], ['ROWS(A1:A4)', 4], ['SORT(B1:B4,1,-1)', [16, 8, 4, 2]],
-	['SORTN(A1:B4,1,0,2,FALSE)', 4], ['TRANSPOSE(A1:B4)', 1], ['VSTACK(A1:A2,A3:A4)', 1], ['XMATCH(2,A1:A4)', 2],
-	['CHOOSECOLS(A1:B4,2)', 2], ['CHOOSEROWS(A1:B4,2)', 2], ['DGET(C1:D5,"Price",E3:E4)', 6], ['DROP(A1:B4,1)', 2],
+	['SORTN(A1:B4,1,0,2,FALSE)', 4], ['TRANSPOSE(A1:B4)', [1, 2]], ['VSTACK(A1:A2,A3:A4)', [1, 2, 3, 4]], ['XMATCH(2,A1:A4)', 2],
+	['CHOOSECOLS(A1:B4,2)', [2, 4, 8, 16]], ['CHOOSEROWS(A1:B4,2)', 2], ['DGET(C1:D5,"Price",E3:E4)', 6], ['DROP(A1:B4,1)', [2, 3, 4]],
 	['TAKE(A1:B4,-1)', 4],
 	// Strings
 	['TEXT(1234.567,"#,##0.00")', '1,234.57'], ['CHAR(65)', 'A'], ['CLEAN("xyz")', 'xyz'], ['CODE("A")', 65],
@@ -116,7 +116,7 @@ export const examples: readonly [string, number | string | number[]][] = [
 	['CUMPRINC(0.05,10,1000,1,3,0)', -250.63817258], ['FV(0.1,3,-10)', 33.1], ['IPMT(0.05,2,10,1000)', -46.024771252],
 	['IRR(G1:G2)', 0.1], ['MIRR(G1:G2,0.1,0.1)', 0.1], ['NPER(0,-100,1000)', 10], ['PMT(0,10,1000)', -100],
 	['PPMT(0.05,2,10,1000)', -83.479803714], ['PV(0.1,3,-10)', 24.86852], ['RATE(1,0,-100,110)', 0.1],
-	['SLN(1000,100,10)', 90], ['XIRR(G1:G2,H1:H2)', 0.1], ['XNPV(0.1,G1:G2,H1:H2)', 0],
+	['SLN(1000,100,10)', 90], ['XIRR(G1:G2,H1:H2)', 0.09999999403953552], ['XNPV(0.1,G1:G2,H1:H2)', 0],
 	['ACCRINT(45000,45183,45365,0.1,1000,2,3)', 100], ['COUPDAYS(45000,45365,2,0)', 180], ['DB(1000,100,5,2)', 232.839],
 	['DDB(1000,100,5,2)', 240], ['DISC(45000,45365,90,100,3)', 0.1], ['DOLLARDE(1.02,16)', '1.125'],
 	['DOLLARFR(1.125,16)', '1.02'], ['EFFECT(0.05,12)', 0.051161897882], ['FVSCHEDULE(100,F1:F4)', 244.140625],

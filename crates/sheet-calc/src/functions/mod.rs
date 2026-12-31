@@ -19,6 +19,7 @@ mod text;
 mod units;
 
 pub(crate) use self::decimal::round;
+pub(crate) use self::financial::dated;
 pub(crate) use self::ranges::Arg;
 pub(crate) use self::ranges::Range;
 pub(crate) use self::scalar::Annuity;
@@ -78,15 +79,20 @@ pub(crate) fn eager(host: &dyn crate::Functions, name: &str, args: &[Value]) -> 
         }
         "DGET" | "DAVERAGE" | "DCOUNT" | "DCOUNTA" | "DMAX" | "DMIN" | "DPRODUCT" | "DSTDEV"
         | "DSTDEVP" | "DSUM" | "DVAR" | "DVARP" => criteria::database(name, args),
-        "FILTER" | "SORT" | "SORTN" | "SPLIT" | "CHOOSECOLS" | "CHOOSEROWS" | "TAKE" | "DROP" => {
-            arrays::evaluate(name, args)
-        }
+        "MMULT" | "UNIQUE" | "HSTACK" | "VSTACK" | "TRANSPOSE" | "FILTER" | "SORT" | "SORTN"
+        | "SPLIT" | "CHOOSECOLS" | "CHOOSEROWS" | "TAKE" | "DROP" => arrays::evaluate(name, args),
         "REGEXMATCH" | "REGEXEXTRACT" | "REGEXREPLACE" => pattern::evaluate(name, args),
         "ISURL" => {
             Ok(Bool(url::Url::parse(&args[0].text()).is_ok_and(|url| {
                 url.host_str().is_some_and(|host| !host.is_empty())
             })))
         }
+        "DOLLAR" => text::money(
+            args.first().ok_or("#VALUE!")?.number()?,
+            args,
+            host.currency().or(Some("$#;($#);.;,")),
+        )
+        .map(|s| Text(s.into())),
         "CONVERT" => units::convert(args).map(Number),
         _ => evaluate(name, args).unwrap_or_else(|| host.call(name, args)),
     }?;
@@ -138,7 +144,7 @@ pub(crate) fn evaluate(name: &str, args: &[Value]) -> Answer {
         ),
         "ROWS" | "COLUMNS" => {
             let Array(rows) = first? else {
-                return error("#VALUE!");
+                return Some(Ok(Number(1.)));
             };
             Number(if name == "ROWS" {
                 rows.len()
@@ -218,15 +224,10 @@ pub(crate) fn evaluate(name: &str, args: &[Value]) -> Answer {
                 .map_or_else(|| error("#VALUE!"), lookup::scalar);
         }
         "HYPERLINK" => return lookup::scalar(args.last()?),
-        // Only registered spill functions return a matrix.
-        "UNIQUE" | "TRANSPOSE" | "HSTACK" | "VSTACK" => match first?.at(0) {
-            Empty => return error("#VALUE!"),
-            v => v.clone(),
-        },
         "TEXT" | "UPPER" | "LOWER" | "TRIM" | "LEN" | "LEFT" | "RIGHT" | "MID" | "CHAR"
         | "UNICHAR" | "UNICODE" | "CODE" | "CLEAN" | "CONCAT" | "CONCATENATE" | "TEXTJOIN"
         | "JOIN" | "EXACT" | "FIND" | "SEARCH" | "PROPER" | "T" | "VALUE" | "NUMBERVALUE"
-        | "REPLACE" | "REPT" | "SUBSTITUTE" | "FIXED" | "DOLLAR" | "ENCODEURL" => {
+        | "REPLACE" | "REPT" | "SUBSTITUTE" | "FIXED" | "ENCODEURL" => {
             return text::evaluate(name, args);
         }
         "BITAND" | "BITOR" | "BITXOR" | "BITLSHIFT" | "BITRSHIFT" | "BASE" | "DECIMAL"

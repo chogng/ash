@@ -451,3 +451,30 @@ The driver then quits the application and its test daemon, selects Agent window 
 The production worker keeps the parsed programs, dependency graph, cached results, spill ownership and pending work in Rust. The JS catalog supplies function names and argument counts at construction. Rust evaluates the supported formulas. Both workers yield between calculation batches. Synchronous reads, volatile functions, fallback behavior and editor rendering are outside this comparison.
 
 `jsBytes` and `wasmBytes` count the entire transferable result buffer. `wasmRequestBytes` is the median input packet size. Each trial checks that the browser transfers that buffer. RPC control fields and initial named ranges and merges travel separately. The JS baseline sends structured input objects, so their serialized size is unavailable. The benchmark reports the combined effects of the engine and protocol changes.
+
+## Windows Excel comparison
+
+Build the current sheet Wasm module first. With the verified Windows SSH alias
+`ash-windows-dev` and desktop Excel installed on that host, run from the repository root:
+
+```sh
+node test/benchmarks/sheet-worker/excel.mjs --live
+node test/benchmarks/sheet-worker/excel.mjs
+```
+
+The live run writes only the test fixtures to a new unsaved workbook via
+Excel COM, sets Formula2, recalculates, and closes the workbook. It saves
+the inputs, Excel version, locale, results and spill ranges in
+`output/sheet-worker/excel-reference.json`. The second command replays the same
+inputs against the current Wasm build and rejects stale fixtures.
+Both write `output/sheet-worker/excel-comparison.json` and exit nonzero on
+differences. Review unknown names and rejected expressions separately.
+The first section has one case per registered function. The remaining cases
+cover selected boundaries for every name. This is sample coverage, not an
+exhaustive specification of Excel behavior.
+
+Numbers use an absolute tolerance of 1e-10 plus 1e-9 times the magnitude of
+the reference value. Text, errors and booleans must match exactly. Random
+values are checked against their bounds and volatile dates against each
+machine's clock. Each array occupies a six-row block. The comparison checks
+spill size and each expected cell in row-major order.

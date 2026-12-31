@@ -31,7 +31,7 @@ async function exercise(sheet: Worksheet, run: (send: (update: SheetUpdate) => P
 	const results = new SheetResults(sheet);
 	try {
 		await run(async update => {
-			const delta = await worker.$calculate(packets.encode(update), update.kind === 'open' ? { names: update.names, merges: update.merges } : undefined);
+			const delta = await worker.$calculate(packets.encode(update), update.kind === 'open' ? { names: update.names, merges: update.merges, locale: update.locale } : undefined);
 			results.apply(delta);
 			return delta;
 		}, results);
@@ -168,8 +168,8 @@ test('Excel examples preserve tail conventions, coupon dates, and cash-flow timi
 		['F.TEST(A1:A5,B1:B5)', 0.64831785, 1e-8],
 		['FTEST(B1:B5,A1:A5)', 0.64831785, 1e-8],
 		['T.TEST(E1:E9,F1:F9,2,1)', 0.196016, 5e-7],
-		['XIRR(C1:C5,D1:D5,0.1)', 0.373362535, 2e-9],
-		['XNPV(XIRR(C1:C5,D1:D5),C1:C5,D1:D5)', 0, 1e-8],
+		['XIRR(C1:C5,D1:D5,0.1)', 0.3733625352382659, 1e-12],
+		['XNPV(XIRR(C1:C5,D1:D5),C1:C5,D1:D5)', -0.000010030772727986914, 1e-10],
 		['PRICE(DATE(2008,2,15),DATE(2017,11,15),0.0575,0.065,100,2,0)', 94.63, 0.005],
 		['YIELD(DATE(2008,2,15),DATE(2016,11,15),0.0575,95.04287,100,2,0)', 0.065, 1e-8],
 		['MDURATION(DATE(2008,1,1),DATE(2016,1,1),0.08,0.09,2,1)', 5.736, 0.0005],
@@ -353,10 +353,72 @@ test('Shared reductions preserve lost low digits across synchronous reads and wo
 	});
 });
 
+test('Equal dated cash flows retain separate dependencies when a payment or date changes', async () => {
+	const sheet = createWorksheet([
+		['-100', '45000', '-100', '45000', '=XIRR(A1:A2,B1:B2)', '=XIRR(C1:C2,D1:D2)'],
+		['110', '45365', '110', '45365', '=XIRR(C1:C2,D1:D2,0.9)', '=XIRR(C1:C2,D1:D2,-0.1)'],
+	]);
+	await exercise(sheet, async (send, results) => {
+		await send(open(sheet));
+		const check = (row: number, column: number, expected: number) => {
+			assert.ok(Math.abs(Number(results.display(row, column)) - expected) < 1e-12);
+		};
+		check(0, 4, 0.09999999403953552);
+		check(0, 5, 0.09999999403953552);
+		check(1, 4, 0.09999999739229679);
+		assert.equal(results.display(1, 5), '#NUM!');
+		await send({ kind: 'edit', height: 2, width: 6, keys: [cellKey(1, 2)], values: ['90'] });
+		check(0, 4, 0.09999999403953552);
+		check(0, 5, -0.10000000335276127);
+		await send({ kind: 'edit', height: 2, width: 6, keys: [cellKey(1, 1)], values: ['44999'] });
+		assert.equal(results.display(0, 4), '#NUM!');
+		check(0, 5, -0.10000000335276127);
+	});
+});
+
+test('Matrix spills preserve off-diagonal results, padding errors and intercepts', async () => {
+	const sheet = createWorksheet([
+		['1', '2', '=MMULT(A1:B2,A3:B4)', '', '=HSTACK(A1,B1:B3)', '', '=ISNA(E2)'],
+		['2', '4', '', '', '', '', ''],
+		['3', '8', '=LINEST(B1:B4,A1:A4)', '', '', '', ''],
+		['4', '16', '=CHOOSECOLS(A1:B4,2,1)', '', '', '', ''],
+	]);
+	await exercise(sheet, async (send, results) => {
+		await send(open(sheet));
+		for (const engine of [SheetCalculation.forSheet(sheet), results]) {
+			assert.equal(engine.display(0, 3), '40');
+			assert.equal(engine.display(1, 3), '80');
+			assert.equal(engine.display(1, 4), '#N/A');
+			assert.equal(engine.display(0, 6), 'TRUE');
+			assert.equal(engine.display(2, 5), '8');
+			assert.ok(Math.abs(Number(engine.display(2, 3)) + 4) < 1e-12);
+			assert.equal(engine.display(6, 3), '4');
+		}
+	});
+});
+
+test('Currency layouts and resized conditional ranges agree locally and after worker edits', async () => {
+	const sheet = createWorksheet([['1', '3', '=SUMIF(A1:A2,">0",B1)'], ['2', '5', '=DOLLAR(-1234.567)']]);
+	const local = SheetCalculation.forSheet(sheet, undefined, undefined, 'zh-CN');
+	assert.equal(local.display(0, 2), '8');
+	assert.equal(local.display(1, 2), '¥-1,234.57');
+	await exercise(sheet, async (send, results) => {
+		await send({ kind: 'open', rows: sheet.rows, names: undefined, merges: undefined, text: [], locale: 'zh-CN' });
+		assert.equal(results.display(0, 2), '8');
+		assert.equal(results.display(1, 2), '¥-1,234.57');
+		await send({ kind: 'edit', height: 2, width: 3, keys: [cellKey(1, 1)], values: ['7'] });
+		assert.equal(results.display(0, 2), '10');
+	});
+});
+
 test('Date serials and decimal rounding have independent expectations in both engines', async () => {
 	const cases: [string, string][] = [
 		['DATE(108,1,2)', '39449'], ['DATE(1900,2,29)', '60'], ['DAY(59)', '28'], ['DAY(60)', '29'],
-		['DAY(61)', '1'], ['EOMONTH(32,0)', '60'], ['DATE(2100,2,29)=DATE(2100,3,1)', 'TRUE'],
+		['DAY(0)', '0'], ['EDATE(31,1)', '59'], ['EDATE(60,1)', '89'], ['DATE(1900,3,0)', '60'],
+		['COUNT(NA())', '0'], ['COUNTA(1/0,"")', '2'], ['ISNUMBER(NA())', 'FALSE'], ['TYPE(NA())', '16'],
+		['LOG(1,1)', '#DIV/0!'], ['PMT(-1,5,100)', '#NUM!'], ['COUPNUM(1,45365,2,0)', '#NUM!'],
+		['COUPNUM(74,45365,2,0)', '248'], ['SUMIF(A1:A4,">0",A1)', '4'], ['SUM(1,TRUE,"2")', '4'],
+		['DAY(61)', '1'], ['EOMONTH(32,0)', '59'], ['DATE(2100,2,29)=DATE(2100,3,1)', 'TRUE'],
 		['TEXT(1.005,"0.00")', '1.01'], ['FIXED(1.005,2)', '1.01'], ['TEXT(-2.675,"0.00")', '-2.68'],
 		['TEXT(0.6125,"h:mm AM/PM")', '2:42 PM'], ['TEXT(0.01005,"0.00%")', '1.01%'],
 		['ROUND(1.005,2)', '1.01'], ['ROUND(1.0049999999999997,2)', '1'], ['FLOOR(0.3,0.1)', '0.3'],
@@ -856,7 +918,7 @@ test('Dense fills and repeated pastes send bounded templates with local offsets 
 		proxy: {
 			async $calculate(update: SheetUpdate) {
 				packet = encoder.encode(update);
-				return worker.$calculate(packet, update.kind === 'open' ? { names: update.names, merges: update.merges } : undefined);
+				return worker.$calculate(packet, update.kind === 'open' ? { names: update.names, merges: update.merges, locale: update.locale } : undefined);
 			}
 		},
 	}, () => complete(), () => fail());

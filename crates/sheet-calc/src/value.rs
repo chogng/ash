@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
+    Error(&'static str),
     Empty,
     Number(f64),
     Bool(bool),
@@ -32,6 +33,7 @@ impl Value {
             Self::Bool(v) => Ok(*v),
             Self::Number(n) => Ok(*n != 0. && !n.is_nan()),
             Self::Text(s) => Ok(!s.is_empty()),
+            Self::Error(e) => Err((*e).into()),
             Self::Array(_) => Err("#VALUE!".into()),
         }
     }
@@ -47,12 +49,14 @@ impl Value {
                 .ok()
                 .filter(|v| v.is_finite())
                 .ok_or_else(|| "#VALUE!".into()),
+            Self::Error(e) => Err((*e).into()),
             Self::Array(_) => Err("#VALUE!".into()),
         }
     }
 
     pub(crate) fn text(&self) -> String {
         match self {
+            Self::Error(e) => e.to_string(),
             Self::Text(t) => t.to_string(),
             Self::Number(n) => ryu_js::Buffer::new().format(*n).to_owned(),
             Self::Bool(v) => v.to_string(),

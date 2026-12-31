@@ -75,6 +75,7 @@ fn emit(expr: &Expr, code: &mut Vec<Op>, base: usize, depth: usize) -> Option<()
                     amount,
                 ] = args
                 && rate.is_finite()
+                && *rate > -1.
                 && periods.is_finite()
             {
                 emit(amount, code, base, depth + 1)?;
@@ -106,6 +107,60 @@ fn emit(expr: &Expr, code: &mut Vec<Op>, base: usize, depth: usize) -> Option<()
 }
 
 impl Frame<'_> {
+    // Pack two ready columns straight into cash/date pairs instead of
+    // allocating a row vector per value in both input matrices.
+    pub(super) fn numeric_rate(&mut self, args: &[Expr]) -> Option<crate::Result<Value>> {
+        let [Expr::Read(cash), Expr::Read(dates), rest @ ..] = args else {
+            return None;
+        };
+        let guess = match rest {
+            [] => 0.1,
+            [Expr::Literal(Value::Number(n))] => *n,
+            _ => return None,
+        };
+        let (cash, dates) = (self.area(*cash), self.area(*dates));
+        let n = cash.size();
+        if self.sheet.depth != 1
+            || self.sheet.input.is_some()
+            || !self.sheet.spill.is_empty()
+            || cash.left != cash.right
+            || dates.left != dates.right
+            || n != dates.size()
+            || n > self.sheet.budget / 2
+            || n > crate::LIMIT
+        {
+            return None;
+        }
+        let read = |area: Area, offset| {
+            let key = self.sheet.index(area.top + offset, area.left)?;
+            let cell = &self.sheet.cells[key];
+            match (&cell.state, &cell.value) {
+                (State::Ready, Some(Ok(Value::Number(n)))) => Some(*n),
+                _ => None,
+            }
+        };
+        let mut series = Vec::with_capacity(n);
+        for i in 0..n {
+            series.push((read(cash, i)?, read(dates, i)?));
+        }
+        self.sheet.budget -= 2 * n;
+        self.reads.extend([cash, dates]);
+        // Always register both dependencies, even on a hit. Retain only
+        // the latest series and compare its values, not its coordinates.
+        if let Some((previous, seed, rate)) = &self.sheet.last_rate
+            && guess == *seed
+            && previous == &series
+        {
+            return Some(Ok(Value::Number(*rate)));
+        }
+        let mut work = series.clone();
+        let result = crate::functions::dated(&mut work, None, guess);
+        if let Ok(rate) = result {
+            self.sheet.last_rate = Some((series, guess, rate));
+        }
+        Some(result.map(Value::Number))
+    }
+
     pub(super) fn numeric(&mut self, code: &[Op]) -> Option<f64> {
         // Nested evaluation must respect the caller's depth and read budget.
         if self.sheet.depth != 1 || !self.sheet.spill.is_empty() || self.sheet.budget < code.len() {

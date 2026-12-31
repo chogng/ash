@@ -36,18 +36,74 @@ fn solve(guess: f64, evaluate: impl Fn(f64) -> (f64, f64)) -> NumericResult {
     Err(NUM)
 }
 
+// Excel XIRR uses a bracket whose resolution depends on the rate. The
+// midpoint (including its residual) is observable in nested XNPV formulas.
+// Periodic IRR and RATE have different convergence rules.
+fn dated_bracket(
+    guess: f64,
+    npv: impl Fn(f64) -> f64,
+) -> std::result::Result<(f64, f64), &'static str> {
+    if guess < 0. {
+        return Err(NUM);
+    }
+    let step = if guess == 0. { 1e-5 } else { guess };
+    let initial = npv(0.);
+    let crosses = |value: f64| {
+        initial == 0. || value == 0. || value.is_sign_negative() != initial.is_sign_negative()
+    };
+    // Expand in both directions from zero. On the negative side, halve the
+    // distance to the discount singularity at -1 instead of crossing it.
+    let (mut positive, mut negative) = (step, -step);
+    let (mut left, mut right) = (0., 0.);
+    let mut bracket = None;
+    for _ in 0..100 {
+        if crosses(npv(positive)) {
+            bracket = Some((right, positive));
+            break;
+        }
+        if negative > -1. {
+            let value = npv(negative);
+            if value != 0. && crosses(value) {
+                bracket = Some((negative, left));
+                break;
+            }
+            left = negative;
+        }
+        right = positive;
+        positive *= 2.;
+        negative = (negative - 1.) / 2.;
+    }
+    let (mut lo, mut hi) = bracket.ok_or(NUM)?;
+    for _ in 0..100 {
+        let mid = (hi + lo) / 2.;
+        if (hi - lo) / 2. <= 1e-8 * (0.5 + mid.abs()) {
+            return Ok((lo, hi));
+        }
+        let value = npv(mid);
+        if value.is_nan() {
+            return Err(NUM);
+        }
+        if crosses(value) == (mid >= 0.) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    Err(NUM)
+}
+
 fn rate(a: &[f64]) -> NumericResult {
     let (n, pmt, pv) = (a[0], a[1], a[2]);
     let fv = a.get(3).copied().unwrap_or(0.);
     let due = f64::from(a.get(4).copied().unwrap_or(0.) != 0.);
-    if n <= 0. {
+    if n == 0. {
         return Err(NUM);
     }
     solve(a.get(5).copied().unwrap_or(0.1), |r| {
         let change = (n * r.ln_1p()).exp_m1();
         let growth = change + 1.;
         let derivative = n * growth / (1. + r);
-        let (factor, slope) = if r.abs() * n < 1e-7 {
+        let (factor, slope) = if r.abs() * n.abs() < 1e-7 {
             let slope = n * (n - 1.) / 2.;
             (n + r * slope, slope)
         } else {
@@ -303,33 +359,83 @@ fn flows(name: &str, args: &[Value]) -> Result<f64> {
                 return Err(NUM.into());
             }
             let mut series = Vec::with_capacity(cash.len());
-            let base = financial_date(dates.at(0))?.trunc();
             for (amount, date) in cash.cells().zip(dates.cells()) {
-                let day = financial_date(date)?.trunc();
-                if !(1.0..=2958465.).contains(&day) || day < base {
-                    return Err(NUM.into());
-                }
-                series.push((amount.number()?, (day - base) / 365.));
+                series.push((amount.number()?, financial_date(date)?));
             }
-            if !series.iter().any(|v| v.0 > 0.) || !series.iter().any(|v| v.0 < 0.) {
-                return Err(NUM.into());
-            }
-            let discounted = |r: f64| {
-                let (mut total, mut slope) = (0., 0.);
-                for &(amount, t) in &series {
-                    let value = amount / (1. + r).powf(t);
-                    total += value;
-                    slope -= t * value;
-                }
-                (total, slope / (1. + r))
-            };
             if name == "XNPV" {
-                return Ok(discounted(first.number()?).0);
+                dated(&mut series, Some(first.number()?), 0.)
+            } else {
+                dated(
+                    &mut series,
+                    None,
+                    args.get(2).map(Value::number).transpose()?.unwrap_or(0.1),
+                )
             }
-            let guess = args.get(2).map(Value::number).transpose()?.unwrap_or(0.1);
-            solve(guess, discounted).map_err(Into::into)
         }
     }
+}
+
+pub(crate) fn dated(series: &mut [(f64, f64)], rate: Option<f64>, guess: f64) -> Result<f64> {
+    let base = series.first().ok_or(NUM)?.1.trunc();
+    let (mut positive, mut negative) = (false, false);
+    for (amount, day) in series.iter_mut() {
+        let date = day.trunc();
+        if !(1.0..=2958465.).contains(&date) || date < base {
+            return Err(NUM.into());
+        }
+        *day = (date - base) / 365.;
+        positive |= *amount > 0.;
+        negative |= *amount < 0.;
+    }
+    if !positive || !negative {
+        return Err(NUM.into());
+    }
+    let discounted = |r: f64, estimate: bool| {
+        // The predictor can share a logarithm across all dates. Use
+        // the original powers for final comparisons and XNPV.
+        let log = if estimate { -r.ln_1p() } else { 0. };
+        let base = 1. + r;
+        let (mut total, mut slope) = (0., 0.);
+        for &(amount, t) in series.iter() {
+            let value = match t {
+                0. => amount,
+                1. => amount / base,
+                _ if estimate => amount * (log * t).exp(),
+                _ => amount / base.powf(t),
+            };
+            total += value;
+            slope -= t * value;
+        }
+        (total, slope / base)
+    };
+    if let Some(rate) = rate {
+        if rate <= 0. {
+            return Err(NUM.into());
+        }
+        return Ok(discounted(rate, false).0);
+    }
+
+    // With all future payments of one sign the NPV is monotone.
+    // Use Newton's estimate to predict the terminal Excel interval,
+    // then certify both endpoints with the original cash flows.
+    // Ties, multiple roots and failed predictions use full bisection.
+    let mut future = series.iter().filter(|&&(v, t)| t > 0. && v != 0.);
+    if guess >= 0.
+        && let Some(&(first, _)) = future.next()
+        && future.all(|&(v, _)| v.is_sign_negative() == first.is_sign_negative())
+        && let Ok(root) = match &*series {
+            [(pv, _), (fv, 1.)] => Ok(-fv / pv - 1.),
+            _ => solve(guess, |r| discounted(r, true)),
+        }
+        && let Ok((lo, hi)) = dated_bracket(guess, |r| root - r)
+        && discounted(lo, false).0 * first.signum() > 0.
+        && discounted(hi, false).0 * first.signum() < 0.
+    {
+        return Ok((hi + lo) / 2.);
+    }
+    dated_bracket(guess, |r| discounted(r, false).0)
+        .map(|(lo, hi)| (lo + hi) / 2.)
+        .map_err(Into::into)
 }
 
 pub(super) fn evaluate(name: &str, args: &[Value]) -> Answer {

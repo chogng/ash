@@ -126,19 +126,6 @@ pub(super) fn evaluate(name: &str, args: &[Value]) -> Answer {
         "SUMPRODUCT" | "SUMX2MY2" | "SUMX2PY2" | "SUMXMY2" => {
             return Some(products(name, args).map(Value::Number));
         }
-        "MMULT" => {
-            let [Value::Array(x), Value::Array(y)] = args else {
-                return error("#VALUE!");
-            };
-            if x[0].len() != y.len() {
-                return error("#VALUE!");
-            }
-            let mut total = 0.;
-            for (a, b) in x[0].iter().zip(y.iter()) {
-                total += a.number().ok()? * b[0].number().ok()?;
-            }
-            total
-        }
         "PRODUCT" => {
             let mut product = None;
             for v in args.iter().flat_map(Value::cells) {

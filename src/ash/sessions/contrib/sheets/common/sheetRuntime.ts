@@ -1,5 +1,6 @@
 import initialize, { compiledModule, Worksheet } from '../../../../../../.build/sheet-calc/web/ash_sheet_calc.js';
 import { calculationSignatures } from './sheetFunctionRuntime.js';
+import { currencyLayout } from './sheetCurrency.js';
 import type { SheetMetadata } from './sheetPacket.js';
 
 const signatures = calculationSignatures();
@@ -15,7 +16,8 @@ export function loadSheetRuntime(module?: WebAssembly.Module): Promise<WebAssemb
 	});
 }
 
-function configureWorksheet(core: Worksheet, { names, merges }: SheetMetadata): Worksheet {
+function configureWorksheet(core: Worksheet, { names, merges, locale }: SheetMetadata): Worksheet {
+	if (locale) core.currency(currencyLayout(locale));
 	for (const { name, range: r } of names ?? []) core.range(name, r.top, r.left, r.bottom, r.right);
 	for (const r of merges ?? []) core.range('', r.top, r.left, r.bottom, r.right);
 	return core;

@@ -1,5 +1,3 @@
-//! Only registered spill functions construct a result matrix. Scalar projections
-//! validate every requested index before returning the first output cell.
 use crate::Result;
 use crate::Value;
 use crate::Value::Array;
@@ -11,7 +9,6 @@ use std::cmp::Ordering;
 use std::rc::Rc;
 
 const VALUE: &str = "#VALUE!";
-const NUM: &str = "#NUM!";
 
 pub(super) fn shape(value: &Value) -> (usize, usize) {
     match value {
@@ -28,49 +25,163 @@ fn flag(args: &[Value], i: usize, default: bool) -> Result<bool> {
 }
 
 fn select(name: &str, args: &[Value]) -> Result<Value> {
-    let (rows, cols) = shape(&args[0]);
-    let index = |input: &Value, size: usize| -> Result<usize> {
-        let n = input.number()?;
-        match name {
-            "DROP" if n.trunc().abs() >= size as f64 => Err(NUM.into()),
-            "DROP" => Ok(n as usize),
-            "TAKE" if n.trunc() == 0. => Err(NUM.into()),
-            "TAKE" => Ok(if n < 0. {
-                size.saturating_sub(-n as usize)
-            } else {
-                0
-            }),
-            _ if n.fract() != 0. || n == 0. || n.abs() > size as f64 => Err(VALUE.into()),
-            _ => Ok(if n < 0. {
-                size - (-n) as usize
-            } else {
-                n as usize - 1
-            }),
-        }
-    };
-    let offset = if matches!(name, "DROP" | "TAKE") {
-        index(&args[1], rows)? * cols
-            + args
-                .get(2)
-                .map(|v| index(v, cols))
-                .transpose()?
-                .unwrap_or(0)
-    } else {
-        let (size, step) = if name == "CHOOSECOLS" {
-            (cols, 1)
+    let input = &args[0];
+    let (rows, cols) = shape(input);
+    if matches!(name, "CHOOSECOLS" | "CHOOSEROWS") {
+        let horizontal = name == "CHOOSECOLS";
+        let (size, other) = if horizontal {
+            (cols, rows)
         } else {
             (rows, cols)
         };
-        let first = index(&args[1], size)?;
-        for v in &args[2..] {
-            index(v, size)?;
+        if (args.len() - 1).saturating_mul(other) > crate::LIMIT {
+            return Err("#NUM!".into());
         }
-        first * step
-    };
-    match args[0].at(offset) {
-        Empty => Err(VALUE.into()),
-        v => Ok(v.clone()),
+        let indices = args[1..]
+            .iter()
+            .map(|v| {
+                let n = v.number()?;
+                if n.fract() != 0. || n == 0. || n.abs() > size as f64 {
+                    return Err(VALUE.into());
+                }
+                Ok(if n < 0. {
+                    size - (-n) as usize
+                } else {
+                    n as usize - 1
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        return Ok(rearrange(input, &indices, horizontal));
     }
+    let slice = |arg: Option<&Value>, size: usize| -> Result<std::ops::Range<usize>> {
+        let Some(v) = arg else {
+            return Ok(0..size);
+        };
+        let n = v.number()?.trunc();
+        let count = (n.abs() as usize).min(size);
+        let range = match (name, n < 0.) {
+            ("DROP", true) => 0..size - count,
+            ("DROP", false) => count..size,
+            (_, true) => size - count..size,
+            (_, false) => 0..count,
+        };
+        if range.is_empty() {
+            return Err("#CALC!".into());
+        }
+        Ok(range)
+    };
+    let columns = slice(args.get(2), cols)?;
+    Ok(Array(Rc::new(
+        slice(args.get(1), rows)?
+            .map(|i| {
+                columns
+                    .clone()
+                    .map(|j| input.at(i * cols + j).clone())
+                    .collect()
+            })
+            .collect(),
+    )))
+}
+
+fn unique(args: &[Value]) -> Result<Value> {
+    let input = &args[0];
+    let horizontal = flag(args, 1, false)?;
+    let once = flag(args, 2, false)?;
+    let (rows, cols) = shape(input);
+    let (n, width) = if horizontal {
+        (cols, rows)
+    } else {
+        (rows, cols)
+    };
+    let mut seen = std::collections::HashMap::new();
+    let mut keep = Vec::new();
+    for i in 0..n {
+        let key: Vec<_> = (0..width)
+            .map(|j| {
+                let v = input.at(if horizontal {
+                    j * cols + i
+                } else {
+                    i * cols + j
+                });
+                (std::mem::discriminant(v), v.text().to_lowercase())
+            })
+            .collect();
+        let index = *seen.entry(key).or_insert_with(|| {
+            keep.push(Some(i));
+            keep.len() - 1
+        });
+        if once && keep[index] != Some(i) {
+            keep[index] = None;
+        }
+    }
+    let indices: Vec<_> = keep.into_iter().flatten().collect();
+    if indices.is_empty() {
+        return Err("#CALC!".into());
+    }
+    Ok(rearrange(input, &indices, horizontal))
+}
+
+fn stack(args: &[Value], horizontal: bool) -> Result<Value> {
+    let (rows, cols) = args
+        .iter()
+        .map(shape)
+        .fold((0usize, 0usize), |(r, c), (h, w)| {
+            if horizontal {
+                (r.max(h), c + w)
+            } else {
+                (r + h, c.max(w))
+            }
+        });
+    if rows.saturating_mul(cols) > crate::LIMIT {
+        return Err("#NUM!".into());
+    }
+    let mut data = vec![vec![Value::Error("#N/A"); cols]; rows];
+    let (mut top, mut left) = (0, 0);
+    for input in args {
+        let (h, w) = shape(input);
+        for i in 0..h {
+            for j in 0..w {
+                data[top + i][left + j] = input.at(i * w + j).clone();
+            }
+        }
+        if horizontal {
+            left += w;
+        } else {
+            top += h;
+        }
+    }
+    Ok(Array(Rc::new(data)))
+}
+
+fn multiply(args: &[Value]) -> Result<Value> {
+    let (m, k) = shape(&args[0]);
+    let (h, n) = shape(&args[1]);
+    if h != k
+        || args
+            .iter()
+            .flat_map(Value::cells)
+            .any(|v| !matches!(v, Number(_)))
+    {
+        return Err(VALUE.into());
+    }
+    if m.saturating_mul(n) > crate::LIMIT
+        || m.saturating_mul(n).saturating_mul(k) > crate::LIMIT * 16
+    {
+        return Err("#NUM!".into());
+    }
+    let mut data = Vec::with_capacity(m);
+    for i in 0..m {
+        let mut row = Vec::with_capacity(n);
+        for j in 0..n {
+            let mut total = 0.;
+            for z in 0..k {
+                total += args[0].at(i * k + z).number()? * args[1].at(z * n + j).number()?;
+            }
+            row.push(Number(total));
+        }
+        data.push(row);
+    }
+    Ok(Array(Rc::new(data)))
 }
 
 fn rearrange(input: &Value, indices: &[usize], horizontal: bool) -> Value {
@@ -264,6 +375,21 @@ fn split(args: &[Value]) -> Result<Value> {
 
 pub(super) fn evaluate(name: &str, args: &[Value]) -> Result<Value> {
     match name {
+        "MMULT" => multiply(args),
+        "UNIQUE" => unique(args),
+        "HSTACK" | "VSTACK" => stack(args, name == "HSTACK"),
+        "TRANSPOSE" => {
+            let (rows, cols) = shape(&args[0]);
+            Ok(Array(Rc::new(
+                (0..cols)
+                    .map(|j| {
+                        (0..rows)
+                            .map(|i| args[0].at(i * cols + j).clone())
+                            .collect()
+                    })
+                    .collect(),
+            )))
+        }
         "FILTER" => filter(args),
         "SORT" | "SORTN" => sort(args, name == "SORTN"),
         "SPLIT" => split(args),

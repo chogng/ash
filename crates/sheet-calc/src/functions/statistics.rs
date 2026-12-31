@@ -5,6 +5,7 @@ use crate::Result;
 use crate::Value;
 use crate::Value::Number;
 use std::collections::HashSet;
+use std::rc::Rc;
 
 // Welford's update, relative to the first observation so small differences
 // remain representable even when the input has a large constant offset.
@@ -45,8 +46,8 @@ impl Moments {
 
     pub(crate) fn result(&self, name: &str) -> crate::Result<Value> {
         let population = matches!(name, "STDEVP" | "STDEV.P" | "VARP" | "VAR.P");
-        if population && self.count == 0 || !population && self.count == 1 {
-            return Err("#NUM!".into());
+        if self.count <= usize::from(!population) {
+            return Err("#DIV/0!".into());
         }
         let denominator = self.count as f64 - f64::from(!population);
         let variance = self.squares / denominator;
@@ -62,6 +63,7 @@ impl Moments {
 // worksheet reads, foreground batches, SUBTOTAL and database criteria.
 pub(crate) enum Reduction {
     Count(usize),
+    CountAll(usize),
     Min(Option<f64>),
     Max(Option<f64>),
     Sum {
@@ -82,6 +84,7 @@ impl Reduction {
             "MIN" => Self::Min(None),
             "MAX" => Self::Max(None),
             "COUNT" => Self::Count(0),
+            "COUNTA" => Self::CountAll(0),
             "SUM" | "AVERAGE" => Self::Sum {
                 total: 0.,
                 correction: 0.,
@@ -105,9 +108,40 @@ impl Reduction {
         matches!(self, Self::Variance { .. })
     }
 
+    // Excel counts directly supplied booleans and numeric strings, but
+    // only numeric cells in references. Errors are nonempty cells for COUNTA.
+    pub(crate) fn accept(&mut self, result: Result<Value>, direct: bool) -> Result<()> {
+        match result {
+            Ok(Number(n)) => self.push(n),
+            Err(e) if &*e == "#CYCLE!" => return Err(e),
+            Err(_) if matches!(self, Self::Count(_)) => {}
+            Err(_) if matches!(self, Self::CountAll(_)) => self.push(1.),
+            Err(e) => return Err(e),
+            Ok(v)
+                if direct
+                    && !matches!(self, Self::CountAll(_))
+                    && matches!(v, Value::Bool(_) | Value::Text(_)) =>
+            {
+                match v.number() {
+                    Ok(n) => self.push(n),
+                    Err(_) if matches!(self, Self::Count(_)) => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            Ok(v) => self.add(&v),
+        }
+        Ok(())
+    }
+
     pub(crate) fn add(&mut self, value: &Value) {
         match value {
+            Value::Empty => {}
             Number(n) => self.push(*n),
+            Value::Text(_) | Value::Bool(_) | Value::Error(_)
+                if matches!(self, Self::CountAll(_)) =>
+            {
+                self.push(1.)
+            }
             Value::Array(rows) => {
                 for cell in rows.iter().flatten() {
                     self.add(cell);
@@ -119,7 +153,7 @@ impl Reduction {
 
     pub(crate) fn push(&mut self, n: f64) {
         match self {
-            Self::Count(count) => *count += 1,
+            Self::Count(count) | Self::CountAll(count) => *count += 1,
             Self::Min(min) => *min = Some(min.map_or(n, |x| x.min(n))),
             Self::Max(max) => *max = Some(max.map_or(n, |x| x.max(n))),
             Self::Sum {
@@ -147,7 +181,7 @@ impl Reduction {
 
     pub(crate) fn result(&self) -> Result<Value> {
         let value = match self {
-            Self::Count(n) => *n as f64,
+            Self::Count(n) | Self::CountAll(n) => *n as f64,
             Self::Min(n) | Self::Max(n) => n.unwrap_or(0.),
             Self::Sum {
                 total,
@@ -197,11 +231,18 @@ pub(super) fn paired(name: &str, args: &[Arg]) -> Answer {
         return error("#VALUE!");
     };
     if left.len() != right.len() {
-        return error("#NUM!");
+        return error("#N/A");
     }
     let mut stats = Pairs::default();
     for i in 0..left.len() {
-        stats.push(left.at(i).number().ok()?, right.at(i).number().ok()?);
+        if let (Number(x), Number(y)) = (left.at(i), right.at(i)) {
+            stats.push(*x, *y);
+        }
+    }
+    if stats.x.count <= usize::from(name == "COVARIANCE.S")
+        || matches!(name, "CORREL" | "PEARSON") && (stats.x.squares == 0. || stats.y.squares == 0.)
+    {
+        return error("#DIV/0!");
     }
     Some(Ok(Number(match name {
         "COVARIANCE.S" => stats.cross / (stats.x.count as f64 - 1.),
@@ -210,7 +251,7 @@ pub(super) fn paired(name: &str, args: &[Arg]) -> Answer {
     })))
 }
 
-fn regression(name: &str, args: &[Value]) -> Result<f64> {
+fn regression(name: &str, args: &[Value]) -> Result<Value> {
     let (target, inputs) = match name {
         "FORECAST" | "FORECAST.LINEAR" => (args.first(), &args[1..]),
         "TREND" | "GROWTH" => (args.get(2), args),
@@ -227,8 +268,20 @@ fn regression(name: &str, args: &[Value]) -> Result<f64> {
     .unwrap_or(true);
     let ys = &inputs[0];
     let xs = inputs.get(1);
+    if ys.len() == 1 && constant && matches!(name, "LINEST" | "LOGEST") {
+        let mut coefficients = vec![Number(f64::from(exponential)); xs.map_or(1, Value::len)];
+        coefficients.push(Number(ys.at(0).number()?));
+        return Ok(Value::Array(Rc::new(vec![coefficients])));
+    }
     if xs.is_some_and(|v| v.len() != ys.len()) {
-        return Err("#N/A".into());
+        return Err(
+            if matches!(name, "LINEST" | "LOGEST" | "TREND" | "GROWTH") {
+                "#REF!"
+            } else {
+                "#N/A"
+            }
+            .into(),
+        );
     }
     let mut stats = Pairs::default();
     let (mut xy, mut xx) = (0., 0.);
@@ -253,7 +306,7 @@ fn regression(name: &str, args: &[Value]) -> Result<f64> {
         }
     }
     if name == "RSQ" {
-        return Ok(stats.correlation().powi(2));
+        return Ok(Number(stats.correlation().powi(2)));
     }
     let slope = if constant {
         if stats.x.squares == 0. {
@@ -279,7 +332,7 @@ fn regression(name: &str, args: &[Value]) -> Result<f64> {
             let dy = (y.number()? - stats.y.origin) - stats.y.mean;
             norm = norm.hypot((-slope).mul_add(dx, dy));
         }
-        return Ok(norm / ((stats.x.count - 2) as f64).sqrt());
+        return Ok(Number(norm / ((stats.x.count - 2) as f64).sqrt()));
     }
     let predict = |x: f64| {
         if constant {
@@ -291,7 +344,14 @@ fn regression(name: &str, args: &[Value]) -> Result<f64> {
     };
     let value = match name {
         "INTERCEPT" => predict(0.),
-        "SLOPE" | "LINEST" | "LOGEST" => slope,
+        "SLOPE" => slope,
+        "LINEST" | "LOGEST" => {
+            let row = [slope, predict(0.)]
+                .into_iter()
+                .map(|x| Number(if exponential { x.exp() } else { x }))
+                .collect();
+            return Ok(Value::Array(Rc::new(vec![row])));
+        }
         _ => predict(
             target
                 .or(xs)
@@ -300,7 +360,7 @@ fn regression(name: &str, args: &[Value]) -> Result<f64> {
                 .unwrap_or(1.),
         ),
     };
-    Ok(if exponential { value.exp() } else { value })
+    Ok(Number(if exponential { value.exp() } else { value }))
 }
 
 fn weighted(args: &[Value]) -> Result<f64> {
@@ -351,21 +411,29 @@ fn probability(args: &[Value]) -> Result<f64> {
 pub(super) fn evaluate(name: &str, args: &[Value]) -> Answer {
     let result = match name {
         "SLOPE" | "INTERCEPT" | "FORECAST" | "FORECAST.LINEAR" | "RSQ" | "STEYX" | "LINEST"
-        | "LOGEST" | "TREND" | "GROWTH" => regression(name, args),
+        | "LOGEST" | "TREND" | "GROWTH" => return Some(regression(name, args)),
         "AVERAGE.WEIGHTED" => weighted(args),
         "PROB" => probability(args),
         "FREQUENCY" => {
             if args[0].len().saturating_mul(args[1].len()) > crate::LIMIT * 4 {
                 return error("#NUM!");
             }
-            let limit = args[1]
+            let mut bins: Vec<_> = args[1]
                 .cells()
-                .find_map(|v| if let Number(n) = v { Some(*n) } else { None })
-                .unwrap_or(f64::INFINITY);
-            Ok(args[0]
-                .cells()
-                .filter(|v| matches!(v,Number(n) if *n<=limit))
-                .count() as f64)
+                .filter_map(|v| if let Number(n) = v { Some(*n) } else { None })
+                .enumerate()
+                .collect();
+            bins.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let mut counts = vec![0.; bins.len() + 1];
+            for value in args[0].cells() {
+                if let Number(n) = value {
+                    let pos = bins.partition_point(|(_, limit)| limit < n);
+                    counts[bins.get(pos).map_or(bins.len(), |b| b.0)] += 1.;
+                }
+            }
+            return Some(Ok(Value::Array(Rc::new(
+                counts.into_iter().map(|n| vec![Number(n)]).collect(),
+            ))));
         }
         "MAXA" | "MINA" | "AVERAGEA" => {
             let mut values = args
@@ -396,6 +464,7 @@ pub(super) fn evaluate(name: &str, args: &[Value]) -> Answer {
             let mut unique = HashSet::new();
             for value in args.iter().flat_map(Value::cells) {
                 let key = match value {
+                    Value::Error(e) => return error(e),
                     Value::Empty => (0, 0, ""),
                     Number(n) => (1, if *n == 0. { 0 } else { n.to_bits() }, ""),
                     Value::Text(s) => (2, 0, s.as_ref()),

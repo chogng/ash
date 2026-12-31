@@ -20,6 +20,9 @@ pub type Result<T> = std::result::Result<T, Rc<str>>;
 
 /// The embedding application supplies signatures and can register extra functions.
 pub trait Functions {
+    fn currency(&self) -> Option<&str> {
+        None
+    }
     fn validate(&self, name: &str, count: usize) -> Result<()>;
     fn call(&self, _name: &str, _args: &[Value]) -> Result<Value> {
         Err("#VALUE!".into())

@@ -39,9 +39,11 @@ impl Expr {
             Self::Binary(_, args) => args.0.may_spill() || args.1.may_spill(),
             Self::Let(_) => true,
             Self::Call(name, args) => match name.as_str() {
-                "IF" | "IFNA" | "IFERROR" => args.iter().any(Self::may_spill),
+                "IF" | "IFNA" | "IFERROR" | "ISBLANK" | "ISNUMBER" | "ISLOGICAL" | "ISTEXT"
+                | "ISNONTEXT" | "ROW" | "COLUMN" | "ISFORMULA" => args.iter().any(Self::may_spill),
                 "FILTER" | "SPLIT" | "SORT" | "SORTN" | "CHOOSECOLS" | "CHOOSEROWS" | "TAKE"
-                | "DROP" => true,
+                | "DROP" | "MMULT" | "UNIQUE" | "HSTACK" | "VSTACK" | "TRANSPOSE" | "FREQUENCY"
+                | "LINEST" | "LOGEST" => true,
                 "REGEXMATCH" | "REGEXEXTRACT" | "REGEXREPLACE" => {
                     args.first().is_some_and(Self::may_spill)
                 }

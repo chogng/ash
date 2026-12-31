@@ -86,7 +86,7 @@ test('Unknown and insertion-only functions stay out of calculation and Excel for
 
 test('Dated cash flows converge for a one-year return and reject unsolvable dates', () => {
 	const calc = new SheetCalculation([['-100', '45000', '=XIRR(A1:A2,B1:B2)'], ['110', '45365']]);
-	assert.equal(calc.display(0, 2), '0.1');
+	assert.ok(Math.abs(Number(calc.display(0, 2)) - 0.09999999403953552) < 1e-13);
 	const invalid = new SheetCalculation([['-100', '45000', '=XIRR(A1:A2,B1:B2)'], ['110', '45000']]);
 	assert.equal(invalid.display(0, 2), '#NUM!');
 });
@@ -94,23 +94,23 @@ test('Dated cash flows converge for a one-year return and reject unsolvable date
 test('Sample and population statistics preserve range, alias and error semantics', () => {
 	for (const name of ['STDEV', 'STDEV.S', 'VAR', 'VAR.S']) {
 		assert.equal(evaluate(name + '(A1:A3)'), name.startsWith('VAR') ? '4' : '2');
-		assert.equal(evaluate(name + '(A1:B3,D1,TRUE,"9")'), name.startsWith('VAR') ? '4' : '2');
-		assert.equal(evaluate(name + '(A1)'), '#NUM!');
-		assert.equal(evaluate(name + '(B1:B3)'), '0');
+		assert.ok(Math.abs(Number(evaluate(name + '(A1:B3,D1,TRUE,"9")')) - (name.startsWith('VAR') ? 10.3 : Math.sqrt(10.3))) < 1e-10);
+		assert.equal(evaluate(name + '(A1)'), '#DIV/0!');
+		assert.equal(evaluate(name + '(B1:B3)'), '#DIV/0!');
 		assert.equal(evaluate(name + '(A1,1/0)'), '#DIV/0!');
 	}
 	for (const name of ['STDEV.P', 'STDEVP', 'VAR.P', 'VARP']) {
 		assert.equal(evaluate(name + '(A1,4)'), '1');
 		assert.equal(evaluate(name + '(A1)'), '0');
-		assert.equal(evaluate(name + '(B1:B3)'), '#NUM!');
+		assert.equal(evaluate(name + '(B1:B3)'), '#DIV/0!');
 	}
 	assert.equal(evaluate('VAR.S(1000000000001,1000000000002,1000000000003)'), '1');
 	assert.equal(evaluate('STDEV.S(FILTER(A1:A3,A1:A3>0))'), '2');
 	assert.equal(evaluate('CORREL(A1:A3,A1:A3*-1)'), '-1');
 	assert.equal(evaluate('CORREL(A1:A3*1E100,A1:A3*1E100)'), '1');
-	assert.equal(evaluate('CORREL(A1:A3,B1:B3)'), '#VALUE!');
-	assert.equal(evaluate('CORREL(A1:A3,A1:A2)'), '#NUM!');
-	assert.equal(evaluate('CORREL(A1:A3,A1:A3*0)'), '#NUM!');
+	assert.equal(evaluate('CORREL(A1:A3,B1:B3)'), '#DIV/0!');
+	assert.equal(evaluate('CORREL(A1:A3,A1:A2)'), '#N/A');
+	assert.equal(evaluate('CORREL(A1:A3,A1:A3*0)'), '#DIV/0!');
 	assert.equal(evaluate('VAR.S(D1:D999999)'), '#NUM!');
 });
 

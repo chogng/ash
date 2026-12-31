@@ -32,6 +32,10 @@ pub(super) fn financial_date(value: &Value) -> crate::Result<f64> {
 }
 
 pub(super) fn parts(value: i32) -> (i32, usize, i32) {
+    // Excel exposes the day before January 1 as January 0.
+    if value == 0 {
+        return (1900, 0, 0);
+    }
     let absolute = days_before(1900) + value - 1;
     // Estimate from the Gregorian 400-year cycle, then find the enclosing
     // year by the same boundaries used in serial().
@@ -439,9 +443,14 @@ pub(super) fn calculate(name: &str, args: &[Value]) -> Result<f64> {
             if months.abs() > 120000. {
                 return Err(NUM.into());
             }
+            // Excel's month-shift functions use Gregorian month ends even
+            // though DATE and serial arithmetic include the phantom leap day.
             let (y, m, d) = parts(n);
             let target = m as i32 + months as i32;
-            let last = shifted(y, target + 1, 0);
+            let year = y + target.div_euclid(12);
+            let month = target.rem_euclid(12) as usize;
+            let last_day = month_length(year, month) - i32::from(year == 1900 && month == 1);
+            let last = serial(year, month, last_day);
             checked(if name == "EOMONTH" {
                 last
             } else {

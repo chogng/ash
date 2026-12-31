@@ -15,6 +15,7 @@ pub fn compiled_module() -> JsValue {
 
 fn js(v: &Value) -> JsValue {
     match v {
+        Value::Error(e) => JsValue::from_str(e),
         Value::Empty => JsValue::NULL,
         Value::Number(n) => JsValue::from_f64(*n),
         Value::Bool(b) => JsValue::from_bool(*b),
@@ -30,6 +31,7 @@ fn js(v: &Value) -> JsValue {
 }
 
 struct BrowserFunctions {
+    currency: Option<String>,
     signatures: HashMap<String, Signature>,
 }
 
@@ -60,11 +62,15 @@ impl BrowserFunctions {
         }
         Ok(Self {
             signatures: signatures_by_name,
+            currency: None,
         })
     }
 }
 
 impl Functions for BrowserFunctions {
+    fn currency(&self) -> Option<&str> {
+        self.currency.as_deref()
+    }
     fn validate(&self, name: &str, count: usize) -> Result<()> {
         let signature = self.signatures.get(name).ok_or("#NAME?")?;
         if !(signature.min..=signature.max).contains(&count) {
@@ -122,6 +128,10 @@ impl Worksheet {
 
     pub fn supports(&self, expression: &str) -> bool {
         crate::formula::parse(expression, &self.core.names, &self.functions).is_ok()
+    }
+
+    pub fn currency(&mut self, pattern: String) {
+        self.functions.currency = Some(pattern);
     }
 
     pub fn pending(&self) -> usize {

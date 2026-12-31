@@ -102,7 +102,7 @@ fn find(args: &[Value], ignore_case: bool) -> Result<f64> {
     Ok((units + text[begin..begin + offset].encode_utf16().count() + 1) as f64)
 }
 
-fn money(n: f64, args: &[Value], currency: bool) -> Result<String> {
+pub(super) fn money(n: f64, args: &[Value], currency: Option<&str>) -> Result<String> {
     let places = args
         .get(1)
         .map(Value::number)
@@ -119,12 +119,23 @@ fn money(n: f64, args: &[Value], currency: bool) -> Result<String> {
         n.abs()
     };
     let text = super::formats::fixed(magnitude, places as usize, grouped, "");
-    Ok(match (currency, n < 0.) {
-        (true, true) => format!("(${text})"),
-        (true, false) => format!("${text}"),
-        (false, true) => format!("-{text}"),
-        _ => text,
-    })
+    let Some(layout) = currency else {
+        return Ok(if n < 0. { format!("-{text}") } else { text });
+    };
+    let mut parts = layout.split(';');
+    let positive = parts.next().ok_or(VALUE)?;
+    let negative = parts.next().ok_or(VALUE)?;
+    let decimal = parts.next().ok_or(VALUE)?;
+    let group = parts.next().ok_or(VALUE)?;
+    let mut localized = String::new();
+    for c in text.chars() {
+        match c {
+            '.' => localized.push_str(decimal),
+            ',' => localized.push_str(group),
+            _ => localized.push(c),
+        }
+    }
+    Ok(if n < 0. { negative } else { positive }.replace('#', &localized))
 }
 
 fn parse_number(s: &str, args: &[Value]) -> Result<f64> {
@@ -176,8 +187,8 @@ fn transform(name: &str, args: &[Value]) -> Result<Value> {
             });
         }
         "FIND" | "SEARCH" => return find(args, name == "SEARCH").map(Number),
-        "FIXED" | "DOLLAR" => {
-            return money(first.number()?, args, name == "DOLLAR").map(|s| Text(s.into()));
+        "FIXED" => {
+            return money(first.number()?, args, None).map(|s| Text(s.into()));
         }
         _ => {}
     }
