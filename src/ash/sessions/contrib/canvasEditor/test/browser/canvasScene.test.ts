@@ -17,6 +17,30 @@ function close(a: number, b: number) {
 	assert.ok(Math.abs(a - b) < 1e-9, `Expected ${a} to equal ${b}`);
 }
 
+test('Leaf drag projections retain untouched siblings and revert without a stale scene translation', () => {
+	using scene = new WasmCanvasScene();
+	const roots = [box, frame];
+	const source = group.children[0];
+	scene.update(roots, '1');
+	assert.ok(scene.beginDrag('1', [source]));
+	for (const dx of [1, 16, 5]) {
+		const [moved] = scene.preview('1', [source], { x: dx, y: 0 })!;
+		const projection = scene.previewRoots(roots, moved)!;
+		assert.equal(projection[0], box);
+		assert.equal(scene.previewRoots(roots, moved), projection);
+		const entries = scene.update(projection, '1');
+		assert.equal(entries[3].shape, moved);
+		assert.equal(entries[3].parent, entries[2].shape);
+		const fresh = getCanvasShapeEntries(projection)[3];
+		close(entries[3].world.x, fresh.world.x);
+		close(entries[3].world.y, fresh.world.y);
+		assert.equal(scene.previewRoots(roots, { ...moved, width: 100 }), undefined);
+	}
+	scene.cancelDrag();
+	assert.equal(scene.update(roots, '1')[3].shape, source);
+	assert.equal(scene.previewRoots(roots, source), undefined);
+});
+
 test('Curve picking respects holes, overflow and new controls after a patch', () => {
 	using scene = new WasmCanvasScene();
 	const node = (x: number, y: number) => ({ x, y, incoming: { x, y }, outgoing: { x, y } });

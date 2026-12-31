@@ -1,7 +1,10 @@
 //! Ash canvas document transactions shared by native callers and browser working copies.
 
 pub mod bindings;
+pub mod components;
 pub mod layout;
+pub mod motion;
+pub mod prototype;
 pub mod scene;
 pub mod store;
 

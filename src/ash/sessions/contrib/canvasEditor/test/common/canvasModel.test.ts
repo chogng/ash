@@ -8,7 +8,7 @@ import { canvasPathGeometry } from '../../common/model/canvasVector.js';
 import { CanvasSelection } from '../../common/canvasSelection.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
 import { DocumentCommands } from '../../common/commands/documentCommands.js';
-import { hitTestCanvasShapes } from '../../common/engine/wasmCanvasScene.js';
+import { hitTestCanvasShapes, WasmCanvasScene } from '../../common/engine/wasmCanvasScene.js';
 import { sampleDesignMotion } from '../../../motion/common/motion.js';
 import { CanvasWorkspaceId } from '../../common/canvasKinds.js';
 
@@ -41,7 +41,7 @@ test('Deferred slides retain their source order across save, reorder, delete and
 
 test('One geometry index follows the committed tree while views keep independent selections', () => {
 	using model = new CanvasModel();
-	const first = new CanvasSelection(model), second = new CanvasSelection(model);
+	using first = new CanvasSelection(model), second = new CanvasSelection(model);
 	const child: CanvasShape = { id: generateUuid(), kind: 'rectangle', x: 5, y: 10, width: 10, height: 20, rotation: 0, fill: '#000000' };
 	const frame: CanvasShape = { ...child, kind: 'frame', id: generateUuid(), x: 100, y: 200, width: 200, height: 200, clip: true, children: [child] };
 	model.replace(documentFromShapes([frame]));
@@ -1025,4 +1025,46 @@ test('Design creation date survives edits, serialization and undo while legacy d
 	for (const invalid of [-1, 'today', null]) {
 		assert.throws(() => parseCanvasDocument(JSON.stringify({ ...legacy, createdAt: invalid })));
 	}
+});
+
+test('Pane selection snapshots stay stable across toggles, rotated marquee and reset', () => {
+	using model = new CanvasModel();
+	using selection = new CanvasSelection(model);
+	const ids = [generateUuid(), generateUuid()];
+	selection.set([ids[0], ids[0], ids[1]]);
+	const snapshot = selection.ids;
+	selection.toggle(ids[0]);
+	assert.deepEqual([...snapshot], ids);
+	assert.deepEqual([...selection.ids], [ids[1]]);
+	selection.selectNode(0, 1);
+	const capture = selection.capture();
+	selection.marquee({ x: 0, y: 0, width: 100, height: 20, rotation: 90 },
+		[{ x: 0, y: .5 }, { x: 1, y: .5 }], { x: 45, y: -45, width: 10, height: 10 });
+	assert.deepEqual([...selection.nodeIndices], [0]);
+	assert.equal(capture(), false);
+	selection.selectWidth(ids[1]);
+	selection.set([]);
+	assert.equal(selection.widthPointIds.size, 0);
+	assert.equal(selection.editingHandles, false);
+});
+
+test('A snapped preview expires on cancellation and a new press reads the current origin', () => {
+	using scene = new WasmCanvasScene();
+	const shape: CanvasShape = { kind: 'ellipse', id: generateUuid(), x: 4, y: 7, width: 12, height: 20, rotation: 0, fill: '#aa0000' };
+	const delta = { x: 3, y: -5 };
+	scene.update([shape], 'a');
+	assert.ok(scene.beginDrag('a', [shape]));
+	const first = scene.preview('a', [shape], delta)!;
+	assert.equal(first[0].x, 7);
+	first.pop();
+	assert.equal(scene.preview('a', [shape], delta)![0].y, 2);
+	assert.equal(scene.preview('a', [shape], { ...delta, x: 6 })![0].x, 10);
+	scene.cancelDrag();
+	assert.equal(scene.preview('a', [shape], delta), undefined);
+	const next = { ...shape, x: 8 };
+	scene.update([next], 'b');
+	assert.ok(scene.beginDrag('b', [next]));
+	assert.equal(scene.preview('a', [next], delta), undefined);
+	assert.equal(scene.preview('b', [next], delta)![0].x, 11);
+	assert.ok(scene.endDrag('b'));
 });

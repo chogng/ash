@@ -1,3 +1,4 @@
+import { WeakCachedFunction } from '../../../../../base/common/cache.js';
 import { NativeBoard, lazyEntries, selectedEntries } from './canvasNativeBoard.js';
 import { bufferedPath } from './canvasPathBuffer.js';
 import { canvasRuntime, type CanvasFrames, type CanvasScene } from '../engine/canvasRuntime.js';
@@ -140,6 +141,8 @@ export function canvasSlotIndex(flat: readonly CanvasShape[]): ReadonlyMap<strin
 
 // Only the current immutable projection can lend frames to a pane. A preview
 // or different slide gets its own short-lived tree and an independent index.
+const frameKinds = { rectangle: 0, ellipse: 1, frame: 2, group: 3, path: 4, image: 5, text: 6 } satisfies Record<CanvasShape['kind'], number>;
+
 export class CanvasFrameSet {
 	private static readonly active = new WeakMap<readonly CanvasShape[], CanvasFrameSet>();
 
@@ -161,8 +164,10 @@ export class CanvasFrameSet {
 		if (this.local) return this.local;
 		const { flat, parents } = this.slots;
 		const rows = new Float64Array(flat.length * 7);
+		const kinds = new Uint8Array(flat.length);
 		for (let i = 0; i < flat.length; i++) {
 			const shape = flat[i], offset = i * 7;
+			kinds[i] = frameKinds[shape.kind] ?? 255;
 			rows[offset] = parents[i] ?? -1;
 			rows[offset + 1] = shape.x;
 			rows[offset + 2] = shape.y;
@@ -171,7 +176,7 @@ export class CanvasFrameSet {
 			rows[offset + 5] = shape.rotation;
 			rows[offset + 6] = shape.kind === 'group' ? shape.contentWidth : 0;
 		}
-		return this.local = new (canvasRuntime().CanvasFrames)(rows, JSON.stringify(flat.map(shape => shape.kind)));
+		return this.local = new (canvasRuntime().CanvasFrames)(rows, kinds);
 	}
 
 	private pathSlots?: ReadonlySet<number>;
@@ -280,6 +285,18 @@ export function getCanvasImage(document: CanvasDocument, shape: CanvasShape) {
 	const version = asset?.versions.find(item => item.id === shape.assetVersionId);
 	return asset && version ? { asset, version } : undefined;
 }
+
+/** Cubics are packed once per immutable contour and reused by editing and stroke queries. */
+const segmentRows = new WeakCachedFunction(({ nodes, closed }: CanvasPathContour) => {
+	const count = Math.max(0, nodes.length - (closed ? 0 : 1));
+	const rows = new Float64Array(count * 8);
+	for (let i = 0; i < count; i++) {
+		const a = nodes[i], b = nodes[(i + 1) % nodes.length];
+		rows.set([a.x, a.y, a.outgoing.x, a.outgoing.y, b.incoming.x, b.incoming.y, b.x, b.y], i * 8);
+	}
+	return rows;
+});
+export function canvasSegments(contour: CanvasPathContour): Float64Array { return segmentRows.get(contour); }
 
 export function reverseCanvasNodes(nodes: readonly CanvasPathNode[]): CanvasPathNode[] {
 	return nodes.slice().reverse().map(node => ({ ...node, incoming: node.outgoing, outgoing: node.incoming }));

@@ -1,10 +1,11 @@
+import { Lazy } from '../../../../base/common/lazy.js';
 import type { PptxAnimation, PptxLayer } from './pptxWorker.js';
 import { motionCue, type AnimatedShape } from '../common/slideAnimation.js';
 import type { CanvasMotionCue } from '../../canvasEditor/common/model/canvasDocument.js';
 import { sampleCurve, slideCurves } from './slideCurves.js';
 
 const defaults = { exit: [.45, 0, .85, .6], pop: [.34, 1.56, .64, 1], entrance: [.2, .7, .2, 1] };
-const defaultCurves = new Map(Object.values(defaults).map(points => [points, sampleCurve(points)]));
+const defaultCurves = new Lazy(() => new Map(Object.values(defaults).map(points => [points, sampleCurve(points)])));
 
 export function slideEasing(cue: CanvasMotionCue) {
 	if (cue.easing) return cue.easing;
@@ -28,7 +29,7 @@ function progressAt(item: LayerMotion, click: number, time: number) {
 	const fraction = click === item.click ? Math.min(1, Math.max(0, (time - item.offset) / item.shape.motion.duration)) : Number(click > item.click);
 	const easing = slideEasing(cue);
 	if (easing === 'linear') return fraction;
-	const samples = typeof easing === 'string' ? slideCurves.get(easing)! : defaultCurves.get(easing)!;
+	const samples = typeof easing === 'string' ? slideCurves.value.get(easing)! : defaultCurves.value.get(easing)!;
 	const tm = fraction * 100000;
 	const i = samples.findIndex((point, index) => index > 0 && point.tm >= tm);
 	const a = samples[i - 1], b = samples[i];

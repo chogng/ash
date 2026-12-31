@@ -16,7 +16,7 @@ import { type CanvasBounds, CanvasViewport } from '../../canvasEditor/common/can
 
 /** The read-only scene has its own camera so exploring the board leaves the editor untouched. */
 export class WhiteboardPresentation extends ArtifactPresentation {
-	private readonly camera = new CanvasViewport();
+	private readonly camera = this._register(new CanvasViewport());
 	private readonly pan = this._register(new GlobalPointerMoveMonitor());
 	private readonly scene: SVGSVGElement;
 	private readonly scale: Button;

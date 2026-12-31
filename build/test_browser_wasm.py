@@ -1,5 +1,6 @@
 """The browser bindings must follow Rust inputs and recover from missing artifacts."""
 
+import gzip
 import json
 import tempfile
 import unittest
@@ -21,7 +22,10 @@ class ArkdownBuildTests(unittest.TestCase):
             "Cargo.lock",
             "rust-toolchain.toml",
             "build/browser_wasm.py",
+            "build/package.json",
+            "package.json",
             "scripts/cargo.py",
+            "scripts/uv.lock",
             ".cargo/config.toml",
             f"crates/{self.module.name}/Cargo.toml",
             "crates/collab-text/Cargo.toml",
@@ -54,6 +58,18 @@ class ArkdownBuildTests(unittest.TestCase):
         (self.root / "crates/collab-text/src/lib.rs").write_text("changed")
         changed = digest != wasm.input_digest(self.root, self.module)
         self.assertEqual(changed, self.module == wasm.ARKDOWN)
+
+    def test_canvas_optimizer_is_part_of_the_cache_key(self) -> None:
+        digest = wasm.input_digest(self.root, self.module)
+        for name in ("build/package.json", "package.json", "scripts/uv.lock"):
+            with self.subTest(name=name):
+                (self.root / name).write_text("new optimizer")
+                updated = wasm.input_digest(self.root, self.module)
+                self.assertEqual(
+                    updated != digest,
+                    self.module in (wasm.CANVAS, wasm.CANVAS_GEOMETRY),
+                )
+                digest = updated
 
     def test_valid_cache_needs_no_rust_toolchain(self) -> None:
         with (
@@ -135,6 +151,38 @@ class CanvasBuildTests(ArkdownBuildTests):
         declarations.write_text(api)
         with self.assertRaisesRegex(RuntimeError, "Unexpected canvas"):
             wasm.common_runtime(self.module, self.output)
+
+
+class GeometryBuildTests(ArkdownBuildTests):
+    module = wasm.CANVAS_GEOMETRY
+
+    def test_browser_streams_exact_optimized_bytes(self) -> None:
+        stem = self.module.stem
+        script = self.output / f"{stem}.js"
+        with self.assertRaisesRegex(RuntimeError, "initializer"):
+            wasm.compress_canvas(self.output, self.module)
+        script.write_text(
+            f"module_or_path = new URL('{stem}_bg.wasm', import.meta.url);"
+        )
+        wasm.compress_canvas(self.output, self.module)
+        self.assertIn("module_or_path = fetch(", script.read_text())
+        self.assertIn("DecompressionStream", script.read_text())
+        size = (self.output / f"{stem}_bg.wasm").stat().st_size
+        self.assertIn(f"'Content-Length': '{size}'", script.read_text())
+        self.assertIn(f"{stem}_bg.wasm.gz.bin", script.read_text())
+        self.assertEqual(
+            gzip.decompress((self.output / f"{stem}_bg.wasm.gz.bin").read_bytes()),
+            (self.output / f"{stem}_bg.wasm").read_bytes(),
+        )
+
+    def test_geometry_exposes_a_separate_browser_entry(self) -> None:
+        api = "export function contours(input: Float64Array): Float64Array;\n"
+        (self.output / "ash_canvas_geometry.d.ts").write_text(
+            api + "export type InitInput = Request | URL;\n"
+        )
+        wasm.common_runtime(self.module, self.output)
+        runtime = (self.output / "ash_canvas_geometry_runtime.js").read_text()
+        self.assertIn("from './ash_canvas_geometry.js'", runtime)
 
 
 class DiffBuildTests(ArkdownBuildTests):

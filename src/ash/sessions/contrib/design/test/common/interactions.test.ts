@@ -136,6 +136,20 @@ test('Smart Animate matches hierarchy and names, interpolates geometry and color
 	assert.equal(nested.children.length, 2); assert.equal((nested.children[0] as InteractionFrame).children[0].x, 100);
 });
 
+test('Smart Animate pairs repeated names per parent and dissolves changed text in place', () => {
+	const text = (value: string): CanvasShape => ({ ...box('Label'), kind: 'text', fontSize: 12, text: value });
+	const previous = text('First');
+	const next = text('Second');
+	const from = screen('A', [screen('Group', [box('Duplicate', 10), previous, box('Duplicate', 100)])]);
+	const to = screen('B', [screen('Group', [box('Duplicate', 30), next, box('Duplicate', 200)])]);
+	for (const t of [0.25, 0.5, 0.75]) {
+		const frame = smartAnimate(from, to, t) as InteractionFrame;
+		const children = (frame.children[0] as InteractionFrame).children;
+		assert.deepEqual(children.map(child => child.x), [10 + 20 * t, 0, 0, 100 + 100 * t]);
+		assert.deepEqual(children.slice(1, 3).map(child => [child.id, child.opacity]), [['exit-' + previous.id, 1 - t], [next.id, t]]);
+	}
+});
+
 test('Interaction transitions have stable endpoints, directional displacement and CSS easing curves', () => {
 	const a = { ...screen('A'), x: 0, y: 0 }, b = { ...screen('B'), x: 0, y: 0 };
 	for (const type of ['instant', 'dissolve', 'smart', 'moveIn', 'moveOut', 'push', 'slideIn', 'slideOut'] as const) {

@@ -361,7 +361,7 @@ pnpm run test:smoke:desktop --grep 'Sessions Design'
 
 `canvasDocument.ts` 保存主轮廓及额外 `subpaths`、控制柄镜像和描边属性；`canvasVector.ts` 负责纯曲线编辑，`VectorCommands` 经 `CanvasModel` 提交拓扑与转换。节点选区和框选留在编辑器选区／输入控制器，不进入文档。钢笔点击闭合、精确插点、角点／平滑、切开／连接／反向和节点多选共用撤销历史。
 
-布尔运算以带 `booleanOperation` 的组保留原始子图层，减法从底层减去上层，其他运算采用顶层外观。`canvasVectorGeometry.ts` 首次使用时加载 Paper.js 与描边轮廓算法，处理曲线、孔洞、子层变换和描边；临时计算对象不进入模型，结果缓存以不可变图层为键。SVG 画布、扁平化与导出共享轮廓结果。删除操作数可以留下单子层组，空组随最后一个子层删除。
+Boolean groups retain their editable operands. Subtraction uses the bottom layer as its starting shape and other operations take the top appearance. The renderer loads `ash-canvas-geometry` on demand. It computes cubic intersections, outlines, offsets and nested transforms in Rust. The canvas, flatten command and export share contours cached by immutable shape identity. A group can retain one operand. Removing the final operand also removes the group.
 
 [Vector geometry](../canvasEditor/common/model/canvasVector.ts) derives rounded corners from straight segments without moving the original anchors or handles. The smoothing value ranges from 0 to 1. The iOS preset uses 0.6. Short segments limit smoothing first, then radius. [Stroke geometry](../canvasEditor/common/model/canvasVectorStroke.ts) measures width points along each contour in multiples of stroke width. Inserting a point preserves the interpolation slope. Editing, hit testing, outlining and SVG export use the same derived contours. Dashed strokes and branching networks use a constant width.
 

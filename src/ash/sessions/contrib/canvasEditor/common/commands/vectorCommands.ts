@@ -1,9 +1,10 @@
-import { moveCanvasNetworkVertices, removeCanvasNetworkVertices, splitCanvasNetworkEdge, toCanvasVectorNetwork, withCanvasVectorNetwork, mergeCanvasNetworkVertices, simplifyCanvasNetwork } from '../model/canvasVectorNetwork.js';
+import { canvasRuntime } from '../engine/canvasRuntime.js';
+import { cutCanvasNetwork, setNetworkHandles, moveCanvasNetworkVertices, removeCanvasNetworkVertices, splitCanvasNetworkEdge, toCanvasVectorNetwork, withCanvasVectorNetwork, mergeCanvasNetworkVertices, simplifyCanvasNetwork } from '../model/canvasVectorNetwork.js';
 import type { DocumentCommands } from './documentCommands.js';
 import type { CanvasPathNode, CanvasShape } from '../model/canvasDocument.js';
 import { reverseCanvasNodes, type CanvasEndpoint } from '../model/canvasShapes.js';
 import { canvasWidthLocation, nearestCanvasWidthLocation, supportsCanvasVariableWidth } from '../model/canvasVectorStroke.js';
-import { canvasNodeOffset, canvasPathContours, canvasShapeContours, splitCanvasPathSegment, withCanvasPathContours, type CanvasPath, type CanvasPathContour } from '../model/canvasVector.js';
+import { setContourHandles, canvasNodeOffset, canvasPathContours, canvasShapeContours, splitCanvasPathSegment, withCanvasPathContours, type CanvasPath, type CanvasPathContour } from '../model/canvasVector.js';
 
 /** Path topology edits commit once, preserving the layer identity and its component override boundary. */
 export class VectorCommands {
@@ -96,20 +97,19 @@ export class VectorCommands {
 	}
 	public cut(path: CanvasPath, contour: number, index: number): void {
 		if (path.network) {
-			const vertices = [...path.network.vertices]; let first = true;
-			const edges = path.network.edges.map(edge => {
-				if (edge.start !== index && edge.end !== index) { return edge; }
-				if (first) { first = false; return edge; }
-				const next = vertices.push({ ...vertices[index] }) - 1;
-				return { ...edge, start: edge.start === index ? next : edge.start, end: edge.end === index ? next : edge.end };
-			});
-			this.update(withCanvasVectorNetwork(path, { ...path.network, vertices, edges })); return;
+			this.update(withCanvasVectorNetwork(path, cutCanvasNetwork(path.network, index)));
+			return;
 		}
 		const contours = canvasPathContours(path).flatMap((value, i) => {
-			if (i !== contour) { return [value]; }
-			// Cutting an anchor opens a loop, or creates two open contours that share its position.
-			if (value.closed) { return [{ closed: false, nodes: [...value.nodes.slice(index), ...value.nodes.slice(0, index + 1)] }]; }
-			return [value.nodes.slice(0, index + 1), value.nodes.slice(index)].filter(nodes => nodes.length >= 2).map(nodes => ({ closed: false, nodes }));
+			if (i !== contour) return [value];
+			const ranges = canvasRuntime().cutContour(value.nodes.length, value.closed, index);
+			if (!ranges.length) return [value];
+			const pieces: CanvasPathContour[] = [];
+			for (let k = 0; k < ranges.length; k += 4) {
+				const nodes = value.nodes.slice(ranges[k], ranges[k + 1]).concat(value.nodes.slice(ranges[k + 2], ranges[k + 3]));
+				pieces.push({ closed: false, nodes });
+			}
+			return pieces;
 		});
 		this.update(withCanvasPathContours(path, contours));
 	}
@@ -117,42 +117,23 @@ export class VectorCommands {
 		const contours = canvasPathContours(path), a = contours[first], b = contours[second];
 		if (!a || !b || a.closed || b.closed) { return; }
 		if (first === second) { this.editContour(path, first, value => ({ ...value, closed: true })); return; }
-		const pairs = [a.nodes.length - 1, 0].flatMap(ai => [0, b.nodes.length - 1].map(bi => ({ ai, bi, distance: Math.hypot((a.nodes[ai].x - b.nodes[bi].x) * path.width, (a.nodes[ai].y - b.nodes[bi].y) * path.height) }))).sort((a, b) => a.distance - b.distance);
-		const nearest = pairs[0], left = nearest.ai === 0 ? reverseCanvasNodes(a.nodes) : [...a.nodes], right = nearest.bi === 0 ? [...b.nodes] : reverseCanvasNodes(b.nodes);
-		// Reorient complete contours before joining their nearest endpoints; preserve both cubic handles.
-		if (nearest.distance < 1e-8) { left[left.length - 1] = { ...left.at(-1)!, outgoing: right[0].outgoing, mirroring: 'none' }; right.shift(); }
+		const ends = [a.nodes[0], a.nodes.at(-1)!, b.nodes[0], b.nodes.at(-1)!];
+		const [reverseLeft, reverseRight, fuse] = canvasRuntime().joinContours(Float64Array.from(ends.flatMap(p => [p.x, p.y])), path.width, path.height);
+		const left = reverseLeft ? reverseCanvasNodes(a.nodes) : [...a.nodes];
+		const right = reverseRight ? reverseCanvasNodes(b.nodes) : [...b.nodes];
+		if (fuse) { left[left.length - 1] = { ...left.at(-1)!, outgoing: right[0].outgoing, mirroring: 'none' }; right.shift(); }
 		const merged = { closed: false, nodes: [...left, ...right] };
 		this.update(withCanvasPathContours(path, contours.flatMap((contour, index) => index === first ? [merged] : index === second ? [] : [contour])));
 	}
 	public setMirroring(path: CanvasPath, contour: number, indices: ReadonlySet<number>, mode: NonNullable<CanvasPathNode['mirroring']>): void {
-		if (path.network) {
-			const network = path.network; let edges = [...network.edges];
-			for (const index of indices) {
-				const incident = edges.map((edge, i) => ({ edge, i })).filter(({ edge }) => edge.start === index || edge.end === index);
-				if (incident.length !== 2 || mode === 'none') { continue; }
-				const [a, b] = incident, vertex = network.vertices[index], left = network.vertices[a.edge.start === index ? a.edge.end : a.edge.start], right = network.vertices[b.edge.start === index ? b.edge.end : b.edge.start];
-				const dx = (right.x - left.x) / 6, dy = (right.y - left.y) / 6;
-				edges = edges.map((edge, i) => i === a.i || i === b.i ? { ...edge, [edge.start === index ? 'outgoing' : 'incoming']: { x: vertex.x + dx * (i === a.i ? -1 : 1), y: vertex.y + dy * (i === a.i ? -1 : 1) } } : edge);
-			}
-			this.update(withCanvasVectorNetwork(path, { ...network, vertices: network.vertices.map((point, i) => indices.has(i) ? { ...point, mirroring: mode } : point), edges })); return;
-		}
-		this.editContour(path, contour, value => ({
-			...value, nodes: value.nodes.map((node, index) => {
-				if (!indices.has(index)) { return node; }
-				if (mode === 'none') { return { ...node, mirroring: mode }; }
-				const previous = value.nodes[index > 0 ? index - 1 : value.closed ? value.nodes.length - 1 : index], next = value.nodes[index < value.nodes.length - 1 ? index + 1 : value.closed ? 0 : index];
-				let dx = (node.outgoing.x - node.x) * path.width, dy = (node.outgoing.y - node.y) * path.height;
-				let length = Math.hypot(dx, dy);
-				if (!length) { const divisor = !value.closed && (index === 0 || index === value.nodes.length - 1) ? 3 : 6; dx = (next.x - previous.x) * path.width / divisor; dy = (next.y - previous.y) * path.height / divisor; length = Math.hypot(dx, dy); }
-				const incoming = mode === 'angle-length' ? length : Math.hypot((node.incoming.x - node.x) * path.width, (node.incoming.y - node.y) * path.height) || length;
-				const ratio = length ? incoming / length : 0;
-				return { ...node, mirroring: mode, outgoing: { x: node.x + dx / path.width, y: node.y + dy / path.height }, incoming: { x: node.x - dx * ratio / path.width, y: node.y - dy * ratio / path.height } };
-			})
-		}));
+		this.handles(path, contour, indices, mode);
 	}
 	public corner(path: CanvasPath, contour: number, indices: ReadonlySet<number>): void {
-		if (path.network) { const network = path.network; this.update(withCanvasVectorNetwork(path, { ...network, vertices: network.vertices.map((point, i) => indices.has(i) ? { ...point, mirroring: 'none' } : point), edges: network.edges.map(edge => ({ ...edge, outgoing: indices.has(edge.start) ? { x: network.vertices[edge.start].x, y: network.vertices[edge.start].y } : edge.outgoing, incoming: indices.has(edge.end) ? { x: network.vertices[edge.end].x, y: network.vertices[edge.end].y } : edge.incoming })) })); return; }
-		this.editContour(path, contour, value => ({ ...value, nodes: value.nodes.map((node, index) => indices.has(index) ? { ...node, incoming: { x: node.x, y: node.y }, outgoing: { x: node.x, y: node.y }, mirroring: 'none' } : node) }));
+		this.handles(path, contour, indices, 'corner');
+	}
+	private handles(path: CanvasPath, contour: number, indices: ReadonlySet<number>, mode: NonNullable<CanvasPathNode['mirroring']> | 'corner'): void {
+		if (path.network) this.update(withCanvasVectorNetwork(path, setNetworkHandles(path.network, indices, mode)));
+		else this.editContour(path, contour, value => setContourHandles(value, indices, path.width, path.height, mode));
 	}
 }
 

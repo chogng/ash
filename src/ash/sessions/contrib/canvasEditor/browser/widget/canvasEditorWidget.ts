@@ -1,4 +1,5 @@
 import { bufferedPath } from '../../common/model/canvasPathBuffer.js';
+import { WeakCachedFunction } from '../../../../../base/common/cache.js';
 import { RunOnceScheduler } from '../../../../../base/common/async.js';
 import type { Constructor } from '../../../../../platform/instantiation/common/descriptors.js';
 import { canvasParentDelta, getCanvasImage, mapCanvasShapes, describeCanvasShape, getCanvasShapeEntries } from '../../common/model/canvasShapes.js';
@@ -79,7 +80,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 	public readonly onDidLayout = this.layoutChange.event;
 	private readonly mediaPreview = this._register(new CanvasMediaPreview(version => this.workingCopy.readMedia(version)));
 	public get imageSources(): ReadonlyMap<string, CanvasImageSource> { return this.mediaPreview.sources.get(this.workingCopy.model.value); }
-	private readonly camera = new CanvasViewport();
+	private readonly camera = this._register(new CanvasViewport());
 	private readonly canvas: CanvasEditorView;
 	private canvasSize?: IDimension;
 	public readonly properties: CanvasPropertiesWidget;
@@ -112,7 +113,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		@INotificationService private readonly notifications: INotificationService,
 	) {
 		super();
-		this.selection = new CanvasSelection(workingCopy.model);
+		this.selection = this._register(new CanvasSelection(workingCopy.model));
 		this.commands = new DocumentCommands(workingCopy.model, () => this.pageView?.pages.selectedId ?? this.presentedFrame?.id);
 		this.domNode = h(ownerDocument, 'section', { className: 'ash-sessions-design-view', attributes: { role: 'region', 'aria-label': localize('sessions.design.canvas', 'Design canvas'), tabindex: '0' } });
 		const scopedContext = this.contextKeys = this._register(contextKeys.createScoped(this.domNode));
@@ -406,11 +407,13 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		this.renderShapes();
 	}
 
+	private readonly pageRoots = new WeakCachedFunction((frame: Extract<CanvasShape, { kind: 'frame'; }>): readonly CanvasShape[] => [{ ...frame, clip: false }]);
+
 	private get visibleShapes(): readonly CanvasShape[] {
 		if (!this.pageView) { return this.workingCopy.model.value.shapes; }
 		const frame = this.pageView.pages.selectedFrame;
 		// Show and hit-test off-page objects while editing. Thumbnails and playback use the original clip.
-		return frame ? [{ ...frame, clip: false }] : [];
+		return frame ? this.pageRoots.get(frame) : [];
 	}
 
 	public get editableShapes(): readonly CanvasShape[] {
@@ -543,7 +546,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 			return;
 		}
 		if (this.text.editingId) { this.text.selectAll(); return; }
-		if (this.selection.editingVector && this.selectedShape?.kind === 'path') { this.selection.nodeIndices.clear(); canvasPathEditingContours(this.selectedShape)[this.selection.contourIndex].nodes.forEach((_, index) => this.selection.nodeIndices.add(index)); this.render(); return; }
+		if (this.selection.editingVector && this.selectedShape?.kind === 'path') { this.selection.selectAllNodes(canvasPathEditingContours(this.selectedShape)[this.selection.contourIndex].nodes.length); this.render(); return; }
 		if (this.workingCopy.isBusy) { return; }
 		this.input.cancelGesture();
 		this.select(this.editableShapes.map(shape => shape.id));
@@ -1025,7 +1028,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		if (this.handleBlurKeyDown(event)) { return; }
 		if (event.key === 'Enter' && this.properties.applyPreview()) { event.preventDefault(); return; }
 		if (this.selection.editingWidth && this.selectedShape?.kind === 'path' && ['Delete', 'Backspace'].includes(event.key) && !this.commands.components.isInstanceChild(this.selectedShape.id)) {
-			const path = this.selectedShape; this.commands.vector.update({ ...path, widthPoints: path.widthPoints?.filter(point => !this.selection.widthPointIds.has(point.id)) }); this.selection.widthPointIds.clear(); this.render(); event.preventDefault(); return;
+			const path = this.selectedShape; this.commands.vector.update({ ...path, widthPoints: path.widthPoints?.filter(point => !this.selection.widthPointIds.has(point.id)) }); this.selection.clearWidths(); this.render(); event.preventDefault(); return;
 		}
 		if ((event.key === 'Enter' || event.key === 'F2') && this.selectedShapes.length === 1 && this.selectedShapes[0].kind === 'text') { event.preventDefault(); this.text.edit(this.selectedShapes[0].id); return; }
 		if (this.selection.editingGradient && this.selectedShape && !this.commands.components.isInstanceChild(this.selectedShape.id)) {

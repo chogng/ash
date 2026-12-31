@@ -1,5 +1,5 @@
 import { captureNativeAnimationTemplate, convertPptToPptx, isLegacyPpt, parseOle2, PptxAnimationWriteService, PptxHandlerRuntime, Presentation, visitXmlObjects, type PptxElementAnimation, type XmlObject } from 'pptx-viewer-core';
-import { slideCurves } from './slideCurves.js';
+import type { SlideCurveTable } from './slideCurves.js';
 import type { CanvasMotionCue } from '../../canvasEditor/common/model/canvasDocument.js';
 import { Lazy } from '../../../../base/common/lazy.js';
 
@@ -15,10 +15,10 @@ export type PptxLayer = {
 export type PptxAnimation = Omit<PptxElementAnimation, 'elementId'> & { readonly layer: number; readonly transform?: { points: { tm: number; values: number[]; }[]; cover?: boolean; }; readonly travel?: number; readonly groupDelay?: number; readonly additiveMotion?: boolean; readonly offsets?: readonly number[]; readonly easing?: CanvasMotionCue['easing']; };
 
 // PowerPoint's acceleration percentages collapse ease and ease-in-out into the same motion.
-function motionSamples(effect: PptxAnimation) {
+function motionSamples(effect: PptxAnimation, curves: SlideCurveTable) {
 	const parts = effect.motionPath!.split(' ');
 	const { easing, offsets = [0, 1] } = effect;
-	const curve = easing && easing !== 'linear' ? slideCurves.get(easing) : undefined;
+	const curve = easing && easing !== 'linear' ? curves.find(([key]) => key === easing)?.[1] : undefined;
 	if (!curve && !effect.offsets && !effect.additiveMotion || parts.length !== offsets.length * 3 + 1) return undefined;
 	const times = new Map(curve?.map(({ tm, progress }) => [tm, progress]));
 	// PowerPoint distributes path time by length. Slides interpolates between explicit offsets after easing.
@@ -44,7 +44,7 @@ function motionSamples(effect: PptxAnimation) {
 	});
 }
 
-function applySlideTiming(timing: XmlObject, effects: readonly PptxAnimation[]) {
+function applySlideTiming(timing: XmlObject, effects: readonly PptxAnimation[], curves: SlideCurveTable) {
 	let nextId = 0, effectIndex = 0;
 	visitXmlObjects(timing, (node, tag) => {
 		if (tag === 'p:cTn') nextId = Math.max(nextId, Number(node['@_id']));
@@ -65,7 +65,7 @@ function applySlideTiming(timing: XmlObject, effects: readonly PptxAnimation[]) 
 		const motion = tracksNode['p:animMotion'] as XmlObject | undefined;
 		const spin = tracksNode['p:animRot'] as XmlObject | undefined;
 		const zoom = tracksNode['p:anim'] as XmlObject[] | undefined;
-		const points = effect.transform?.points ?? (motion && effect.motionPath ? motionSamples(effect) : undefined);
+		const points = effect.transform?.points ?? (motion && effect.motionPath ? motionSamples(effect, curves) : undefined);
 		if (!points || !(motion || spin || zoom?.[0])) return;
 		// A second position track must add its displacement to the ancestor's current position.
 		const additive = effect.additiveMotion;
@@ -159,7 +159,8 @@ class PresentationReader extends PptxHandlerRuntime {
 export class PptxWorker {
 	constructor(private readonly host: PptxHost) { }
 
-	async $export(title: string, width: number, height: number, pages: readonly PptxPage[]): Promise<ArrayBuffer> {
+	// Pass the sampled table once per export so worker startup never waits for WASM.
+	async $export(curves: SlideCurveTable, title: string, width: number, height: number, pages: readonly PptxPage[]): Promise<ArrayBuffer> {
 		const deck = await Presentation.create({ title, width, height });
 		try {
 			for (const page of pages) {
@@ -188,7 +189,7 @@ export class PptxWorker {
 					});
 					if (customTiming) {
 						model.rawTiming = new PptxAnimationWriteService().buildTimingXml(animations, undefined);
-						if (model.rawTiming) applySlideTiming(model.rawTiming, page.animations);
+						if (model.rawTiming) applySlideTiming(model.rawTiming, page.animations, curves);
 					} else model.animations = animations;
 				}
 			}

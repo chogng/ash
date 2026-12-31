@@ -21,7 +21,7 @@ class BrowserModule:
     name: str
     profile: str
     dependencies: tuple[str, ...] = ()
-    runtime_class: str | None = None
+    runtime_export: str | None = None
 
     @property
     def stem(self) -> str:
@@ -30,19 +30,26 @@ class BrowserModule:
     @property
     def outputs(self) -> tuple[str, ...]:
         suffixes = (".js", "_bg.wasm", ".d.ts", "_bg.wasm.d.ts")
-        if self.runtime_class:
+        if self.runtime_export:
             suffixes += ("_runtime.js", "_runtime.d.ts")
+        if self.name in ("canvas", "canvas-geometry"):
+            suffixes += ("_bg.wasm.gz.bin",)
         return tuple(f"{self.stem}{suffix}" for suffix in suffixes)
 
 
 ARKDOWN = BrowserModule("arkdown", "dev-small", ("collab-text", "utils/markdown-math"))
-CANVAS = BrowserModule("canvas", "canvas-wasm", runtime_class="CanvasStore")
+CANVAS = BrowserModule("canvas", "canvas-wasm", runtime_export="class CanvasStore ")
+CANVAS_GEOMETRY = BrowserModule(
+    "canvas-geometry", "canvas-wasm", runtime_export="function contours("
+)
 DIFF = BrowserModule("diff", "release")
 EDITOR_VIEW = BrowserModule("editor-view", "release")
 SYNTAX_VIEWPORT = BrowserModule("syntax-viewport", "release")
 TEXT = BrowserModule("text", "release")
 FOLDING = BrowserModule("folding", "release")
-SHEET_CALC = BrowserModule("sheet-calc", "sheet-wasm", runtime_class="Worksheet")
+SHEET_CALC = BrowserModule(
+    "sheet-calc", "sheet-wasm", runtime_export="class Worksheet "
+)
 
 
 def common_runtime(module: BrowserModule, directory: Path) -> None:
@@ -50,7 +57,7 @@ def common_runtime(module: BrowserModule, directory: Path) -> None:
     stem = module.stem
     declarations = (directory / f"{stem}.d.ts").read_text()
     api, marker, _ = declarations.partition("export type InitInput =")
-    if not marker or f"export class {module.runtime_class} " not in api:
+    if not marker or f"export {module.runtime_export}" not in api:
         raise RuntimeError(f"Unexpected {module.name} binding declarations")
     (directory / f"{stem}_runtime.d.ts").write_text(
         api + "export default function initialize(): Promise<unknown>;\n"
@@ -58,6 +65,58 @@ def common_runtime(module: BrowserModule, directory: Path) -> None:
     (directory / f"{stem}_runtime.js").write_text(
         f"export {{ default }} from './{stem}.js';\nexport * from './{stem}.js';\n"
     )
+
+
+def optimize_canvas(root: Path, path: Path) -> None:
+    """Reduce the published binary without changing the Cargo profiling artifact."""
+    subprocess.run(
+        [
+            "node",
+            str(root / "build/node_modules/binaryen/bin/wasm-opt"),
+            str(path),
+            "-o",
+            str(path),
+            "--enable-bulk-memory",
+            "--enable-sign-ext",
+            "--enable-multivalue",
+            "--enable-nontrapping-float-to-int",
+            "--enable-reference-types",
+            "--enable-mutable-globals",
+            "--strip-debug",
+            "--strip-producers",
+            # Keep short single-caller wrappers inline for startup. Inlining
+            # larger routines again after LTO increases the gzip payload.
+            "--one-caller-inline-max-function-size=250",
+            "-Oz",
+        ],
+        check=True,
+        cwd=root,
+    )
+
+
+def compress_canvas(directory: Path, module: BrowserModule) -> None:
+    """Stream the packaged asset into WebAssembly. Keep raw bytes for initSync."""
+    import zopfli.gzip
+
+    asset = f"{module.stem}_bg.wasm"
+    binding = directory / f"{module.stem}.js"
+    source = binding.read_text()
+    marker = f"module_or_path = new URL('{asset}', import.meta.url);"
+    if source.count(marker) != 1:
+        raise RuntimeError(f"Unexpected browser initializer for {module.stem}")
+    packed = asset + ".gz.bin"
+    raw = (directory / asset).read_bytes()
+    (directory / packed).write_bytes(zopfli.gzip.compress(raw, numiterations=3))
+    # wasm-bindgen prepares imports before awaiting module_or_path. Start
+    # fetching immediately and advertise the decoded size on the new stream.
+    initializer = (
+        f"module_or_path = fetch(new URL('{packed}', import.meta.url)).then(response => {{\n"
+        "            if (!response.ok || !response.body) throw new Error('Canvas WASM load failed (' + response.status + ')');\n"
+        "            return new Response(response.body.pipeThrough(new DecompressionStream('gzip')), "
+        f"{{ headers: {{ 'Content-Length': '{len(raw)}', 'Content-Type': 'application/wasm' }} }});\n"
+        "        });"
+    )
+    binding.write_text(source.replace(marker, initializer))
 
 
 def input_digest(root: Path, module: BrowserModule) -> str:
@@ -72,6 +131,14 @@ def input_digest(root: Path, module: BrowserModule) -> str:
             ".cargo/config.toml",
         )
     ]
+    if module in (CANVAS, CANVAS_GEOMETRY):
+        files.extend(
+            [
+                root / "build/package.json",
+                root / "package.json",
+                root / "scripts/uv.lock",
+            ]
+        )
     for crate in (module.name, *module.dependencies):
         directory = root / "crates" / crate
         files += sorted(directory.rglob("*.rs"))
@@ -141,7 +208,7 @@ def prepare(module: BrowserModule, root: Path = ROOT) -> Path:
         # Keep the LTO inlining budget explicit for the size-optimized
         # canvas profile. The ASH4 readers share many small scalar helpers.
         rustc_args = []
-        if module == CANVAS:
+        if module in (CANVAS, CANVAS_GEOMETRY):
             rustc_args = [
                 "--",
                 "-Cllvm-args=-inline-threshold=28 -inlinehint-threshold=28",
@@ -183,11 +250,28 @@ def prepare(module: BrowserModule, root: Path = ROOT) -> Path:
                 "--out-dir",
                 temporary,
             ]
-            if module in (CANVAS, SHEET_CALC):
+            if module in (CANVAS, CANVAS_GEOMETRY, SHEET_CALC):
                 # Keep Rust names in the Cargo artifact for profiling.
                 bindings.append("--remove-name-section")
             subprocess.run(bindings, cwd=root, check=True)
-            if module.runtime_class:
+            if module in (CANVAS, CANVAS_GEOMETRY):
+                optimize_canvas(root, Path(temporary) / f"{module.stem}_bg.wasm")
+                compress_canvas(Path(temporary), module)
+                # Reduce parsing work for unbundled consumers too. Preserve
+                # ESM exports and import.meta.url for the renderer bundler.
+                subprocess.run(
+                    [
+                        "node",
+                        "-e",
+                        "const fs=require('node:fs'),p=process.argv[1];"
+                        "const {code}=require('esbuild').transformSync(fs.readFileSync(p),"
+                        "{minify:true,format:'esm',target:'esnext'}); fs.writeFileSync(p,code);",
+                        str(Path(temporary) / f"{module.stem}.js"),
+                    ],
+                    cwd=root,
+                    check=True,
+                )
+            if module.runtime_export:
                 common_runtime(module, Path(temporary))
             output.mkdir(exist_ok=True)
             for path in Path(temporary).iterdir():
@@ -207,6 +291,7 @@ if __name__ == "__main__":
     for module in (
         ARKDOWN,
         CANVAS,
+        CANVAS_GEOMETRY,
         DIFF,
         EDITOR_VIEW,
         SYNTAX_VIEWPORT,

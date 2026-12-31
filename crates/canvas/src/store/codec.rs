@@ -14,6 +14,7 @@ struct CanvasFormat {
 }
 
 impl CanvasFormat {
+    #[inline(always)]
     fn line<W: ?Sized + Write>(&self, w: &mut W, first: bool) -> io::Result<()> {
         w.write_all(&self.prefix[usize::from(first)..])
     }
@@ -162,6 +163,39 @@ impl Writer {
         self.output.push(b'"');
         self.output.extend_from_slice(id.as_bytes());
         self.output.extend_from_slice(b"\": ");
+    }
+
+    /// The live table has already validated UUIDs, hex fills and the two
+    /// primitive kinds. Share number formatting and indentation with rich rows
+    /// without escaping the same eight field names on every save.
+    pub fn primitive(&mut self, id: &str, kind: &str, fill: &str, frame: [f64; 5]) {
+        self.layer_key(id);
+        self.format.start(&mut self.output, b'{').unwrap();
+        self.format.line(&mut self.output, true).unwrap();
+        self.output.extend_from_slice(b"\"id\": \"");
+        self.output.extend_from_slice(id.as_bytes());
+        self.output.push(b'"');
+        let keys: [&[u8]; 5] = [
+            b"\"x\": ",
+            b"\"y\": ",
+            b"\"width\": ",
+            b"\"height\": ",
+            b"\"rotation\": ",
+        ];
+        for (key, n) in keys.into_iter().zip(frame) {
+            self.output.extend_from_slice(&self.format.prefix);
+            self.output.extend_from_slice(key);
+            self.value(&Coordinate(n));
+        }
+        self.output.extend_from_slice(&self.format.prefix);
+        self.output.extend_from_slice(b"\"fill\": \"");
+        self.output.extend_from_slice(fill.as_bytes());
+        self.output.push(b'"');
+        self.output.extend_from_slice(&self.format.prefix);
+        self.output.extend_from_slice(b"\"kind\": \"");
+        self.output.extend_from_slice(kind.as_bytes());
+        self.output.push(b'"');
+        self.format.finish(&mut self.output, b'}').unwrap();
     }
 
     pub fn layer(&mut self, id: &str, value: &impl Serialize) -> &[u8] {

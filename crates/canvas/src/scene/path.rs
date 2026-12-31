@@ -139,7 +139,7 @@ impl Points {
     }
 }
 
-fn sample(controls: &[Point]) -> Vec<Point> {
+pub(super) fn sample(controls: &[Point]) -> Vec<Point> {
     let mut points = vec![controls[0]];
     for segment in controls.windows(4).step_by(3) {
         flatten(segment.try_into().unwrap(), 0.05, 0, &mut points);

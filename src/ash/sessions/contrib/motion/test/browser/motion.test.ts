@@ -6,7 +6,7 @@ import { DocumentCommands } from '../../../canvasEditor/common/commands/document
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../../canvasEditor/common/model/canvasDocument.js';
 import { flattenCanvasShapes } from '../../../canvasEditor/common/model/canvasShapes.js';
 import { CanvasModel } from '../../../canvasEditor/common/model/canvasModel.js';
-import { isMotionFrame, motionSizes, MotionTimeline, sampleDesignMotion, type MotionFrame } from '../../common/motion.js';
+import { isMotionFrame, motionSizes, MotionTimeline, MotionTracks, sampleDesignMotion, type MotionFrame } from '../../common/motion.js';
 import { MotionCommands } from '../../common/motionCommands.js';
 import { filmPalettes } from '../../common/motionPalette.js';
 import { createMotionTemplate, motionTemplates } from '../../common/motionTemplates.js';
@@ -164,6 +164,22 @@ test('Motion plays finite scenes, samples loops locally and holds the last frame
 	assert.equal(sampleDesignMotion(second.children[0], time).x, 25);
 	assert.equal(sampleDesignMotion({ ...second, opacity: 0.4 }, time).opacity, 0.4);
 	assert.equal(new MotionTimeline([]).at(0), undefined);
+});
+
+test('Motion samples nested layers in preorder and retains independent loop settings across frames', () => {
+	const frame = shot();
+	const child = frame.children[0];
+	const fixed = { ...child, id: generateUuid(), motion: { ...child.motion!, loop: false, duration: 1500 } };
+	using tracks = new MotionTracks([frame, fixed]);
+	assert.equal(tracks.animated, true);
+	assert.equal(tracks.looping, true);
+	assert.equal(tracks.duration, 1500);
+	for (const time of [0, 450, 1500, 1750, 250]) {
+		assert.deepEqual(Array.from(tracks.sample(time)), [child, fixed].flatMap(shape => {
+			const { x, y, rotation, opacity } = sampleDesignMotion(shape, time);
+			return [x, y, rotation, opacity];
+		}));
+	}
 });
 
 test('Motion splits a retimed shot without resetting its animation and restores both cuts', () => {

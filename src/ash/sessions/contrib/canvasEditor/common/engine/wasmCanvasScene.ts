@@ -1,6 +1,6 @@
 import type { NativeSnapshot } from '../model/canvasPackage.js';
 import { NativeBoard, NativeLeaf } from '../model/canvasNativeBoard.js';
-import { canvasRuntime, type CanvasScene } from './canvasRuntime.js';
+import { canvasRuntime, dragCoordinate, type CanvasScene } from './canvasRuntime.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import type { CanvasBounds, CanvasPoint } from '../canvasGeometry.js';
 import type { CanvasShape } from '../model/canvasDocument.js';
@@ -123,6 +123,43 @@ function project(shape: CanvasShape, previous: CanvasShape, parent: number | und
 	};
 }
 
+/** A translation leaves the slot table and paint order intact. Cache the
+ * sibling offsets on the first move and replace only arrays along the active ancestry. */
+interface LeafProjection {
+	readonly roots: readonly CanvasShape[];
+	readonly slot: number;
+	readonly shape: CanvasShape;
+	readonly index: CanvasShapeIndex;
+}
+
+function leafProjection(roots: readonly CanvasShape[], index: CanvasShapeIndex, source: CanvasShape) {
+	const { flat, parents, dependencies } = index.slots;
+	const slot = index.byId.get(source.id);
+	if (slot === undefined || flat[slot] !== source || 'children' in source) return;
+	if (dependencies.some(i => { const layer = flat[i]; return layer.kind === 'path' && layer.connector; })) return;
+	const path: { slot: number; siblings: readonly CanvasShape[]; offset: number; }[] = [];
+	for (let i: number | undefined = slot; i !== undefined; i = parents[i]) {
+		const parent: number | undefined = parents[i];
+		const owner = parent === undefined ? undefined : flat[parent];
+		if (owner && (!('children' in owner) || owner.kind === 'group' && owner.booleanOperation)) return;
+		const siblings = owner?.children ?? roots;
+		const offset = siblings.indexOf(flat[i]);
+		if (offset < 0) return;
+		path.push({ slot: i, siblings, offset });
+	}
+	return (shape: CanvasShape) => {
+		const changed = flat.slice();
+		let items: CanvasShape[] | undefined;
+		for (const step of path) {
+			const layer = items ? { ...flat[step.slot], children: items } as CanvasShape : shape;
+			changed[step.slot] = layer;
+			items = step.siblings.slice();
+			items[step.offset] = layer;
+		}
+		return { roots: items!, slot, shape, index: new CanvasShapeIndex({ ...index.slots, flat: changed }, index.byId) };
+	};
+}
+
 /** A pane shares immutable placement and hit data until its first local patch. */
 export class WasmCanvasScene extends Disposable {
 	private scene: CanvasScene | undefined;
@@ -134,7 +171,19 @@ export class WasmCanvasScene extends Disposable {
 	private readonly comments = new Set<string>();
 	private version?: string;
 	private contours?: Contours;
-	private transforms?: Float64Array;
+	private drag?: readonly number[];
+	private sample?: CanvasShape;
+	private leaf?: {
+		roots: readonly CanvasShape[];
+		source: CanvasShape;
+		project: ReturnType<typeof leafProjection>;
+		last?: LeafProjection;
+	};
+	private path?: ReturnType<typeof bufferedPath>;
+	private source?: CanvasShape;
+	private template?: CanvasShape;
+	private dx = NaN;
+	private dy = NaN;
 	private readonly external = new Set<number>();
 	private readonly composited = new Set<number>();
 
@@ -217,8 +266,13 @@ export class WasmCanvasScene extends Disposable {
 		super.dispose();
 	}
 
+	private clearDrag(): void {
+		this.drag = this.leaf = undefined;
+		this.template = this.source = this.sample = this.path = undefined;
+	}
+
 	private reset(): void {
-		this.transforms = undefined;
+		this.clearDrag();
 		this.scene?.free();
 		this.scene = undefined;
 		this.composited.clear();
@@ -232,6 +286,14 @@ export class WasmCanvasScene extends Disposable {
 	/** A new topology gets a fresh index. Same-order edits transfer only the modified nodes. */
 	update(shapes: readonly CanvasShape[], version: string, resolve?: Contours): readonly ShapeEntry[] {
 		if (this.roots === shapes && this.version === version && this.contours === resolve) return this.entries;
+		const last = this.leaf?.last;
+		if (last && last.roots === shapes && version === this.version && resolve === this.contours) {
+			this.scene!.translate(last.slot, last.shape.x, last.shape.y);
+			this.local = last.index;
+			this.roots = shapes;
+			return this.entries;
+		}
+		this.leaf = undefined;
 		const shared = CanvasFrameSet.get(shapes);
 		const board = NativeBoard.get(shapes);
 		const delta = this.board && board?.delta(this.board);
@@ -313,36 +375,60 @@ export class WasmCanvasScene extends Disposable {
 		if (!this.scene || !slots || this.version !== version || shapes.some(shape => !slots.has(shape.id))) return false;
 		const transforms = this.scene.beginDrag(version, Uint32Array.from(shapes, shape => slots.get(shape.id)!));
 		if (!transforms.length) return false;
-		this.transforms = transforms;
+		// Copy the seven coefficients once. Samples then read ordinary numbers
+		// without retaining a typed-array view across the whole gesture.
+		this.drag = Array.from(transforms);
 		return true;
 	}
 
 	previewRoots(roots: readonly CanvasShape[], shape: CanvasShape): readonly CanvasShape[] | undefined {
-		return NativeBoard.get(roots)?.translated(shape)?.roots;
+		const board = NativeBoard.get(roots);
+		if (board) return board.translated(shape)?.roots;
+		if (!this.source || this.sample !== shape || !this.local) return;
+		if (!this.leaf && roots === this.roots) {
+			this.leaf = { roots, source: this.source, project: leafProjection(roots, this.local, this.source) };
+		}
+		const leaf = this.leaf;
+		if (leaf?.roots !== roots || leaf.source !== this.source || !leaf.project) return;
+		if (shape !== leaf.last?.shape) leaf.last = leaf.project(shape);
+		return leaf.last.roots;
 	}
 
 	preview(version: string, shapes: readonly CanvasShape[], delta: CanvasPoint): CanvasShape[] | undefined {
-		const transforms = this.transforms;
-		if (!transforms || this.version !== version || shapes.length * 5 !== transforms.length) return undefined;
-		// Rust fixes the inverse parent transforms at press. Samples need no
-		// string conversion, trigonometry or allocation on the WASM heap.
-		const preview = new Array<CanvasShape>(shapes.length);
-		for (let i = 0; i < shapes.length; i++) {
-			const offset = i * 5;
-			const scale = transforms[offset + 2], cos = transforms[offset + 3], sin = transforms[offset + 4];
-			const dx = delta.x / scale, dy = delta.y / scale;
-			const x = transforms[offset] + (dx * cos - dy * sin);
-			const y = transforms[offset + 1] + (dx * sin + dy * cos);
-			if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('invalidScene');
-			const shape = shapes[i];
-			const path = shape.kind === 'path' ? bufferedPath(shape)?.placed(shape, x, y) : undefined;
-			preview[i] = path ?? { ...shape, x, y };
-		}
-		return preview;
+		const drag = this.drag;
+		if (!drag || this.version !== version) return undefined;
+		if (drag.length === 1) return this.previewSelection(version, shapes, delta, drag[0]);
+		if (shapes.length !== 1) return undefined;
+		const shape = shapes[0];
+		if (this.source !== shape) {
+			this.source = shape;
+			this.path = shape.kind === 'path' ? bufferedPath(shape) : undefined;
+			// Keep high-frequency samples on a plain data object. A buffered
+			// path must keep its lazy accessors and never unpack during drag.
+			this.template = this.path ? undefined : { ...shape };
+		} else if (delta.x === this.dx && delta.y === this.dy) return [this.sample!];
+		const x = dragCoordinate(drag[0], delta.x, delta.y, drag[2], drag[3], drag[4]);
+		const y = dragCoordinate(drag[1], delta.x, delta.y, drag[2], drag[5], drag[6]);
+		if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('invalidScene');
+		const next = this.path?.placed(shape, x, y) ?? { ...this.template!, x, y };
+		this.sample = next;
+		this.dx = delta.x;
+		this.dy = delta.y;
+		return [next];
+	}
+
+	private previewSelection(version: string, shapes: readonly CanvasShape[], delta: CanvasPoint, count: number): CanvasShape[] | undefined {
+		if (count !== shapes.length) return undefined;
+		const positions = this.scene!.preview(version, delta.x, delta.y);
+		return shapes.map((shape, i) => {
+			const x = positions[2 * i], y = positions[2 * i + 1];
+			const path = shape.kind === 'path' ? bufferedPath(shape) : undefined;
+			return path?.placed(shape, x, y) ?? { ...shape, x, y };
+		});
 	}
 
 	resize(version: string, delta: CanvasPoint, corner: CanvasPoint, proportional: boolean) {
-		if (!this.transforms || !this.scene || this.version !== version) return undefined;
+		if (!this.drag || !this.scene || this.version !== version) return undefined;
 		const values = this.scene.resize(version, delta.x, delta.y, corner.x, corner.y, proportional);
 		if (!values.length) return undefined;
 		const [x, y, width, height, scale, pivotX, pivotY] = values;
@@ -350,12 +436,12 @@ export class WasmCanvasScene extends Disposable {
 	}
 
 	endDrag(version: string): boolean {
-		this.transforms = undefined;
+		this.clearDrag();
 		return this.scene?.endDrag(version) ?? false;
 	}
 
 	cancelDrag(): void {
-		this.transforms = undefined;
+		this.clearDrag();
 		this.scene?.cancelDrag();
 	}
 }

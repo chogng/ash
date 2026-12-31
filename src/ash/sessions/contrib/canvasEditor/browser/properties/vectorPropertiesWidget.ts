@@ -257,7 +257,7 @@ export class VectorPropertiesWidget extends Disposable {
 					width: position === .5 || position === 0 && value === 'end' || position === 1 && value === 'start' ? 1 : 0,
 				})));
 			commands.vector.update({ ...path, widthPoints });
-			selection.widthPointIds.clear();
+			selection.clearWidths();
 		}, () => !!this.path && !this.pending, () => this.canWidth);
 		profile.querySelector<HTMLOptionElement>('option[value="custom"]')!.disabled = true;
 		select(localize('sessions.design.widthPoint', 'Width point'),
@@ -402,7 +402,7 @@ export class VectorPropertiesWidget extends Disposable {
 				const id = this.widthPoint?.id;
 				if (!path || !id) return;
 				commands.vector.update({ ...path, widthPoints: path.widthPoints?.filter(point => point.id !== id && !selection.widthPointIds.has(point.id)) });
-				selection.widthPointIds.clear();
+				selection.clearWidths();
 				this.editor.renderShapes();
 			}),
 			action('vectorOffset', localize('sessions.design.vectorOffset', 'Offset vector'), !!shape && isCanvasVector(shape), () => this.geometry(() => {

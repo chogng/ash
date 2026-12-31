@@ -1,8 +1,7 @@
 import { canvasPathGeometry } from '../../common/model/canvasVector.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import { cubicBezierPoint } from '../../common/canvasBezier.js';
-import { canvasBounds, snapCanvasAngle, splitCubicBezier, polygonWinding, projectToSegment, resizeCanvasFrame, toCanvasLocal, CanvasViewport } from '../../common/canvasGeometry.js';
+import { cubicBezierPoint, canvasBounds, snapCanvasAngle, splitCubicBezier, polygonWinding, projectToSegment, resizeCanvasFrame, toCanvasLocal, CanvasViewport } from '../../common/canvasGeometry.js';
 
 const close = (actual: number, expected: number): void => assert.ok(Math.abs(actual - expected) < 1e-10, `${actual} != ${expected}`);
 
@@ -94,7 +93,7 @@ test('Polygon winding accounts for reversed paths, repeated vertices and implici
 });
 
 test('Canvas viewport keeps a fractional world point fixed across pan and zoom', () => {
-	const camera = new CanvasViewport();
+	using camera = new CanvasViewport();
 	camera.panBy(123.5, -77.25);
 	const point = { x: 211.25, y: 33.5 };
 	const world = camera.toWorld(point);
@@ -109,7 +108,7 @@ test('Canvas viewport keeps a fractional world point fixed across pan and zoom',
 });
 
 test('Canvas viewport frames content with editor padding without magnifying small content', () => {
-	const viewport = new CanvasViewport();
+	using viewport = new CanvasViewport();
 	viewport.fitBounds({ x: 100, y: 50, width: 200, height: 100 }, 400, 300, { x: 20, y: 30 });
 	assert.equal(viewport.scale, 1);
 	assert.deepEqual(viewport.toWorld({ x: 200, y: 150 }), { x: 200, y: 100 });

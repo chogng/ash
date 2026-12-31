@@ -19,10 +19,20 @@ struct Target {
     cos: f64,
 }
 
+/// A scalar result crosses the browser boundary without allocating or
+/// borrowing the scene again between pointer samples.
+pub fn drag_coordinate(origin: f64, delta: Point, scale: f64, [a, b]: Point) -> f64 {
+    origin + (delta[0] / scale * a + delta[1] / scale * b)
+}
+
 impl Target {
+    fn axes(&self) -> [Point; 2] {
+        [[self.cos, -self.sin], [self.sin, self.cos]]
+    }
+
     fn local_delta(&self, delta: Point) -> Point {
-        let [x, y] = delta.map(|v| v / self.placement.scale);
-        [x * self.cos - y * self.sin, x * self.sin + y * self.cos]
+        self.axes()
+            .map(|axis| drag_coordinate(0., delta, self.placement.scale, axis))
     }
 }
 
@@ -91,9 +101,10 @@ impl Scene {
     /// division before rotation so subpixel coordinates match native previews.
     pub fn drag_transforms(&self, version: &str) -> Result<Vec<f64>, SceneError> {
         let drag = self.drag_at(version)?;
-        let mut output = Vec::with_capacity(drag.targets.len() * 5);
+        let mut output = Vec::with_capacity(drag.targets.len() * 7);
         for t in &drag.targets {
-            output.extend([t.frame.x, t.frame.y, t.placement.scale, t.cos, t.sin]);
+            output.extend([t.frame.x, t.frame.y, t.placement.scale]);
+            output.extend(t.axes().into_iter().flatten());
         }
         Ok(output)
     }

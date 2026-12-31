@@ -1,3 +1,4 @@
+import { slideCurves } from '../../browser/slideCurves.js';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { test } from 'mocha';
@@ -47,7 +48,7 @@ test('PowerPoint writes native click groups, paths and later exits against the p
 	];
 	const targets = new Map(shapes.map(({ id }, i) => [id, { start: i, end: i + 1, scale: id === 'badge' ? 0.8 : 1 }]));
 	const worker = new PptxWorker({ $readXml: async () => assert.fail('Export should not read a source deck') });
-	const data = await worker.$export('Sequence', page.width * emuPerPixel, page.height * emuPerPixel, [{
+	const data = await worker.$export([...slideCurves.value], 'Sequence', page.width * emuPerPixel, page.height * emuPerPixel, [{
 		background: '#ffffff', layers: shapes.map(({ id }) => ({ kind: 'addText', args: [id, bounds] })),
 		animations: powerPointAnimations(shapes, targets, page),
 	}]);
@@ -83,7 +84,7 @@ test('PowerPoint keeps CSS timing distinct for simultaneous moves and a clipped 
 	const page = { width: 1280, height: 720 };
 	const curves = ['ease', 'ease-in-out', 'ease-in', 'ease-out', 'linear'] as const;
 	const worker = new PptxWorker({ $readXml: async () => assert.fail() });
-	const data = await worker.$export('Curves', page.width * emuPerPixel, page.height * emuPerPixel, [{
+	const data = await worker.$export([...slideCurves.value], 'Curves', page.width * emuPerPixel, page.height * emuPerPixel, [{
 		background: '#ffffff', layers: curves.map(() => ({ kind: 'addShape', args: ['rect', bounds] })),
 		animations: curves.map((easing, layer) => ({
 			easing, layer, trigger: layer ? 'withPrevious' : 'onClick', durationMs: 4000,
@@ -129,7 +130,7 @@ test('PowerPoint preserves path offsets and scrolls along the rotated local axis
 		start: layer, end: layer + 1, scale: 1, scroll: layer ? { layer, distance: 240 } : undefined,
 	}])), page);
 	const worker = new PptxWorker({ $readXml: async () => assert.fail() });
-	const data = await worker.$export('Arc', page.width * emuPerPixel, page.height * emuPerPixel, [{
+	const data = await worker.$export([...slideCurves.value], 'Arc', page.width * emuPerPixel, page.height * emuPerPixel, [{
 		background: '#ffffff', layers: shapes.map(() => ({ kind: 'addShape', args: ['rect', bounds] })), animations,
 	}]);
 	const [slide] = (await new PptxHandler().load(data)).slides;
@@ -191,7 +192,7 @@ test('parent movement adds to scrolling and automatic steps wait for the whole g
 		};
 		const animations = powerPointAnimations([group], targets, page);
 		assert.deepEqual(animations.map(a => a.layer), fade ? [0, 1, 2, 1, 0, 1, 2] : [0, 1, 2, 3, 4, 1, 0, 1, 2]);
-		const data = await worker.$export('Parent', page.width * emuPerPixel, page.height * emuPerPixel, [{
+		const data = await worker.$export([...slideCurves.value], 'Parent', page.width * emuPerPixel, page.height * emuPerPixel, [{
 			background: '#ffffff', layers: Array.from({ length: 5 }, () => ({ kind: 'addShape', args: ['rect', bounds] })), animations,
 		}]);
 		const [slide] = (await new PptxHandler().load(data)).slides;
@@ -230,7 +231,7 @@ test('PowerPoint rotates the scroll vector and scales each layer around the same
 		assert.equal(animations[3].trigger, mode === 'separate' ? 'onClick' : 'withPrevious');
 		assert.ok(Math.abs((end[0] + scroll[0]) * page.width - (spin ? 50 : 0)) < .001);
 		assert.ok(Math.abs((end[1] + scroll[1]) * page.height - (spin ? -50 : -100)) < .001);
-		const data = await worker.$export('Transforms', page.width * emuPerPixel, page.height * emuPerPixel, [{ background: '#ffffff', layers, animations }]);
+		const data = await worker.$export([...slideCurves.value], 'Transforms', page.width * emuPerPixel, page.height * emuPerPixel, [{ background: '#ffffff', layers, animations }]);
 		const [slide] = (await new PptxHandler().load(data)).slides;
 		const effects = slide.nativeAnimations!;
 		assert.equal(effects.length, 4);
@@ -272,7 +273,7 @@ test('PowerPoint composes nested rotation, scaling and scrolling in hierarchy or
 		// Halfway through, the layer center has scrolled from (300,300) to (300,250).
 		const expected = reverse ? [254 + 27 * Math.SQRT1_2, 236 + 45 * Math.SQRT1_2] : [200 + 47 * Math.SQRT1_2, 200 + 145 * Math.SQRT1_2];
 		for (const axis of [0, 1]) assert.ok(Math.abs(position(axis) - expected[axis]) < .001);
-		const data = await worker.$export('Nested', page.width * emuPerPixel, page.height * emuPerPixel, [{ background: '#ffffff', layers, animations }]);
+		const data = await worker.$export([...slideCurves.value], 'Nested', page.width * emuPerPixel, page.height * emuPerPixel, [{ background: '#ffffff', layers, animations }]);
 		const [slide] = (await new PptxHandler().load(data)).slides;
 		assert.deepEqual(slide.nativeAnimations?.map(a => a.startMode), ['onClick', 'withPrevious', 'withPrevious']);
 	}

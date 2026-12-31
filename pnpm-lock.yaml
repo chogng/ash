@@ -284,12 +284,6 @@ importers:
       node:
         specifier: runtime:24.24.0
         version: runtime:24.24.0
-      paper:
-        specifier: 0.12.18
-        version: 0.12.18
-      paperjs-offset:
-        specifier: 2.2.1
-        version: 2.2.1
       pdfjs-dist:
         specifier: 6.1.200
         version: 6.1.200
@@ -349,6 +343,9 @@ importers:
       '@types/node':
         specifier: ^24.0.0
         version: 24.13.3
+      binaryen:
+        specifier: 134.0.0
+        version: 134.0.0
       svgo:
         specifier: 4.0.1
         version: 4.0.1
@@ -1359,6 +1356,10 @@ packages:
   bidi-js@1.0.3:
     resolution: {integrity: sha512-RKshQI1R3YQ+n9YJz2QQ147P66ELpa1FQEg20Dk8oW9t2KgLbpDLLp9aGZ7y8WHSshDknG0bknqGw5/tyCs5tw==}
 
+  binaryen@134.0.0:
+    resolution: {integrity: sha512-iKmXcktGAG8SaA5fO89u/d+c4CI5cFttwa1jy092kLMaRsleMssPWa5cTDlc39iNVd5gzA+nv+ssqzR1eVUeJQ==}
+    hasBin: true
+
   boolbase@1.0.0:
     resolution: {integrity: sha512-JZOSA7Mo9sNGB8+UjSgzdLtokWAky1zbztM3WRLCbZ70/3cTANmQmOdR7y2g+J0e2WXywy1yS468tY+IruqEww==}
 
@@ -2360,13 +2361,6 @@ packages:
 
   pako@1.0.11:
     resolution: {integrity: sha512-4hLB8Py4zZce5s4yd9XzopqwVv/yGNhV1Bl8NTmCq1763HeK2+EwVTv+leGeL13Dnh2wfbqowVPXCIO0z4taYw==}
-
-  paper@0.12.18:
-    resolution: {integrity: sha512-ZSLIEejQTJZuYHhSSqAf4jXOnii0kPhCJGAnYAANtdS72aNwXJ9cP95tZHgq1tnNpvEwgQhggy+4OarviqTCGw==}
-    engines: {node: '>=8.0.0'}
-
-  paperjs-offset@2.2.1:
-    resolution: {integrity: sha512-IG2mMG+fQ6CrOAOqJk48KXWIAKVZN1Z1olZOQ9gPnZy5jbYQXe2R+d6VqMmkD4BOElhoBbtVFukGRfyZmDyGZQ==}
 
   parse5@8.0.1:
     resolution: {integrity: sha512-z1e/HMG90obSGeidlli3hj7cbocou0/wa5HacvI3ASx34PecNjNQeaHNo5WIZpWofN9kgkqV1q5YvXe3F0FoPw==}
@@ -3744,6 +3738,8 @@ snapshots:
     dependencies:
       require-from-string: 2.0.2
 
+  binaryen@134.0.0: {}
+
   boolbase@1.0.0: {}
 
   brace-expansion@5.0.9:
@@ -4568,10 +4564,6 @@ snapshots:
   pako@0.2.9: {}
 
   pako@1.0.11: {}
-
-  paper@0.12.18: {}
-
-  paperjs-offset@2.2.1: {}
 
   parse5@8.0.1:
     dependencies:

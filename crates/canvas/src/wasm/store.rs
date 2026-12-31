@@ -66,8 +66,60 @@ impl CanvasStore {
             .unwrap_or(JsValue::UNDEFINED)
     }
 
+    #[wasm_bindgen(js_name = retainSelection)]
+    pub fn retain_selection(&self, selection: &mut super::view::CanvasSelection) -> bool {
+        self.0.retain_selection(&mut selection.0)
+    }
+
     pub fn locked(&self, id: &str, include_self: bool) -> bool {
         self.0.locked(id, include_self)
+    }
+
+    #[wasm_bindgen(js_name = reconcileLinks)]
+    pub fn reconcile_links(&self, input: &str) -> Result<String, JsError> {
+        Ok(self.0.reconcile_links(input)?)
+    }
+
+    #[wasm_bindgen(js_name = independentPositions)]
+    pub fn independent_positions(&self) -> bool {
+        self.0.independent_positions()
+    }
+
+    #[wasm_bindgen(js_name = selectionPlan)]
+    pub fn selection_plan(&self, base: &str, ids: &str) -> Result<String, JsError> {
+        Ok(self.0.selection_plan(base, ids)?)
+    }
+
+    #[wasm_bindgen(js_name = modeLayout)]
+    pub fn mode_layout(&self, base: &str, changed: &[u32]) -> Result<Vec<u32>, JsError> {
+        Ok(self.0.mode_layout(base, changed)?)
+    }
+
+    #[wasm_bindgen(js_name = modeRoutes)]
+    pub fn mode_routes(
+        &self,
+        base: &str,
+        connectors: &[u32],
+        changes: &[f64],
+    ) -> Result<Vec<u32>, JsError> {
+        Ok(self.0.mode_routes(base, connectors, changes)?)
+    }
+
+    #[wasm_bindgen(js_name = modePlan)]
+    pub fn mode_plan(
+        &self,
+        base: &str,
+        ids: &str,
+        subscribers: &[u32],
+        collection: &str,
+        mode: &str,
+    ) -> Result<String, JsError> {
+        Ok(self.0.mode_plan(base, ids, subscribers, collection, mode)?)
+    }
+
+    #[wasm_bindgen(js_name = planEdit)]
+    pub fn plan_edit(&self, base: &str, ids: &str, command: &str) -> Result<String, JsError> {
+        Ok(self.0.plan_edit(base, ids, command)?)
     }
 
     #[wasm_bindgen(js_name = planTools)]
@@ -205,6 +257,76 @@ pub fn plan_canvas_tools(
     images: &str,
 ) -> Result<String, JsError> {
     Ok(store::plan_tools(kind, input, edits, images)?)
+}
+
+#[wasm_bindgen(js_name = textReplacement)]
+pub fn text_replacement(previous: &str, text: &str) -> Vec<u32> {
+    store::text::replacement(previous, text)
+        .map(|n| n as u32)
+        .to_vec()
+}
+
+#[wasm_bindgen(js_name = textSegments)]
+pub fn text_segments(input: &[u32], start: u32, end: u32) -> Result<Vec<u32>, JsError> {
+    let (rows, rest) = input.as_chunks::<2>();
+    if !rest.is_empty() {
+        return Err(crate::Error::InvalidBatch.into());
+    }
+    Ok(store::text::segments(rows, start, end))
+}
+
+#[wasm_bindgen(js_name = textLayer)]
+pub fn text_layer(input: &str) -> Result<String, JsError> {
+    Ok(store::text::layer(&serde_json::from_str(input)?)?.to_string())
+}
+
+#[wasm_bindgen(js_name = textActive)]
+pub fn text_active(
+    format: &str,
+    weight: f64,
+    style: &str,
+    decoration: Option<String>,
+    linked: bool,
+) -> bool {
+    store::text::active(format, weight, style, decoration.as_deref(), linked)
+}
+
+#[wasm_bindgen(js_name = textToggle)]
+pub fn text_toggle(base: &str, format: &str, enable: bool) -> Result<String, JsError> {
+    Ok(store::text::toggle(
+        &serde_json::Value::Null,
+        &serde_json::from_str(base)?,
+        format,
+        enable,
+    )
+    .to_string())
+}
+
+#[wasm_bindgen(js_name = editTextRuns)]
+pub fn edit_text_runs(
+    length: usize,
+    start: usize,
+    end: usize,
+    next_end: usize,
+    input: &str,
+) -> Result<String, JsError> {
+    let data: serde_json::Value = serde_json::from_str(input)?;
+    let runs = data["runs"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let result = if data.get("patch").is_some() || data.get("toggle").is_some() {
+        store::text::format(length, start, end, runs, &data)?
+    } else {
+        store::text::splice(
+            length,
+            [start, end, next_end],
+            runs,
+            data["inserted"].as_array().map(Vec::as_slice),
+            data.get("style"),
+        )?
+    };
+    Ok(serde_json::to_string(&result)?)
 }
 
 #[wasm_bindgen(js_name = replaceTextRuns)]
@@ -364,4 +486,53 @@ impl CanvasArchive {
     pub fn checkpoint(self) -> CanvasCheckpoint {
         CanvasCheckpoint(self.0.checkpoint)
     }
+}
+
+#[wasm_bindgen(js_name = chartUpdates)]
+pub fn chart_updates(input: &str) -> Result<String, JsError> {
+    Ok(store::chart_updates(input)?)
+}
+
+#[wasm_bindgen(js_name = copyLinks)]
+pub fn copy_links(input: &str, ids: &str) -> Result<String, JsError> {
+    Ok(store::copy_links(input, ids)?)
+}
+
+#[wasm_bindgen(js_name = invalidLayerProperty)]
+pub fn invalid_layer_property(input: &str) -> Option<String> {
+    match serde_json::from_str(input) {
+        Ok(value) => store::validate_properties(&value).err().map(str::to_owned),
+        Err(_) => Some("shape".to_owned()),
+    }
+}
+
+#[wasm_bindgen(js_name = documentMode)]
+pub fn document_mode(input: &str) -> String {
+    serde_json::from_str(input)
+        .map_or("document", |v| store::mode(&v))
+        .to_owned()
+}
+
+#[wasm_bindgen(js_name = canvasAssets)]
+pub fn assets(input: &str) -> String {
+    serde_json::from_str(input)
+        .ok()
+        .and_then(|v| store::assets(&v))
+        .unwrap_or("asset")
+        .to_owned()
+}
+
+#[wasm_bindgen(js_name = validCanvasRecord)]
+pub fn valid_canvas_record(kind: &str, input: &str) -> bool {
+    serde_json::from_str(input).is_ok_and(|record| store::valid_record(kind, &record))
+}
+
+#[wasm_bindgen(js_name = layerCommand)]
+pub fn command(input: &str) -> Result<String, JsError> {
+    Ok(store::command(&serde_json::from_str(input)?)?.to_string())
+}
+
+#[wasm_bindgen(js_name = transformLayers)]
+pub fn transform(rows: &mut [f64], options: &[f64]) -> Result<(), JsError> {
+    Ok(store::transform(rows, options)?)
 }

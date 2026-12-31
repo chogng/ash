@@ -1,3 +1,4 @@
+import { cubicBezierPoint } from '../../common/canvasGeometry.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { generateUuid } from '../../../../../base/common/uuid.js';
@@ -6,7 +7,6 @@ import { CanvasModel } from '../../common/model/canvasModel.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument } from '../../common/model/canvasDocument.js';
 import { canvasPathContours, type CanvasPath } from '../../common/model/canvasVector.js';
 import { removeCanvasNetworkEdge, removeCanvasNetworkVertices, connectCanvasNetwork, canvasNetworkRegions, moveCanvasNetworkVertices, paintCanvasNetworkFromPath, splitCanvasNetworkEdge, toCanvasVectorNetwork, withCanvasVectorNetwork, type CanvasVectorNetwork, intersectCanvasNetwork, mergeCanvasNetworkVertices, simplifyCanvasNetwork } from '../../common/model/canvasVectorNetwork.js';
-import { cubicBezierPoint } from '../../common/canvasBezier.js';
 import { hitTestCanvasShapes } from '../../common/engine/wasmCanvasScene.js';
 
 const square = (): CanvasPath => ({ id: generateUuid(), kind: 'path', x: 0, y: 0, width: 200, height: 100, rotation: 0, fill: '#ff0000', strokeWidth: 2, closed: true, nodes: [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => ({ x, y, incoming: { x, y }, outgoing: { x, y } })) });
@@ -225,6 +225,28 @@ test('Network conversion preserves compound holes and region paint through subdi
 	assert.equal(canvasNetworkRegions(divided).filter(region => region.filled).length, 0);
 	assert.deepEqual(Object.values(divided.regionFills!), ['#0088ff', '#0088ff']);
 	assert.doesNotThrow(() => parseCanvasDocument(serializeCanvasDocument(documentFromShapes([withCanvasVectorNetwork(square(), divided)]))));
+});
+
+test('Batch handle changes preserve both controls of each edge and cut copies the styled vertex', () => {
+	using model = new CanvasModel();
+	const commands = new DocumentCommands(model);
+	const source = square();
+	const path = withCanvasVectorNetwork(source, toCanvasVectorNetwork(source));
+	model.replace(documentFromShapes([path]));
+	commands.vector.setMirroring(path, 0, new Set([1, 0]), 'angle');
+	const edited = model.value.shapes[0] as CanvasPath;
+	const { edges, vertices } = edited.network!;
+	assert.notDeepEqual(edges[0].outgoing, path.network!.edges[0].outgoing);
+	assert.notDeepEqual(edges[0].incoming, path.network!.edges[0].incoming);
+	assert.deepEqual(edges[2], path.network!.edges[2]);
+	commands.vector.cut(edited, 0, 0);
+	const cut = (model.value.shapes[0] as CanvasPath).network!;
+	assert.deepEqual(cut.vertices.at(-1), vertices[0]);
+	assert.equal(cut.vertices.at(-1)!.mirroring, 'angle');
+	assert.deepEqual(cut.edges.map(edge => edge.id), edges.map(edge => edge.id));
+	assert.deepEqual(parseCanvasDocument(serializeCanvasDocument(model.value)), model.value);
+	model.undo();
+	assert.deepEqual(model.value.shapes[0], edited);
 });
 
 test('Network mirroring survives conversion and all handles remain serializable', async () => {

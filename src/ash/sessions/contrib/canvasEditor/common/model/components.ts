@@ -1,146 +1,133 @@
+import { canvasRuntime } from '../engine/canvasRuntime.js';
 import { structuralEquals } from '../../../../../base/common/equals.js';
 import type { CanvasTextMeasurer } from './canvasText.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
-import { getCanvasOverrideValue, copyCanvasOverride, type CanvasOverride, type CanvasShape } from './canvasDocument.js';
-import { flattenCanvasShapes } from './canvasShapes.js';
-import { canvasStyleFields } from './canvasResources.js';
+import { getCanvasOverrideValue, canvasFieldDifferences, copyCanvasOverride, type CanvasOverride, type CanvasShape } from './canvasDocument.js';
+import { ComponentGraph } from './componentGraph.js';
+import { canvasStyleFields, getCanvasProperty, type CanvasBindableProperty } from './canvasResources.js';
 import { resolveCanvasLayout } from './layout.js';
 
 type Frame = Extract<CanvasShape, { kind: 'frame'; }>;
-const placement = ['x', 'y', 'rotation', 'constraints', 'sizing', 'gridCell', 'layoutPositioning', 'scrollPosition'] as const;
-
-/** The main tree owns inherited values; instance objects own only placement and listed overrides.
- * Materialized children keep stable IDs for selection, undo, orphan recovery, canvas and exports.
- */
-export function resolveCanvasComponents(shapes: readonly CanvasShape[], libraryShapes: readonly CanvasShape[] = [], measureText?: CanvasTextMeasurer): readonly CanvasShape[] {
-	const objects = new Map(flattenCanvasShapes([...shapes, ...libraryShapes]).map(shape => [shape.id, shape]));
-	const cache = new Map<string, CanvasShape>();
-	const active = new Set<string>();
-	const resolve = (shape: CanvasShape): CanvasShape => {
-		const cached = cache.get(shape.id);
-		if (cached) { return cached; }
-		if (active.has(shape.id)) { throw new TypeError(localize('sessions.design.componentCycle', 'A component cannot contain an instance of itself.')); }
-		active.add(shape.id);
-		let result = shape;
-		if (shape.kind === 'frame' && shape.instance) {
-			const main = objects.get(shape.instance.componentId);
-			if (main?.kind === 'frame' && main.component?.kind === 'main') {
-				const source = resolve(main) as Frame;
-				result = inherit(source, shape, true);
-				// Free-frame constraints are relative to the source dimensions, not the
-				// instance's last rendered bounds. This avoids cumulative resize drift.
-				result = resolveCanvasLayout([result], [{ ...result, width: source.width, height: source.height }], measureText)[0];
-			}
-		} else if (shape.kind === 'frame' || shape.kind === 'group') {
-			result = { ...shape, children: shape.children.map(resolve) };
-			result = resolveCanvasLayout([result], [shape], measureText)[0];
-		}
-		active.delete(shape.id); cache.set(shape.id, result);
-		return result;
-	};
-	const inherit = (source: CanvasShape, previous: CanvasShape | undefined, root = false): CanvasShape => {
-		const compatible = previous?.kind === source.kind ? previous : undefined;
-		const overrides = compatible?.overrides ?? [];
-		// A discussion belongs to the placed object, independently of its component definition.
-		const { comments: _comments, commentsResolved: _resolved, commentsStartedBy: _startedBy, ...inherited } = source;
-		const result = {
-			...inherited, id: previous?.id ?? generateUuid(),
-			...(compatible?.comments ? { comments: compatible.comments } : {}),
-			...(compatible?.commentsResolved ? { commentsResolved: true } : {}),
-			...(compatible?.commentsStartedBy !== undefined ? { commentsStartedBy: compatible.commentsStartedBy } : {}),
-		} as CanvasShape;
-		Reflect.deleteProperty(result, 'component'); Reflect.deleteProperty(result, 'sourceId'); Reflect.deleteProperty(result, 'overrides');
-		if (root && previous?.kind === 'frame') {
-			Reflect.set(result, 'instance', previous.instance);
-			// A flow starts at this placed screen, independently of its component definition.
-			if (previous.flowStart) { Reflect.set(result, 'flowStart', previous.flowStart); } else { Reflect.deleteProperty(result, 'flowStart'); }
-			for (const field of placement) {
-				if (Reflect.has(previous, field)) { Reflect.set(result, field, Reflect.get(previous, field)); } else { Reflect.deleteProperty(result, field); }
-			}
-			if (previous.sourceId) { Reflect.set(result, 'sourceId', previous.sourceId); }
-		} else { Reflect.set(result, 'sourceId', source.id); }
-		if (overrides.length) { Reflect.set(result, 'overrides', overrides); }
-		for (const field of overrides) {
-			copyCanvasOverride(result, compatible!, field);
-		}
-		const bindings = { ...result.bindings }; const styles = { ...result.styleBindings };
-		for (const field of overrides) {
-			if (!overrides.includes('bindings')) {
-				const properties = field === 'autoLayout' ? ['gap', 'crossGap', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'] : field === 'sizeLimits' ? ['minWidth', 'maxWidth', 'minHeight', 'maxHeight'] : [field];
-				for (const property of properties) { if (!(overrides as readonly string[]).includes(`bindings:${property}`)) { Reflect.deleteProperty(bindings, property); } }
-			}
-			if (!overrides.includes('styleBindings')) {
-				for (const [kind, fields] of Object.entries(canvasStyleFields)) { if ((fields as readonly string[]).includes(field) && !(overrides as readonly string[]).includes(`styleBindings:${kind}`)) { Reflect.deleteProperty(styles, kind); } }
-			}
-		}
-		if (result.bindings) { Reflect.set(result, 'bindings', bindings); }
-		if (result.styleBindings) { Reflect.set(result, 'styleBindings', styles); }
-		if (result.kind === 'frame' || result.kind === 'group') {
-			const oldChildren = compatible?.kind === 'frame' || compatible?.kind === 'group' ? compatible.children : [];
-			if (!root && result.kind === 'frame' && result.instance && overrides.includes('instance')) {
-				// An explicit nested swap starts a new source tree. Otherwise every
-				// descendant inherits from its peer in the outer main, including that
-				// main's nested overrides, rather than bypassing it to the inner main.
-				return resolve({ ...result, children: oldChildren });
-			}
-			const bySource = new Map(oldChildren.map(child => [child.sourceId, child]));
-			return { ...result, children: (source as Frame).children.map(child => inherit(child, bySource.get(child.id))) };
-		}
-		return result;
-	};
-	return shapes.map(resolve);
+interface Patch {
+	readonly mainX: number | null;
+	readonly previous: number | null;
+	readonly id: string | null;
+	readonly fresh: boolean;
+	readonly sourceId: string | null;
+	readonly instance: string | null;
+	readonly overrides: CanvasOverride[] | null;
+	readonly copy: CanvasOverride[];
+	readonly clear: string[];
+	readonly remove: string[];
+	readonly children: number[] | null;
+	readonly layout: number | null;
 }
 
-/** Match structural peers by name and kind, including duplicate-name occurrence, when swapping variants. */
-export function remapCanvasInstance(instance: Frame, source: Frame, previousSource?: Frame, variant = false): Frame {
-	const match = (current: CanvasShape, target: CanvasShape, oldSource?: CanvasShape, root = false): CanvasShape => {
-		// Variant-specific styles take precedence when their original values differ.
-		// Text content, interactions and explicit instance sizing remain user intent across variants.
-		const overrides = (current.overrides ?? []).filter(field => !variant || !oldSource || field === 'text' || (field === 'textRuns' && current.overrides?.includes('text')) || field === 'name' || field === 'instance' || field === 'interactions' || (root && (field === 'width' || field === 'height')) || structuralEquals(getCanvasOverrideValue(oldSource, field), getCanvasOverrideValue(target, field)));
-		let result = { ...current, sourceId: target.id, overrides };
-		if (root) { const { sourceId: _source, ...rest } = result; result = { ...rest, ...(current.sourceId ? { sourceId: current.sourceId } : {}) } as typeof result; }
-		if ((current.kind === 'frame' || current.kind === 'group') && (target.kind === 'frame' || target.kind === 'group')) {
-			const oldLayers = oldSource?.kind === 'frame' || oldSource?.kind === 'group' ? oldSource.children : [];
-			const remaining = [...current.children];
-			const children = target.children.flatMap(child => {
-				const index = remaining.findIndex(candidate => {
-					const original = oldLayers.find(layer => layer.id === candidate.sourceId) ?? candidate;
-					return original.kind === child.kind && (original.name ?? original.kind) === (child.name ?? child.kind);
-				});
-				if (index < 0) { return []; }
-				const old = remaining.splice(index, 1)[0];
-				return [match(old, child, oldLayers.find(layer => layer.id === old.sourceId))];
-			});
-			result = { ...result, children } as typeof result;
+/** Only names and small binding maps cross the boundary. Geometry, effects and text stay in the host. */
+export function recordCanvasEdit(shape: CanvasShape, old: CanvasShape, inherited: boolean): CanvasShape {
+	const bindings = shape.bindings === old.bindings ? shape.bindings : undefined;
+	const styleBindings = shape.styleBindings === old.styleBindings ? shape.styleBindings : undefined;
+	const overrides = inherited && shape.overrides === old.overrides ? shape.overrides ?? [] : undefined;
+	if (!bindings && !styleBindings && !overrides) return shape;
+	const properties = bindings && (Object.keys(bindings) as CanvasBindableProperty[]).filter(key =>
+		!structuralEquals(getCanvasProperty(shape, key), getCanvasProperty(old, key)));
+	const fields = overrides || styleBindings ? canvasFieldDifferences(shape, old) : undefined;
+	if (!properties?.length && !fields?.length) return shape;
+	const input = { type: 'edit', kind: shape.kind, overrides, bindings, styleBindings, styles: styleBindings && canvasStyleFields, properties, fields };
+	const patch = canvasRuntime().layerCommand(JSON.stringify(input));
+	return patch === '{}' ? shape : { ...shape, ...JSON.parse(patch) };
+}
+
+class ComponentProjection extends ComponentGraph {
+	constructor(sources: readonly CanvasShape[] = [], private readonly measureText?: CanvasTextMeasurer, lookup?: (id: string) => CanvasShape | undefined) {
+		super(sources, lookup);
+	}
+
+	changes(first: number, second: number): string[] {
+		return [...canvasFieldDifferences(this.layers[first], this.layers[second])];
+	}
+
+	equal(first: number, second: number, field: CanvasOverride): boolean {
+		return structuralEquals(getCanvasOverrideValue(this.layers[first], field), getCanvasOverrideValue(this.layers[second], field));
+	}
+
+	apply(slot: number, input: string): number {
+		const patch: Patch = JSON.parse(input);
+		const source = this.layers[slot];
+		let next = { ...source };
+		for (const key of patch.remove) Reflect.deleteProperty(next, key);
+		if (patch.fresh || patch.id) Reflect.set(next, 'id', patch.id ?? generateUuid());
+		if (patch.mainX !== null) {
+			Reflect.set(next, 'component', { kind: 'main' });
+			Reflect.set(next, 'x', patch.mainX);
 		}
-		return result;
-	};
-	return { ...match(instance, source, previousSource, true) as Frame, instance: { componentId: source.id } };
+		if (patch.sourceId) Reflect.set(next, 'sourceId', patch.sourceId);
+		if (patch.instance) Reflect.set(next, 'instance', { componentId: patch.instance });
+		if (patch.overrides) Reflect.set(next, 'overrides', patch.overrides);
+		if (patch.previous !== null) {
+			for (const key of patch.copy) copyCanvasOverride(next, this.layers[patch.previous], key);
+		}
+		for (const field of patch.clear) {
+			const [group, key] = field.split(':');
+			const values = Reflect.get(next, group);
+			if (values && Object.hasOwn(values, key)) {
+				const copy = { ...values };
+				Reflect.deleteProperty(copy, key);
+				Reflect.set(next, group, copy);
+			}
+		}
+		if (patch.children) Reflect.set(next, 'children', patch.children.map(i => this.layers[i]));
+		if (patch.layout !== null) {
+			const base = this.layers[patch.layout];
+			const previous = patch.previous === null ? base : { ...next, width: base.width, height: base.height };
+			next = resolveCanvasLayout([next], [previous], this.measureText)[0];
+		}
+		return this.slot(next);
+	}
+
+	project(shapes: readonly CanvasShape[], operation: object): CanvasShape[] {
+		try {
+			return Array.from(canvasRuntime().projectComponents(this, Uint32Array.from(shapes, this.slot), JSON.stringify(operation)), index => this.layers[index]);
+		} catch (error) {
+			if (error instanceof Error && error.message === 'componentCycle') throw new TypeError(localize('sessions.design.componentCycle', 'A component cannot contain an instance of itself.'));
+			throw error;
+		}
+	}
+}
+
+export function resolveCanvasComponents(shapes: readonly CanvasShape[], libraryShapes: readonly CanvasShape[] = [], measureText?: CanvasTextMeasurer): readonly CanvasShape[] {
+	return new ComponentProjection([...shapes, ...libraryShapes], measureText).project(shapes, { type: 'resolve', styles: canvasStyleFields });
+}
+
+export function remapCanvasInstance(instance: Frame, source: Frame, previousSource?: Frame, variant = false): Frame {
+	const host = new ComponentProjection();
+	return host.project([instance], { type: 'remap', target: host.slot(source), previous: previousSource && host.slot(previousSource), variant })[0] as Frame;
 }
 
 export function detachCanvasInstance(shape: Frame, shapes: readonly CanvasShape[]): Frame {
-	const objects = new Map(flattenCanvasShapes(shapes).map(node => [node.id, node]));
-	const unwrap = (node: CanvasShape): CanvasShape => {
-		const source = node.sourceId ? objects.get(node.sourceId) : undefined;
-		const { sourceId: _source, ...rest } = node;
-		const updated = { ...rest, ...(source?.sourceId ? { sourceId: source.sourceId } : {}), overrides: [...new Set([...(source?.overrides ?? []), ...(node.overrides ?? [])])] };
-		return updated.kind === 'frame' || updated.kind === 'group' ? { ...updated, children: updated.children.map(unwrap) } : updated;
-	};
-	const detach = (node: CanvasShape, root: boolean): CanvasShape => {
-		const { sourceId: _source, overrides: _overrides, ...rest } = node;
-		if (!root && rest.kind === 'frame' && rest.instance) {
-			const source = node.sourceId ? objects.get(node.sourceId) : undefined;
-			return { ...rest, overrides: [...new Set([...(source?.overrides ?? []), ...(node.overrides ?? [])])].filter(field => field !== 'instance'), children: node.overrides?.includes('instance') ? rest.children : rest.children.map(unwrap) };
-		}
-		if (rest.kind === 'frame') { const { instance: _instance, ...frame } = rest; return { ...frame, children: frame.children.map(child => detach(child, false)) }; }
-		if (rest.kind === 'group') { return { ...rest, children: rest.children.map(child => detach(child, false)) }; }
-		return rest;
-	};
-	return detach(shape, true) as Frame;
+	return new ComponentProjection(shapes).project([shape], { type: 'detach' })[0] as Frame;
 }
 
 export function resetCanvasOverrides(shape: CanvasShape, field?: CanvasOverride): CanvasShape {
-	const updated = { ...shape, overrides: field ? (shape.overrides ?? []).filter(value => value !== field && !(field === 'text' && value === 'textRuns')) : [] };
-	return updated.kind === 'frame' || updated.kind === 'group' ? { ...updated, children: updated.children.map(child => resetCanvasOverrides(child, field)) } : updated;
+	return new ComponentProjection().project([shape], { type: 'reset', field })[0];
+}
+
+export function canLinkCanvasComponents(shapes: readonly CanvasShape[], forbidden?: string, lookup?: (id: string) => CanvasShape | undefined): boolean {
+	const host = new ComponentProjection(lookup ? [] : shapes, undefined, lookup);
+	return canvasRuntime().canLinkComponents(host, Uint32Array.from(shapes, host.slot), forbidden);
+}
+
+export function pushCanvasOverrides(instance: Frame, main: Frame): CanvasShape {
+	const host = new ComponentProjection();
+	return host.project([instance], { type: 'push', target: host.slot(main) })[0];
+}
+
+export function restoreCanvasMain(instance: Frame, lookup: (id: string) => CanvasShape | undefined): CanvasShape {
+	const host = new ComponentProjection([], undefined, lookup);
+	return host.project([instance], { type: 'restore', id: instance.instance!.componentId, x: instance.x, width: instance.width })[0];
+}
+
+export function cloneCanvasVariant(main: Frame): Frame {
+	return new ComponentProjection().project([main], { type: 'clone' })[0] as Frame;
 }

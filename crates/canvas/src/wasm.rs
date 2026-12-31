@@ -1,6 +1,11 @@
+mod components;
 mod geometry;
 mod layout;
+mod motion;
+mod prototype;
 mod store;
+mod vector;
+mod view;
 
 use wasm_bindgen::prelude::*;
 
@@ -13,8 +18,8 @@ pub struct CanvasFrames(FrameTree);
 #[wasm_bindgen]
 impl CanvasFrames {
     #[wasm_bindgen(constructor)]
-    pub fn new(rows: &[f64], kinds: &str) -> Result<Self, JsError> {
-        Ok(Self(FrameTree::new(rows, kinds)?))
+    pub fn new(rows: &[f64], kinds: &[u8]) -> Result<Self, JsError> {
+        Ok(Self(FrameTree::from_codes(rows, kinds)?))
     }
 }
 
@@ -64,7 +69,14 @@ impl CanvasScene {
         if !self.0.begin_drag(version, slots)? {
             return Ok(Vec::new());
         }
+        if slots.len() > 1 {
+            return Ok(vec![slots.len() as f64]);
+        }
         Ok(self.0.drag_transforms(version)?)
+    }
+
+    pub fn preview(&self, version: &str, dx: f64, dy: f64) -> Result<Vec<f64>, JsError> {
+        Ok(self.0.preview(version, [dx, dy])?)
     }
     pub fn resize(
         &self,

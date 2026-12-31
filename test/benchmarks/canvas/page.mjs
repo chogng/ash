@@ -1,4 +1,6 @@
 import fixture from '../../../crates/canvas/tests/fixtures/rotated-frame.json';
+import { mapCanvasShapes } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasShapes.ts';
+import { resolveCanvasConnectors } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasConnectors.ts';
 import { CanvasModel } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasModel.ts';
 import { WasmCanvasScene, hitTestCanvasShapes } from '../../../src/ash/sessions/contrib/canvasEditor/common/engine/wasmCanvasScene.ts';
 import { renderCanvasShape } from '../../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasSvgRenderer.ts';
@@ -237,4 +239,37 @@ export async function compareScene(size) {
 		observer.disconnect();
 		scene.dispose();
 	}
+}
+
+// Include the widget's immutable tree projection and the Rust scene update
+// on every pointer move. The existing drag1000 column isolates sampling.
+export function compareGesture(rounds) {
+	return ['rectangles', ...workloads].map(kind => {
+		const size = kind === 'rectangles' ? 10000 : 500;
+		const initial = kind === 'rectangles' ? input('design', size) : featureInput(kind, size, template);
+		const samples = [];
+		for (let i = 0; i <= rounds; i++) {
+			using model = new CanvasModel(canvasModes.design, measureCanvasText);
+			model.replace(parseCanvasDocument(initial));
+			using scene = new WasmCanvasScene();
+			const roots = model.value.shapes, version = model.version;
+			const entries = scene.update(roots, version);
+			const slot = entries.findIndex(entry => !entry.shape.children);
+			const target = entries[slot], shapes = [target.shape];
+			const start = performance.now();
+			if (!scene.beginDrag(version, shapes)) throw new Error('Cannot start drag');
+			let last;
+			for (let j = 1; j <= 120; j++) {
+				const [moved] = scene.preview(version, shapes, { x: j / 10, y: 0 });
+				const preview = scene.previewRoots(roots, moved)
+					?? resolveCanvasConnectors(mapCanvasShapes(roots, shape => shape.id === moved.id ? moved : shape));
+				last = scene.update(preview, version)[slot];
+				if (last.shape !== moved) throw new Error('Stale drag projection');
+			}
+			const elapsed = performance.now() - start;
+			if (Math.abs(last.world.x - target.world.x - 12) > 1e-8 || !scene.endDrag(version)) throw new Error('Gesture diverged');
+			if (i) samples.push(elapsed);
+		}
+		return { kind, size, rounds, gesture120: samples.sort((a, b) => a - b)[Math.floor(rounds / 2)].toFixed(3) };
+	});
 }

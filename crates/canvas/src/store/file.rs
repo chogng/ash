@@ -2,6 +2,9 @@
 //! Store the ordered object table separately so history can share unchanged layers.
 
 pub(super) mod binary;
+mod edit;
+mod modes;
+mod selection;
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -171,8 +174,14 @@ impl TableCache {
     fn write(&mut self, writer: &mut codec::Writer, layers: &[Arc<Layer>]) {
         let mut slot = 0;
         for layer in layers {
-            if matches!(layer.as_ref(), Layer::Primitive { .. }) {
-                writer.layer(layer.id(), layer);
+            if let Layer::Primitive {
+                id,
+                kind,
+                fill,
+                frame,
+            } = layer.as_ref()
+            {
+                writer.primitive(id, kind, fill, *frame);
                 continue;
             }
             if slot == self.entries.len() {
@@ -385,6 +394,16 @@ impl Root {
             current = self.index.parents[i];
         }
         false
+    }
+
+    pub(super) fn link_layers(&self) -> impl Iterator<Item = (&str, bool)> {
+        self.layers.iter().map(|layer| {
+            let frame = layer.kind() == "frame"
+                && layer
+                    .record()
+                    .is_some_and(|r| r["component"].is_null() || r["component"]["kind"] == "main");
+            (layer.id(), frame)
+        })
     }
 
     pub(super) fn contains(&self, id: &str) -> bool {
@@ -600,14 +619,13 @@ impl Root {
                 let (kind, frame, content) = frames
                     .local(layers.len(), parent)
                     .ok_or(Error::InvalidOwnership)?;
-                // Packed leaves carry only [id, fill]. Rich records keep their
-                // field order and must agree with the shared geometry.
-                if let Value::Array(fields) = shape {
-                    let [Value::String(id), Value::String(fill)]: [Value; 2] =
-                        fields.try_into().map_err(|_| invalid())?
-                    else {
+                // The UUID has a fixed byte width. A single string avoids a
+                // container allocation per plain leaf on both sides.
+                if let Value::String(mut id) = shape {
+                    if !id.is_char_boundary(36) {
                         return Err(invalid());
-                    };
+                    }
+                    let fill = id.split_off(36);
                     let frame = frame.values();
                     if !matches!(kind, "rectangle" | "ellipse")
                         || !valid_color(&fill)
@@ -688,6 +706,7 @@ fn coordinates(shape: &Value) -> Option<[f64; 5]> {
 }
 
 fn validate_shape(shape: &Value, assets: &Map<String, Value>) -> Result<(), Error> {
+    super::validate_properties(shape).map_err(|_| invalid())?;
     let kind = shape["kind"].as_str().ok_or_else(invalid)?;
     let [_, _, width, height, _] = coordinates(shape).ok_or_else(invalid)?;
     if !matches!(
@@ -804,8 +823,8 @@ fn ids(items: &Value) -> Result<Value, Error> {
             .ok_or_else(invalid)?
             .iter()
             .map(|s| {
-                if s.is_array() {
-                    s[0].clone()
+                if let Some(packed) = s.as_str() {
+                    Value::from(packed.get(..36).unwrap_or_default())
                 } else {
                     s["id"].clone()
                 }
@@ -829,7 +848,7 @@ pub fn encode_projection(input: &str) -> Result<String, Error> {
     Ok(Root::resolve(data, None, false, None, &[])?.encode(None))
 }
 
-pub(super) fn valid_color(color: &str) -> bool {
+pub(crate) fn valid_color(color: &str) -> bool {
     matches!(color.len(), 7 | 9)
         && color.starts_with('#')
         && color[1..].bytes().all(|byte| byte.is_ascii_hexdigit())

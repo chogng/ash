@@ -59,12 +59,17 @@ export function resizeCanvasFrame(frame: CanvasFrame, corner: CanvasPoint, delta
 
 export type CubicBezier = readonly [CanvasPoint, CanvasPoint, CanvasPoint, CanvasPoint];
 
+export function cubicBezierPoint(start: CanvasPoint, outgoing: CanvasPoint, incoming: CanvasPoint, end: CanvasPoint, t: number): CanvasPoint {
+	const [x, y] = canvasRuntime().cubicSamples(Float64Array.of(start.x, start.y, outgoing.x, outgoing.y, incoming.x, incoming.y, end.x, end.y), Float64Array.of(t));
+	return { x, y };
+}
+
 /** De Casteljau subdivision keeps both halves on the original curve. */
 export function splitCubicBezier(start: CanvasPoint, outgoing: CanvasPoint, incoming: CanvasPoint, end: CanvasPoint, t = .5): readonly [CubicBezier, CubicBezier] {
-	const lerp = (a: CanvasPoint, b: CanvasPoint) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
-	const a = lerp(start, outgoing), b = lerp(outgoing, incoming), c = lerp(incoming, end);
-	const d = lerp(a, b), e = lerp(b, c), anchor = lerp(d, e);
-	return [[start, a, d, anchor], [anchor, e, c, end]];
+	const points = canvasRuntime().splitCubic(Float64Array.of(start.x, start.y, outgoing.x, outgoing.y, incoming.x, incoming.y, end.x, end.y), t);
+	const at = (i: number) => ({ x: points[i], y: points[i + 1] });
+	const anchor = at(6);
+	return [[start, at(2), at(4), anchor], [anchor, at(8), at(10), end]];
 }
 
 export function projectToSegment(point: CanvasPoint, a: CanvasPoint, b: CanvasPoint): { t: number; distance: number; } {
@@ -93,23 +98,18 @@ export function polygonWinding(polygon: readonly CanvasPoint[], point: CanvasPoi
 
 /** Snap in document pixels, even when the handle is stored relative to a non-square frame. */
 export function snapCanvasAngle(origin: CanvasPoint, target: CanvasPoint, frame?: Pick<CanvasBounds, 'width' | 'height'>, step = Math.PI / 4): CanvasPoint {
-	const width = frame?.width ?? 1, height = frame?.height ?? 1;
-	const dx = (target.x - origin.x) * width, dy = (target.y - origin.y) * height;
-	const angle = Math.round(Math.atan2(dy, dx) / step) * step;
-	const length = Math.hypot(dx, dy);
-	return { x: origin.x + Math.cos(angle) * length / width, y: origin.y + Math.sin(angle) * length / height };
+	const [x, y] = canvasRuntime().snapAngle(origin.x, origin.y, target.x, target.y, frame?.width ?? 1, frame?.height ?? 1, step);
+	return { x, y };
 }
 
 export function canvasPointBounds(points: readonly CanvasPoint[], minimum = 0): CanvasBounds {
-	if (!points.length) return { x: 0, y: 0, width: 1, height: 1 };
-	let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity;
-	for (const point of points) {
-		x = Math.min(x, point.x);
-		y = Math.min(y, point.y);
-		right = Math.max(right, point.x);
-		bottom = Math.max(bottom, point.y);
+	const rows = new Float64Array(points.length * 2);
+	for (let i = 0; i < points.length; i++) {
+		rows[i * 2] = points[i].x;
+		rows[i * 2 + 1] = points[i].y;
 	}
-	return { x, y, width: Math.max(minimum, right - x), height: Math.max(minimum, bottom - y) };
+	const [x, y, width, height] = canvasRuntime().pointBounds(rows, minimum);
+	return { x, y, width, height };
 }
 
 /** Axis-aligned bounds include the rotated frame of every object. */
@@ -120,64 +120,44 @@ export function canvasBounds(shapes: readonly CanvasFrame[]): CanvasBounds {
 	return { x, y, width, height };
 }
 
-const KEYBOARD_PAN_DISTANCE = 60;
-const KEYBOARD_ZOOM_FACTOR = 1.2;
-const WHEEL_ZOOM_SENSITIVITY = 0.005;
-
-/** Viewport and world coordinates use CSS pixels; display density does not change the document. */
+/** Each pane owns a separate camera. Measurements and pointer events use CSS pixels. */
 export class CanvasViewport {
-	public scale = 1;
-	public panX = 0;
-	public panY = 0;
+	private readonly camera = new (canvasRuntime().CanvasCamera)();
 	public zoomLimits = { min: 0.2, max: 4 };
+	public get scale(): number { return this.camera.scale; }
+	public get panX(): number { return this.camera.panX; }
+	public get panY(): number { return this.camera.panY; }
 
 	public toWorld(point: CanvasPoint): CanvasPoint {
-		return { x: (point.x - this.panX) / this.scale, y: (point.y - this.panY) / this.scale };
+		const [x, y] = this.camera.world(point.x, point.y);
+		return { x, y };
 	}
 
-	public panBy(x: number, y: number): void {
-		this.panX += x;
-		this.panY += y;
-	}
-
-	public clampZoom(scale: number): number {
-		return Math.min(this.zoomLimits.max, Math.max(this.zoomLimits.min, scale));
-	}
-
-	public panByStep(direction: CanvasPoint): void {
-		this.panBy(-direction.x * KEYBOARD_PAN_DISTANCE, -direction.y * KEYBOARD_PAN_DISTANCE);
-	}
+	public panBy(x: number, y: number): void { this.camera.pan(x, y, false); }
+	public panByStep(direction: CanvasPoint): void { this.camera.pan(direction.x, direction.y, true); }
+	public clampZoom(scale: number): number { return canvasRuntime().CanvasCamera.clamp(scale, this.zoomLimits.min, this.zoomLimits.max); }
 
 	public zoomByStep(point: CanvasPoint, step: -1 | 1): void {
-		this.zoomAt(point, KEYBOARD_ZOOM_FACTOR ** step);
+		this.camera.zoomStep(point.x, point.y, step, this.zoomLimits.min, this.zoomLimits.max);
 	}
 
 	public zoomByWheel(point: CanvasPoint, deltaY: number): void {
-		this.zoomAt(point, Math.exp(-deltaY * WHEEL_ZOOM_SENSITIVITY));
+		this.camera.wheel(point.x, point.y, deltaY, this.zoomLimits.min, this.zoomLimits.max);
 	}
 
 	public zoomAt(point: CanvasPoint, factor: number): void {
-		const nextScale = this.clampZoom(this.scale * factor);
-		const world = this.toWorld(point);
-		this.panX = point.x - world.x * nextScale;
-		this.panY = point.y - world.y * nextScale;
-		this.scale = nextScale;
+		this.camera.zoom(point.x, point.y, factor, this.zoomLimits.min, this.zoomLimits.max);
 	}
 
-	public reset(): void {
-		this.scale = 1;
-		this.panX = 0;
-		this.panY = 0;
-	}
+	public reset(): void { this.camera.reset(); }
+	public dispose(): void { this.camera.free(); }
+	public [Symbol.dispose](): void { this.dispose(); }
 
 	public static fitScale(bounds: CanvasBounds, width: number, height: number, padding: CanvasPoint): number {
-		return Math.min((width - 2 * padding.x) / bounds.width, (height - 2 * padding.y) / bounds.height);
+		return canvasRuntime().CanvasCamera.fitScale(bounds.width, bounds.height, width, height, padding.x, padding.y);
 	}
 
-	/** Centers content in the usable area; callers own the insets occupied by their editor controls. */
 	public fitBounds(bounds: CanvasBounds, width: number, height: number, padding: CanvasPoint, limits = { min: 0.2, max: 1 }): void {
-		this.scale = Math.max(limits.min, Math.min(limits.max, CanvasViewport.fitScale(bounds, width, height, padding)));
-		this.panX = width / 2 - (bounds.x + bounds.width / 2) * this.scale;
-		this.panY = height / 2 - (bounds.y + bounds.height / 2) * this.scale;
+		this.camera.fit(Float64Array.of(bounds.x, bounds.y, bounds.width, bounds.height, limits.min, limits.max), width, height, padding.x, padding.y);
 	}
 }

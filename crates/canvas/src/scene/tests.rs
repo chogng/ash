@@ -462,3 +462,241 @@ fn updates_refresh_each_paint_block_and_shrink_the_combined_extent() {
     }
     assert_eq!(pane.hit([260., 25.], true, true), Some(70));
 }
+
+#[test]
+fn selections_isolate_contours_and_marquee_in_world_space() {
+    let mut selection = super::Selection::default();
+    selection.set(vec!["b".into(), "a".into(), "b".into()]);
+    assert_eq!(selection.ids(), ["b", "a"]);
+    selection.select_node(2, 3, true);
+    selection.select_node(2, 4, true);
+    assert_eq!(selection.nodes(), [3, 4]);
+    selection.select_node(3, 4, true);
+    assert_eq!(selection.nodes(), [4]);
+    selection.marquee(
+        [0., 0., 100., 20., 90.].into(),
+        &[[0., 0.5], [0.5, 0.5], [1., 0.5]],
+        [45., 55., 10., 10.],
+    );
+    assert_eq!(selection.nodes(), [2]);
+    selection.select_width("w".into(), false);
+    selection.set(vec![]);
+    assert_eq!(selection.nodes(), [0]);
+    assert!(selection.widths().is_empty());
+}
+
+#[test]
+fn camera_clamps_zoom_around_the_anchor_and_drag_axes_match_native_preview() {
+    let mut camera = super::Camera::default();
+    camera.fit([5., -10., 120., 60.], [300., 160.], [30., 20.], [0.1, 4.]);
+    assert_eq!(camera.world([150., 80.]), [65., 20.]);
+    let anchor = [37., 92.];
+    let before = camera.world(anchor);
+    camera.zoom(anchor, 10., [0.1, 4.]);
+    assert_eq!(camera.scale, 4.);
+    assert_eq!(camera.world(anchor), before);
+    let mut parent = node("frame", 0, None);
+    parent["frame"] = json!([5, 10, 100, 100, 37]);
+    let mut scene = scene(&[parent, node("ellipse", 12, Some(0))]);
+    scene.begin_drag("v", &[1]).unwrap();
+    let row = scene.drag_transforms("v").unwrap();
+    for d in [[2., 8.], [-0.25, 36.125]] {
+        let sample = [0, 1]
+            .map(|i| super::drag_coordinate(row[i], d, row[2], [row[3 + 2 * i], row[4 + 2 * i]]));
+        assert_eq!(sample.as_slice(), scene.preview("v", d).unwrap());
+    }
+}
+
+#[test]
+fn width_stops_preserve_shape_after_inserting_a_sample_and_share_the_closed_seam() {
+    use super::stroke;
+    let stops = stroke::stops(&[[0., 0.5, 1.], [1., 2., -0.25]], false);
+    let [value, slope] = stroke::width(&stops, 0.45);
+    let next = stroke::stops(&[stops[0], [0.45, value, slope], stops[1]], false);
+    for i in 0..=20 {
+        let t = f64::from(i) / 20.;
+        assert!((stroke::width(&stops, t)[0] - stroke::width(&next, t)[0]).abs() < 1e-10);
+    }
+    let closed = stroke::stops(&stops, true);
+    assert_eq!(stroke::width(&closed, 0.), stroke::width(&closed, 1.));
+}
+
+#[test]
+fn a_network_bridge_does_not_create_an_extra_face() {
+    let vertices = [[0., 0.], [1., 0.], [1., 1.], [0., 1.], [2., 1.]];
+    let rows = [(0, 1), (1, 2), (2, 3), (3, 0), (2, 4)].map(|(i, j)| {
+        let [a, b] = vertices[i];
+        let [c, d] = vertices[j];
+        [i as f64, j as f64, a, b, a, b, c, d, c, d]
+    });
+    let regions = super::vector::Network::new(5, &rows).unwrap().regions();
+    assert_eq!(regions.pick([0.5, 0.5]), Some(0));
+    assert_eq!(regions.pick([1.5, 0.5]), None);
+    assert_eq!(regions.fills(&[1]).unwrap(), [0]);
+    assert!(regions.fills(&[]).is_err());
+    let faces = regions.rows;
+    assert_eq!(faces.len(), 9);
+    assert_eq!(faces[2], -1.);
+    assert_eq!(faces[1], 4.);
+    assert!((faces[0] - 2.).abs() < 1e-10);
+    assert!(super::vector::Network::new(4, &rows).is_err());
+}
+
+#[test]
+fn fitting_a_cubic_includes_its_interior_extrema_and_respects_rotation() {
+    let curve = [[0., 0., 0., 1., 1., 1., 1., 0.]];
+    let frame = [0., 0., 100., 100., 90.].into();
+    let [x, y, w, h, left, top] = super::contour::fit(frame, &curve);
+    assert!((x - 12.5).abs() < 1e-9);
+    assert!((y - 12.5).abs() < 1e-9);
+    assert_eq!([w, h, left, top], [100., 75., 0., 0.]);
+    assert!(super::contour::trim(&curve, [100., 100.], 300.).is_none());
+}
+
+#[test]
+fn width_snap_prefers_existing_stops_to_midpoints_at_equal_distance() {
+    use super::stroke;
+    let line = [[0., 0., 0.], [100., 0., 100.]];
+    let targets = stroke::snap_targets(&[&line], 0, &[[50., 0.]], &[]);
+    assert_eq!(stroke::snap(&targets, 0.375, 100., 15.), 0.5);
+    assert_eq!(stroke::snap(&targets, 0.375, 100., 10.), 0.375);
+}
+
+#[test]
+fn intersection_remaps_reversed_overlaps_and_rejects_invalid_edge_indices() {
+    let points = [[0., 0.], [1., 0.], [1.5, 0.], [0.5, 0.]];
+    let rows = [
+        [0., 1., 0., 0., 0., 0., 1., 0., 1., 0.],
+        [2., 3., 1.5, 0., 1.5, 0., 0.5, 0., 0.5, 0.],
+    ];
+    let network = super::vector::Network::new(4, &rows).unwrap();
+    let edit = network
+        .intersect(&points, &[[0., 0.5, 1., 1.], [0., 1., 1., 0.5]])
+        .unwrap();
+    assert_eq!(edit.vertices.len(), 4);
+    assert_eq!(edit.edges.len(), 3);
+    assert_eq!(edit.replacements, [vec![0, 1], vec![2, 1]]);
+    assert!(network.intersect(&points, &[[0., 0., 2., 0.]]).is_err());
+    let edit = network.merge(&points, &[0, 3], Some(3)).unwrap().unwrap();
+    assert_eq!(edit.vertices[0], (Some(3), points[3]));
+    assert_eq!(edit.mapping, [0, 1, 2, 0]);
+    assert_eq!(edit.edges[0].2[0], points[3]);
+}
+
+#[test]
+fn anchor_gestures_keep_paint_order_and_move_only_incident_controls() {
+    let points = [[0., 0.], [1., 0.], [0.5, 0.5]];
+    assert_eq!(
+        super::vector::nearest_anchor(&points, 2, [0.5, 0.], [20., 100.], 10.),
+        Some(0)
+    );
+    assert_eq!(
+        super::vector::nearest_anchor(&points, 2, [0.5, 0.], [20., 100.], 9.),
+        None
+    );
+    let edges = [[0., 1., 0., 0., 0.25, 0., 0.75, 0., 1., 0.]];
+    let network = super::vector::Network::new(3, &edges).unwrap();
+    assert_eq!(
+        network.translated(&points, &[1], [0., 1.]).unwrap(),
+        vec![1., 0., 1., 1., 0., 2., 0.75, 1.]
+    );
+    let edit = network.split_edge(&points, 0, 0.5).unwrap();
+    assert_eq!(edit.replacements, vec![vec![0, 1]]);
+    assert_eq!(edit.vertices[3], (None, [0.5, 0.]));
+}
+
+#[test]
+fn nested_viewports_consume_deltas_before_their_ancestors() {
+    let rows = [
+        [-1., 0., 0., 100., 100., 0., 100., 100., 18., 0., 0.],
+        [0., 0., 80., 100., 100., 0., 100., 100., 18., 0., 0.],
+        [1., 0., 150., 10., 10., 0., 10., 10., 0., 0., 0.],
+        [0., 0., 500., 20., 20., 0., 20., 20., 4., 0., 0.],
+    ];
+    let mut tree = super::ScrollTree::new(rows.as_flattened()).unwrap();
+    assert_eq!(tree.metrics(), [0., 80., 0., 0.]);
+    assert_eq!(tree.scroll(2, [0., 70.], None), [1., 0., 60., 0., 0., 10.]);
+    assert_eq!(tree.reveal(2), [1., 0., 60., 0., 0., 80.]);
+    assert_eq!(
+        tree.projection(),
+        [0., 0., 0., 1., 0., 0., 2., 0., 90., 3., 0., 500.]
+    );
+    assert!(tree.reveal(3).is_empty());
+    assert!(super::ScrollTree::new(&[0.; 11]).is_err());
+}
+
+#[test]
+fn overlay_hit_uses_the_new_bounds_and_the_original_paint_slot() {
+    let mut nodes = vec![node("rectangle", 0, None); super::BLOCK + 1];
+    nodes.push(node("rectangle", 100, None));
+    let mut editor = scene(&nodes);
+    editor.translate(0, 100., 0.).unwrap();
+    assert_eq!(editor.hit([111., 10.], true, true), Some(super::BLOCK + 1));
+    editor.translate(0, 200., 0.).unwrap();
+    assert_eq!(editor.hit([211., 10.], true, true), Some(0));
+    assert_eq!(editor.hit([11., 10.], true, true), Some(super::BLOCK));
+}
+
+#[test]
+fn open_strokes_and_variable_widths_do_not_inherit_the_clipped_width() {
+    use super::stroke::{aligned_width, inset};
+    assert_eq!(aligned_width(2., true, false), Some(4.));
+    assert_eq!(aligned_width(0., true, false), Some(0.));
+    assert_eq!(aligned_width(2., true, true), None);
+    assert_eq!(aligned_width(2., false, false), None);
+    assert_eq!(inset("circle-arrow", 2.), 1.);
+    assert_eq!(inset("diamond-arrow", 2.), 2.);
+}
+
+#[test]
+fn joining_paths_uses_design_pixels_and_retains_tie_order() {
+    use super::contour::join;
+    let points = [[0., 0.], [1., 1.], [0.1, 1.], [1., 0.2]];
+    assert_eq!(join(points, [1., 100.]), [false, false, false]);
+    assert_eq!(join(points, [100., 1.]), [false, true, false]);
+    assert_eq!(join([[0., 0.]; 4], [1., 1.]), [false, false, true]);
+}
+
+#[test]
+fn mirrored_tangents_preserve_length_and_span_the_seam() {
+    use super::contour::Handles;
+    use super::contour::handles;
+    let points = [
+        [0., 0., 0., 0.5, 0., 0., 0.],
+        [0.75, 0., 0., 0., 0., 0., 0.],
+        [0., 0.75, 0., 0., 0., 0., 0.],
+    ];
+    assert_eq!(
+        handles(&points, &[0], false, [100., 25.], Handles::Angle),
+        vec![0., -0.125, 0., 0.25, 0.]
+    );
+    assert_eq!(
+        handles(&points, &[0], true, [100., 25.], Handles::Equal),
+        vec![0., -0.125, 0.125, 0.125, -0.125]
+    );
+}
+
+#[test]
+fn network_handles_keep_branch_controls_and_cut_copies_the_source() {
+    use super::contour::Handles;
+    use super::vector::Network;
+    let points = [[0., 0.], [0.75, 0.], [0., 0.75], [1., 1.]];
+    let edges = [
+        [1., 0., 0.75, 0., 0., 0., 0., 0., 0., 0.],
+        [0., 2., 0., 0., 0., 0., 0., 0., 0., 0.75],
+        [0., 3., 0., 0., 0., 0., 0., 0., 1., 1.],
+    ];
+    let pair = Network::new(4, &edges[..2]).unwrap();
+    assert_eq!(
+        pair.handles(&[0, 1], Handles::Equal),
+        vec![0., 2., 0.125, -0.125, 1., 1., -0.125, 0.125]
+    );
+    let branch = Network::new(4, &edges).unwrap();
+    assert!(branch.handles(&[0], Handles::Angle).is_empty());
+    assert_eq!(branch.handles(&[0], Handles::Corner).len(), 12);
+    let cut = branch.cut(&points, 0).unwrap();
+    assert_eq!(&cut.vertices[4..], &[(Some(0), points[0]); 2]);
+    assert_eq!(cut.edges[0].1, [1, 0]);
+    assert_eq!(cut.edges[1].1, [4, 2]);
+    assert_eq!(cut.edges[2].1, [5, 3]);
+}

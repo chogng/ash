@@ -1,3 +1,4 @@
+import { slideCurves } from './slideCurves.js';
 import type { PptxElement, PptxImageProperties } from 'pptx-viewer-core';
 import { imageDataUrl } from '../../../../base/browser/image.js';
 import { office, openOfficePackage } from '../../../../base/browser/officePackage.js';
@@ -326,7 +327,7 @@ export async function exportPresentation(copy: CanvasWorkingCopy, extension: Sli
 				using worker = pptxWorker(services.get(IWebWorkerService));
 				using cancel = subscribeCancellation(signal, () => worker.dispose());
 				const { width, height } = slides[0];
-				const bytes = await worker.proxy.$export(copy.name, Math.round(width * emuPerPixel), Math.round(height * emuPerPixel), pages);
+				const bytes = await worker.proxy.$export([...slideCurves.value], copy.name, Math.round(width * emuPerPixel), Math.round(height * emuPerPixel), pages);
 				report(1);
 				return new Uint8Array(bytes);
 			}

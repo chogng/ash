@@ -1,0 +1,6 @@
+load("//:defs.bzl", "ash_rust_crate")
+
+ash_rust_crate(
+    name = "canvas-geometry",
+    crate_name = "ash_canvas_geometry",
+)

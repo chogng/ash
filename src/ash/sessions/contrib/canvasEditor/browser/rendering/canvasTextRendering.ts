@@ -16,7 +16,21 @@ function applyCanvasTextStyle(element: HTMLElement, style: CanvasTextStyle): voi
 		fontVariationSettings: Object.entries(style.fontVariations ?? {}).map(([tag, value]) => `"${tag}" ${value}`).join(', ') || 'normal',
 	});
 }
-export function renderCanvasText(document: Document, shape: CanvasTextShape, editing = false): HTMLDivElement {
+// All spans in a measurement batch share a document. Clone only pristine
+// style nodes so links, run text and paragraph-specific styles stay local.
+function styledSpan(document: Document, style: CanvasTextStyle, cache?: Map<string, HTMLSpanElement>): HTMLSpanElement {
+	const key = cache && JSON.stringify([style.fontFamily, style.fontSize, style.fontWeight, style.fontStyle, style.fill,
+	style.lineHeight, style.lineHeightUnit, style.letterSpacing, style.letterSpacingUnit, style.textDecoration,
+	style.textCase, style.fontFeatures, style.fontVariations]);
+	const template = key && cache?.get(key);
+	if (template) return template.cloneNode(false) as HTMLSpanElement;
+	const span = document.createElement('span');
+	applyCanvasTextStyle(span, style);
+	if (key) cache?.set(key, span.cloneNode(false) as HTMLSpanElement);
+	return span;
+}
+
+export function renderCanvasText(document: Document, shape: CanvasTextShape, editing = false, styles?: Map<string, HTMLSpanElement>): HTMLDivElement {
 	const root = document.createElement('div');
 	root.dataset.artifactCanvasText = '';
 	root.style.counterReset = 'list-item';
@@ -47,9 +61,8 @@ export function renderCanvasText(document: Document, shape: CanvasTextShape, edi
 			if (listNumber) paragraph.style.counterSet = 'list-item ' + listNumber;
 		}
 		for (const run of canvasTextSegments(shape, start, start + text.length)) {
-			const span = document.createElement('span');
 			const style = { ...shape, ...run.style };
-			applyCanvasTextStyle(span, style);
+			const span = styledSpan(document, style, styles);
 			if (style.textLink) {
 				span.dataset.canvasTextLink = style.textLink;
 				if (!style.textDecoration) span.style.textDecoration = 'underline';
@@ -79,11 +92,11 @@ export function renderCanvasTextFrame(document: Document, shape: CanvasTextShape
 const measurements = new LRUCache<string, { width: number; height: number; }>(256);
 export function clearCanvasTextMeasurements(): void { measurements.clear(); }
 function measurementKey(shape: CanvasTextShape, width: number | undefined) {
-	return JSON.stringify([shape.text, width, ...canvasTextKeys.map(key => shape[key])]);
+	return JSON.stringify([shape.text, width, shape.sizing?.width, shape.sizeLimits?.maxWidth, ...canvasTextKeys.map(key => shape[key])]);
 }
 
-function measurementElement(shape: CanvasTextShape, width: number | undefined) {
-	const element = renderCanvasText(mainWindow.document, { ...shape, textTruncate: !!shape.textTruncate && !!shape.maxLines });
+function measurementElement(shape: CanvasTextShape, width: number | undefined, styles?: Map<string, HTMLSpanElement>) {
+	const element = renderCanvasText(mainWindow.document, { ...shape, textTruncate: !!shape.textTruncate && !!shape.maxLines }, false, styles);
 	Object.assign(element.style, { position: 'fixed', left: '-100000px', top: '0', visibility: 'hidden', pointerEvents: 'none', width: width === undefined ? 'max-content' : `${width}px` });
 	element.setAttribute('aria-hidden', 'true');
 	return element;
@@ -113,8 +126,9 @@ export const measureCanvasText: CanvasTextMeasurer = (shape, width) => {
 // and reads otherwise forces one synchronous layout per uncached text layer.
 measureCanvasText.batch = shapes => {
 	const sizes = new Map<CanvasTextShape, { width: number; height: number; }>();
-	const batchSize = 64;
+	const batchSize = 128;
 	for (let i = 0; i < shapes.length; i += batchSize) {
+		const styles = new Map<string, HTMLSpanElement>();
 		const pending = new Map<string, { element: HTMLElement; width: number | undefined; items: CanvasTextShape[]; }>();
 		for (const shape of shapes.slice(i, i + batchSize)) {
 			const width = shape.textAutoResize === 'width' ? undefined : shape.width;
@@ -123,7 +137,7 @@ measureCanvasText.batch = shapes => {
 			if (cached) { sizes.set(shape, cached); continue; }
 			const existing = pending.get(key);
 			if (existing) existing.items.push(shape);
-			else pending.set(key, { element: measurementElement(shape, width), width, items: [shape] });
+			else pending.set(key, { element: measurementElement(shape, width, styles), width, items: [shape] });
 		}
 		if (!pending.size) continue;
 		const elements = Array.from(pending.values(), item => item.element);

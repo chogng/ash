@@ -36,3 +36,18 @@ fn long_alias_chains_do_not_use_the_call_stack() {
         vec![42; 20000]
     );
 }
+
+#[test]
+fn projection_keeps_fill_allocations_and_run_pins_when_modes_change() {
+    use serde_json::json;
+    let mut input = json!({"kind":"text","compare":true,"limits":{"maxWidth":80},"bindings":{"minWidth":[100,40],"width":[200,200]},
+        "styles":[{"kind":"text","expected":"text","run":0,"overrides":["fontWeight"],"fields":["fontWeight","lineHeight"],
+            "bindings":{"fontWeight":[400,500],"lineHeight":[-1,1]}}]});
+    let output = super::project(&input);
+    assert_eq!(output["set"], json!({"minWidth":100.0,"maxWidth":100.0}));
+    assert_eq!(output["styles"][0]["copy"], json!(["lineHeight"]));
+    assert_eq!(output["styles"][0]["set"], json!({"lineHeight":0.001}));
+    input["styles"] = json!([]);
+    input["bindings"]["minWidth"] = json!([40, 40]);
+    assert_eq!(super::project(&input), serde_json::Value::Null);
+}

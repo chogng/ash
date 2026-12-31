@@ -7,7 +7,7 @@ const cssModule = /\.css(?:\?inline)?$/;
 
 export const resolve: ResolveHookSync = (specifier, context, nextResolve) => {
 	// Incremental test output relocates source modules. Generated WASM stays at the repository root.
-	const binding = /^(?:\.\.\/)+(\.build\/(?:canvas\/web\/ash_canvas|sheet-calc\/web\/ash_sheet_calc)(?:_runtime)?\.js)$/.exec(specifier);
+	const binding = /^(?:\.\.\/)+(\.build\/(?:canvas(?:-geometry)?\/web\/ash_canvas(?:_geometry)?|sheet-calc\/web\/ash_sheet_calc)(?:_runtime)?\.js)$/.exec(specifier);
 	if (binding) {
 		const url = new URL('../../' + binding[1], import.meta.url);
 		if (binding[1].includes('/ash_sheet_calc')) {
@@ -40,15 +40,16 @@ export const load: LoadHookSync = (url, context, nextLoad) => {
 				initSync({ module: readFileSync(new URL('./ash_sheet_calc_bg.wasm', import.meta.url)) });`,
 		};
 	}
-	if (url.endsWith('/.build/canvas/web/ash_canvas_runtime.js')) {
+	const runtime = /\/\.build\/canvas(?:-geometry)?\/web\/(ash_canvas(?:_geometry)?)_runtime\.js$/.exec(url);
+	if (runtime) {
 		// Node's fetch does not support the file URL used by the generated browser initializer.
 		return {
 			format: 'module', shortCircuit: true,
 			source: `import { readFileSync } from 'node:fs';
-				import { initSync } from './ash_canvas.js';
-				export * from './ash_canvas.js';
+				import { initSync } from './${runtime[1]}.js';
+				export * from './${runtime[1]}.js';
 				export default async function initialize() {
-					return initSync({ module: readFileSync(new URL('./ash_canvas_bg.wasm', import.meta.url)) });
+					return initSync({ module: readFileSync(new URL('./${runtime[1]}_bg.wasm', import.meta.url)) });
 				}`,
 		};
 	}

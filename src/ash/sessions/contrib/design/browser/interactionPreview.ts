@@ -16,7 +16,7 @@ import { renderCanvasShape } from '../../canvasEditor/browser/rendering/canvasSv
 import type { ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { canvasLinkAction, canvasLinkFrames, defaultInteractionTransition, interactionFrames, type InteractionFrame, type CanvasInteraction, type InteractionTransition, type InteractionTrigger } from '../../canvasEditor/common/model/canvasInteractions.js';
-import { InteractionPlayback, sampleInteractionTransition, interactionTransitionDuration, interactionProgress, springProgress, type InteractionEffect, type InteractionSnapshot } from '../common/interactionPlayback.js';
+import { InteractionPlayback, sampleInteractionTransition, interactionTransitionDuration, transitionProgress, type InteractionEffect, type InteractionSnapshot } from '../common/interactionPlayback.js';
 import { actionLabels, triggerLabels } from './interactionLabels.js';
 
 export interface InteractionPreviewOptions {
@@ -275,7 +275,7 @@ export class InteractionPreview extends Disposable {
 		const tick = (now: number): void => {
 			const progress = Math.min(1, (now - start) / duration);
 			this.scene.setAttribute('viewBox', `0 0 ${from.width + (to.width - from.width) * progress} ${from.height + (to.height - from.height) * progress}`);
-			const t = progress >= 1 ? 1 : transition.easing === 'spring' && transition.spring ? springProgress(progress * duration / 1000, transition.spring) : interactionProgress(progress, transition.easing);
+			const t = scroll ? transitionProgress(transition, progress) : 0;
 			const offsets: InteractionScrollPositions = scroll ? Object.fromEntries([...new Set([...Object.keys(scroll.from), ...Object.keys(scroll.to)])].map(id => { const a = scroll.from[id] ?? { x: 0, y: 0 }, b = scroll.to[id] ?? { x: 0, y: 0 }; return [id, { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }]; })) : {};
 			const layers = scroll ? [{ shape: this.playback!.sceneAtScroll(offsets), x: 0, y: 0, opacity: 1 }] : sampleInteractionTransition(from, to, transition, progress);
 			this.scene.replaceChildren(...layers.map(layer => {

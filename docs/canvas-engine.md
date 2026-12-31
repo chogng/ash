@@ -59,7 +59,9 @@ does not confer write authority.
 
 The table describes the intended ownership boundaries. The [pane scene](#pane-scene)
 and [write path](#write-path) sections describe the running implementation.
-Camera, selection, playback sampling and rich feature resolution still run in the browser.
+The renderer runs the Rust core through WASM. Each pane owns a camera,
+selection and gesture state. The working copy owns the store shared by its
+panes and tools. Pointer events and playback samples stay in the renderer.
 
 | Owner                          | State and decisions                                                                                                                                 | Boundary                                                                                                                   |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
@@ -83,28 +85,96 @@ an Ash resource require the same ownership and persistence checks.
 
 ## Rust modules
 
-[`ash-canvas`](../crates/canvas/src/lib.rs) exports two native modules.
+[`ash-canvas`](../crates/canvas/src/lib.rs) exports the same native operations used by the WASM bindings.
 It has no dependency on Sessions, App Server, a DOM or a GPU.
 
-| Module                                                                                                              | Responsibility                                                                                       |
-| ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| [store](../crates/canvas/src/store/mod.rs)                                                                          | Versioned roots, single-use writes, undo groups, redo and maintenance rewrites.                      |
-| [store/file](../crates/canvas/src/store/file.rs) and [store/codec](../crates/canvas/src/store/codec.rs)             | Validate ownership, share records and encode ordered v2 manifests with JavaScript number formatting. |
-| [store/tools](../crates/canvas/src/store/tools.rs) and [store/properties](../crates/canvas/src/store/properties.rs) | Apply typed batches to private drafts and update text and motion properties.                         |
-| [scene](../crates/canvas/src/scene/mod.rs)                                                                          | Resolve transforms in paint order and maintain the spatial index.                                    |
-| [scene/path](../crates/canvas/src/scene/path.rs) and [scene/drag](../crates/canvas/src/scene/drag.rs)               | Pick contours and strokes and calculate versioned move and resize previews.                          |
-| [wasm](../crates/canvas/src/wasm.rs)                                                                                | Expose owned handles, checked arrays and the same geometry functions for detached queries.           |
+| Module                                                                                                                                                    | Responsibility                                                                                       |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| [store](../crates/canvas/src/store/mod.rs)                                                                                                                | Versioned roots, single-use writes, undo groups, redo and maintenance rewrites.                      |
+| [store/file](../crates/canvas/src/store/file.rs) and [store/codec](../crates/canvas/src/store/codec.rs)                                                   | Validate ownership, share records and encode ordered v2 manifests with JavaScript number formatting. |
+| [store/tools](../crates/canvas/src/store/tools.rs) and [store/file/edit](../crates/canvas/src/store/file/edit.rs)                                         | Apply tool batches and plan selection edits against a versioned ownership table.                     |
+| [store/text](../crates/canvas/src/store/text.rs) and [store/properties](../crates/canvas/src/store/properties.rs)                                         | Reconcile rich text in UTF-16 units, apply manual sizing and translate animation tracks.             |
+| [store/links](../crates/canvas/src/store/links.rs) and [store/charts](../crates/canvas/src/store/charts.rs)                                               | Remap copied references, prune invalid destinations and propagate linked chart values.               |
+| [components](../crates/canvas/src/components.rs) and [bindings](../crates/canvas/src/bindings.rs)                                                         | Resolve instance inheritance, swaps, override pushes, orphan recovery and variable aliases.          |
+| [layout](../crates/canvas/src/layout/mod.rs) and [motion](../crates/canvas/src/motion.rs)                                                                 | Solve container geometry and sample shots and keyframes.                                             |
+| [scene/view](../crates/canvas/src/scene/view.rs)                                                                                                          | Maintain each pane's camera, object selection, contour, node and width handles.                      |
+| [scene/vector](../crates/canvas/src/scene/vector.rs), [contour](../crates/canvas/src/scene/contour.rs) and [stroke](../crates/canvas/src/scene/stroke.rs) | Compute network faces, simplify curves, fit bounds, round corners and construct variable strokes.    |
+| [scene](../crates/canvas/src/scene/mod.rs)                                                                                                                | Resolve transforms in paint order and maintain the spatial index.                                    |
+| [scene/path](../crates/canvas/src/scene/path.rs) and [scene/drag](../crates/canvas/src/scene/drag.rs)                                                     | Pick contours and strokes and calculate versioned move and resize previews.                          |
+| [wasm](../crates/canvas/src/wasm.rs)                                                                                                                      | Expose owned handles, checked arrays and the same geometry functions for detached queries.           |
 
-The browser supplies [text measurements](../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasTextRendering.ts),
-feature resolution, specialized stroke outlines and SVG presentation. A renderer can resolve
-world frames without building a second index for every model query.
+The browser supplies [text measurements](../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasTextRendering.ts)
+and draws the scene. A renderer can resolve world frames without building
+a second index for every model query.
 
 ### Feature policies
 
-The table below describes the target split for feature-specific commands.
-Moving a transaction into the Rust store does not move all its input
-preparation there. The browser currently resolves component overrides,
-layout, charts, interaction links and connector routes before commit.
+The [selection planner](../crates/canvas/src/store/file/selection.rs)
+checks ancestry, locks, instance boundaries, layout and vector eligibility
+against a committed version. The toolbar and command handlers reuse that
+plan until the version or selection changes. [Layer commands](../crates/canvas/src/store/command.rs)
+build new layers and containers. Scaling and reparenting pass frames,
+keyframes and stroke weights together in one numeric buffer.
+
+[Contour edits](../crates/canvas/src/scene/contour.rs) choose join direction
+in design pixels and plan slices for cuts. [Network edits](../crates/canvas/src/scene/vector/edit.rs)
+preserve source identities when splitting junctions. Mirroring a selection
+scans the incident edges once and returns only the changed controls.
+The host reuses the original edge IDs and vertex attributes.
+
+The [file schemas](../crates/canvas/src/store/schema) validate composition
+metadata, media references, variable collections, styles, text ranges and
+prototype actions. The browser projects only the fields a rule needs.
+For example, it sends a library's accepted document ID and resource catalog
+without copying the entire document. Text containing supplementary characters
+uses a UTF-16 boundary scan. Other text can reuse a validation result keyed by
+length and style records. The browser retains protocol checks for external
+links and the shared application validators for comment threads and titles.
+
+The [layout scheduler](../crates/canvas/src/layout/tree.rs) resolves the
+constraint and flow tree in one call. The host supplies browser font metrics
+when an allocation changes text wrapping. [Binding projection](../crates/canvas/src/bindings/project.rs)
+orders style and property writes and protects local text overrides.
+[Mode plans](../crates/canvas/src/store/file/modes.rs) walk the committed
+parent index to propagate layout changes and identify affected connectors.
+[Rich text](../crates/canvas/src/store/text.rs) uses UTF-16 offsets and
+resolves unit changes, mixed selection toggles and scaled run overrides.
+[Component validation](../crates/canvas/src/components/validate.rs) shares
+the editor's component graph and checks ownership and reference cycles.
+The [prototype engine](../crates/canvas/src/prototype.rs) parses the token
+stream, checks types, evaluates expressions lazily and plans stack changes.
+The [action cursor](../crates/canvas/src/prototype/actions.rs) advances one
+effect at a time so the host can finish an animation before the next read.
+[Scroll geometry](../crates/canvas/src/scene/scroll.rs) handles nested
+viewports, sticky and fixed layers, clipping and propagation of wheel input.
+The Slides renderer sends sampled curves with each PowerPoint export so the
+worker can install its RPC listener without loading a second WASM instance.
+
+The [on-demand geometry module](../crates/canvas-geometry/src/lib.rs)
+uses Kurbo and linesweeper for cubic offsets, outlines, clipping and Boolean
+operations. Intersections retain edge parameters. The [network editor](../crates/canvas/src/scene/vector/topology.rs)
+splits cubics, coalesces overlaps and returns a boundary map. The host assigns
+UUIDs, projects paint keys, caches contours and shares them between rendering
+and export. A normal document can open without loading this second module.
+
+The region index retains the polygons used to discover faces. Hit tests
+reuse them and a paint operation classifies all faces against the source
+contours in one call. Rust returns indices for inherited paints, transparent
+faces and reversed hole boundaries. The adapter attaches the original
+vertex objects, paint keys and UUIDs.
+
+The browser still constructs the immutable layer tree, reads rich clipboard
+and package records, checks paint and effect fields, compares host values
+and applies patches. It retains navigation snapshots and coordinates
+animations, clipboard, media and DOM events.
+
+Motion and Design retain one [keyframe table](../crates/canvas/src/motion.rs)
+for each active immutable scene. A sample returns all animated layers in one
+buffer. For Design previews, [Rust](../crates/canvas/src/motion/transition.rs)
+matches siblings by kind and name in paint order once per scene pair. The
+adapter caches those pairs by scene identity and projects sampled poses into
+the destination tree. Changed content and unmatched layers dissolve.
+Playback clocks and frame scheduling live in the browser.
 
 The host supplies the artifact kind and the persisted workspace mode separately.
 [Motion uses Design mode](../src/ash/sessions/contrib/canvasEditor/common/canvasKinds.ts).
@@ -267,15 +337,21 @@ winding and segment projection share the [Rust geometry functions](../crates/can
 feeds the active slide, board or sampled motion scene into Rust. It retains
 the editor's immutable shape objects. Rust resolves world frames, indexes
 bounds and picks in paint order. At press, Rust checks ancestor visibility
-and locks and returns the original positions, scales and inverse rotations
-of the selected layers. The adapter applies these fixed transforms to each
-translation sample after checking the scene version. Rust handles resizing
+and locks. For a single layer it returns the original position, scale and
+inverse transform axes. The adapter checks the scene version and calls the
+Rust scalar transform with each new delta. Repeated snapped positions reuse
+the immutable result within one gesture. For a single leaf the host can
+replace the reference on its ancestor path and send one translation to the
+Rust scene. A changed root, connector dependency or Boolean ancestor uses
+the full edit projection. For multiple layers Rust retains all transforms
+and returns one buffer of positions per sample. Rust handles resizing
 from the same press snapshot. Siblings resize together about
 the opposite world corner. Rust converts the pivot back to the parent's
 coordinate system, including rotation and uniform group scale. A selection
 spanning parents can translate but has no common resize pivot.
-The browser still owns pointer capture, selection IDs, contour construction, text,
-specialized handles, connector routing and layout commands. A release uses
+The browser owns pointer capture, tool modes, text input and handle presentation.
+Selection snapshots are read-only. Each change invalidates its cached projection.
+Reconciliation uses the store's ID index without materializing layer entries. A release uses
 the existing command path once. A page switch, cancellation or intervening
 edit discards the gesture.
 
@@ -290,7 +366,7 @@ the affected pane's regions without mutating the shared data.
 
 The adapter still supplies visibility and lock flags. It sends separate
 control polygons in design pixels for detached trees, edited contours and
-shapes requiring host stroke or corner geometry. Fill and stroke can share
+shapes requiring extra stroke or corner geometry. Fill and stroke can share
 a contour. The pane indexes bounds that enclose the controls and stroke
 tolerance. Rust samples
 curves at the first precise hit test for a candidate, using the same
@@ -529,13 +605,22 @@ acquired by tools and secondary panes share the same working copy and store.
    return removed IDs. Both use the current root's ID and parent index.
    The adapter applies the result to that revision's immutable projection.
    Mixed batches, container updates and library changes use a full draft.
-2. The host still performs rich file validation, chart resolution, instance
-   overrides, layout, font measurement, resource resolution, interaction
-   cleanup and connector routing. These operations construct an immutable
-   candidate. Only the store can accept it. For stable topology the adapter
-   sends changed records in preorder. A null children field tells Rust to
-   retain the existing child order. Structural, asset and metadata edits
-   submit the complete projection.
+2. The store plans insertion targets, sibling order, size variants and
+   alignment against the base version. A sibling index refers to the original
+   array. A null slot inserts a prepared subtree. The host keeps the same
+   object references for untouched layers and allocates IDs for new layers.
+   The browser coordinates Rust chart, resource, component, layout, link
+   and connector operations with font measurement. Component resolution
+   uses transaction-local layer handles, so it can inherit fields without
+   serializing image or vector payloads. A [mode plan](../crates/canvas/src/store/file/modes.rs)
+   propagates explicit changes to unpinned copies and selects the ancestors
+   of affected subscribers. Plain positioning can skip feature resolution
+   when Rust confirms the base contains only independent primitives and
+   plain frames and the patch changes only leaf coordinates. The candidate
+   is still private.
+   For stable topology the adapter sends changed records in preorder.
+   A null children field tells Rust to retain the existing child order.
+   Structural, asset and metadata edits submit the complete projection.
 3. Rust stages a private root, checks identity, ownership and media references,
    then checks the version again on single-use commit. Undo, redo, Save As,
    deferred imports and font reflow all operate on the same history. The host

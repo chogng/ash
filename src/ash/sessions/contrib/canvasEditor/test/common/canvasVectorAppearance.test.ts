@@ -1,4 +1,5 @@
-import { canvasEndpointContours, canvasPathEndpoints, canvasStrokeLayers, canvasVariableStrokeContours, canvasWidthAt, canvasWidthPointAt, canvasWidthLocation, nearestCanvasWidthLocation, supportsCanvasVariableWidth } from '../../common/model/canvasVectorStroke.js';
+import { cubicBezierPoint } from '../../common/canvasGeometry.js';
+import { canvasEndpointContours, canvasPathEndpoints, canvasStrokeLayers, canvasVariableStrokeContours, canvasWidthAt, canvasWidthPointAt, canvasWidthLocation, nearestCanvasWidthLocation, snapCanvasWidthPosition, supportsCanvasVariableWidth } from '../../common/model/canvasVectorStroke.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { generateUuid } from '../../../../../base/common/uuid.js';
@@ -7,7 +8,6 @@ import { CanvasModel } from '../../common/model/canvasModel.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument } from '../../common/model/canvasDocument.js';
 import { canvasPathFillContours, canvasPathStrokeContours, canvasShapeContours, fitCanvasPathBounds, type CanvasPath } from '../../common/model/canvasVector.js';
 import { connectCanvasNetwork, toCanvasVectorNetwork, withCanvasVectorNetwork } from '../../common/model/canvasVectorNetwork.js';
-import { cubicBezierPoint } from '../../common/canvasBezier.js';
 import { pathNode } from '../../common/model/canvasShapes.js';
 import { hitTestCanvasShapes } from '../../common/engine/wasmCanvasScene.js';
 
@@ -75,6 +75,16 @@ test('Variable width follows physical arc length, smooth interpolation, hit test
 	assert.equal(canvasVariableStrokeContours(path).length, 1);
 	assert.equal(hitTestCanvasShapes([path], { x: 100, y: 18 })?.id, path.id); assert.equal(hitTestCanvasShapes([path], { x: 100, y: 25 }), undefined);
 	assert.equal(hitTestCanvasShapes([path], { x: 10, y: 15 }), undefined);
+});
+
+test('Width snapping uses physical tolerance and invalidates cached targets when stops move', () => {
+	const path = line();
+	assert.equal(snapCanvasWidthPosition(path, 0, .26, 3), .25);
+	assert.equal(snapCanvasWidthPosition(path, 0, .26, 1), .26);
+	assert.equal(snapCanvasWidthPosition(path, 0, .49, 3), .5);
+	const changed = { ...path, widthPoints: [{ ...path.widthPoints![1], position: .6 }] };
+	assert.equal(snapCanvasWidthPosition(changed, 0, .49, 3), .49);
+	assert.equal(snapCanvasWidthPosition(changed, 0, .31, 3), .3);
 });
 
 test('Width points measure curved arc length and closed profiles have a continuous seam', () => {

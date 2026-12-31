@@ -1,12 +1,21 @@
 //! Transaction owner for a complete working copy. The host may attach an immutable
 //! projection to each root. It never has to replay edits to inspect undo history.
 
+mod charts;
 mod codec;
+mod command;
+pub use command::command;
+pub use command::transform;
 mod file;
+mod links;
+pub use links::invalid_links;
 mod path;
 mod properties;
+mod schema;
+pub use schema::{assets, link_slot, mode, read_interactions, valid_record, validate_properties};
 #[cfg(test)]
 mod tests;
+pub mod text;
 mod tools;
 
 use std::sync::Arc;
@@ -18,10 +27,14 @@ use crate::Error;
 use crate::scene::FrameTree;
 use file::Root;
 
+pub use charts::chart_updates;
 pub use file::binary::Archive;
 pub use file::encode_projection;
+pub(crate) use file::valid_color;
+pub use links::copy_links;
 pub(crate) use path::Geometry;
-pub use properties::{group_size, manual_size, replace_text_runs, translate_motion};
+pub use properties::{group_size, manual_size, translate_motion};
+pub use text::replace_text_runs;
 pub use tools::ToolError;
 pub use tools::plan_tools;
 
@@ -101,6 +114,10 @@ impl<T> Store<T> {
             return Err(Error::StaleVersion);
         }
         Ok(())
+    }
+
+    pub fn retain_selection(&self, selection: &mut crate::scene::Selection) -> bool {
+        selection.retain(|id| self.current.root.contains(id))
     }
 
     /// Include the target except when the command explicitly unlocks it.

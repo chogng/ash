@@ -179,7 +179,7 @@ function sampledMotion(item: NativeAnimation, page: SlideSize) {
 		}
 	}
 	const end = offsets.at(-1)!;
-	for (const [easing, samples] of slideCurves) {
+	for (const [easing, samples] of slideCurves.value) {
 		if (keys.length === samples.length && samples.every(({ tm, progress }, i) =>
 			keys[i].tm === tm && Math.abs(offsets[i].x - end.x * progress) < page.width * 1e-8
 			&& Math.abs(offsets[i].y - end.y * progress) < page.height * 1e-8)) {

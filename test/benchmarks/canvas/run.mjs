@@ -6,8 +6,10 @@ import { chromium } from '@playwright/test';
 import { build } from 'esbuild';
 
 execFileSync(process.execPath, ['build/python.ts', '-B', '-c',
-	'from build.browser_wasm import CANVAS, prepare; prepare(CANVAS)'], { stdio: 'inherit' });
+	'from build.browser_wasm import CANVAS, CANVAS_GEOMETRY, prepare; prepare(CANVAS); prepare(CANVAS_GEOMETRY)'], { stdio: 'inherit' });
 const wasm = readFileSync('.build/canvas/web/ash_canvas_bg.wasm');
+const coreAsset = readFileSync('.build/canvas/web/ash_canvas_bg.wasm.gz.bin');
+const geometryAsset = readFileSync('.build/canvas-geometry/web/ash_canvas_geometry_bg.wasm.gz.bin');
 const packages = process.argv.includes('--package');
 const bindings = process.argv.includes('--bindings');
 const prefetch = process.argv.includes('--prefetch');
@@ -34,6 +36,8 @@ try {
 		['/', ['text/html', '<!doctype html><title>Canvas comparison</title>']],
 		['/page.js', ['text/javascript', bundle.outputFiles[0].text]],
 		['/ash_canvas_bg.wasm', ['application/wasm', wasm]],
+		['/ash_canvas_bg.wasm.gz.bin', ['application/octet-stream', coreAsset]],
+		['/ash_canvas_geometry_bg.wasm.gz.bin', ['application/octet-stream', geometryAsset]],
 	]);
 	if (packages) {
 		const video = execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=24:duration=3',
@@ -48,8 +52,10 @@ try {
 	await page.goto('http://localhost/');
 	const smoke = process.argv.includes('--smoke');
 	const saved = process.argv.includes('--saved');
-	console.log({ cpu: cpus()[0].model, chromium: browser.version(), wasmBytes: wasm.length, baseline: historical?.baseline });
-	if (ranges) {
+	console.log({ cpu: cpus()[0].model, chromium: browser.version(), wasmBytes: wasm.length, packagedCore: coreAsset.length, onDemand: geometryAsset.length, baseline: historical?.baseline });
+	if (process.argv.includes('--gesture')) {
+		console.table(await page.evaluate(async rounds => (await import('/page.js')).compareGesture(rounds), smoke ? 1 : 9));
+	} else if (ranges) {
 		const rows = await page.evaluate(async ([rounds, forecast]) => {
 			const { compareComplex } = await import('/page.js');
 			return [...await compareComplex(rounds, false, true, forecast), ...await compareComplex(rounds, true, true, forecast)];

@@ -7,11 +7,12 @@ import { type CanvasImageSource, attachCanvasVideo, waitForVideo } from '../../c
 import { canvasAnimation, renderCanvasShape, serializeCanvasSvg } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
-import { MotionTimeline, motionVideos, sampleDesignMotion, scenePreviewProgress, type MotionFrame, type MotionShot } from '../common/motion.js';
+import { MotionTimeline, motionVideos, MotionTracks, scenePreviewProgress, type MotionFrame, type MotionShot } from '../common/motion.js';
 
 /** Build the artwork once per shot. Playback, thumbnail sampling and export move only the animated layers. */
 export class MotionRenderer extends Disposable {
 	readonly element: SVGSVGElement;
+	private readonly tracks: MotionTracks | undefined;
 	private readonly moving: { shape: CanvasShape; element: SVGGraphicsElement; }[] = [];
 	private readonly videos: { video: HTMLVideoElement; image: SVGImageElement; }[] = [];
 
@@ -38,6 +39,7 @@ export class MotionRenderer extends Disposable {
 			const shape = animated.get(element.dataset.shapeId!);
 			if (shape) this.moving.push({ element, shape });
 		}
+		if (this.moving.length) this.tracks = this._register(new MotionTracks([frame], this.moving.map(item => item.shape)));
 		if (frame.scene.caption?.trim()) this.addCaption(frame.scene.caption.trim(), width, height);
 	}
 
@@ -57,8 +59,11 @@ export class MotionRenderer extends Disposable {
 	}
 
 	sample(sourceTime: number): void {
+		if (!this.tracks) return;
+		const poses = this.tracks.sample(sourceTime);
+		let i = 0;
 		for (const { element, shape } of this.moving) {
-			const { x, y, rotation, opacity } = sampleDesignMotion(shape, sourceTime);
+			const x = poses[i++], y = poses[i++], rotation = poses[i++], opacity = poses[i++];
 			element.setAttribute('transform', `translate(${x - shape.x} ${y - shape.y}) rotate(${rotation} ${shape.x + shape.width / 2} ${shape.y + shape.height / 2})`);
 			element.setAttribute('opacity', String(opacity));
 		}

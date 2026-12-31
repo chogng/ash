@@ -2,8 +2,18 @@
 //! Paint order, ancestor checks and geometry deltas all address this same sequence.
 
 mod connector;
+pub mod contour;
 mod drag;
 mod path;
+mod scroll;
+pub use scroll::ScrollTree;
+pub mod stroke;
+pub mod vector;
+mod view;
+pub use view::Camera;
+pub use view::Selection;
+pub use view::snap_angle;
+pub use view::split_cubic;
 #[cfg(test)]
 mod tests;
 
@@ -16,6 +26,7 @@ use thiserror::Error;
 
 pub use connector::connector_route;
 use drag::Drag;
+pub use drag::drag_coordinate;
 pub use drag::parent_delta;
 use path::Curves;
 use path::Point;
@@ -26,6 +37,8 @@ pub use path::{flatten_cubic, project_segment, winding};
 pub enum SceneError {
     #[error("invalidScene")]
     InvalidScene,
+    #[error("networkComplexity")]
+    NetworkComplexity,
     #[error("stalePreview")]
     StalePreview,
 }
@@ -121,6 +134,9 @@ impl Frame {
     }
 
     pub fn local(self, [x, y]: Point) -> Point {
+        if self.rotation == 0. {
+            return [x - self.x, y - self.y];
+        }
         let [dx, dy] = rotate(
             [
                 x - self.x - self.width / 2.0,
@@ -783,11 +799,27 @@ impl Scene {
     }
 
     pub fn hit(&self, point: Point, deep: bool, contours: bool) -> Option<usize> {
-        let mut candidates: Vec<_> = self.intersecting(AABB::from_point(point)).collect();
-        candidates.sort_unstable_by(|a, b| b.cmp(a));
-        candidates
-            .into_iter()
-            .find(|&slot| self.matches(slot, point, deep, contours))
+        // Placements and blocks are in paint order. The transient overlay
+        // changes bounds without changing its layer's stacking position.
+        let moved = self.translated.map(|(_, p)| p.bounds);
+        let overlay = moved.filter(|b| b.area.contains_point(&point));
+        for (block, area) in self.spatial.blocks.iter().enumerate().rev() {
+            let start = block * BLOCK;
+            let end = (start + BLOCK).min(self.spatial.placements.len());
+            if !area.contains_point(&point)
+                && !overlay.is_some_and(|b| (start..end).contains(&b.slot))
+            {
+                continue;
+            }
+            for placement in self.spatial.placements[start..end].iter().rev() {
+                let slot = placement.bounds.slot;
+                let bounds = moved.filter(|b| b.slot == slot).unwrap_or(placement.bounds);
+                if bounds.area.contains_point(&point) && self.matches(slot, point, deep, contours) {
+                    return Some(slot);
+                }
+            }
+        }
+        None
     }
 
     fn matches(&self, slot: usize, mut point: Point, deep: bool, contours: bool) -> bool {
@@ -849,6 +881,30 @@ impl FrameTree {
     /// Each row contains a parent slot (-1 for roots), local frame and group content width.
     pub fn new(rows: &[f64], kinds: &str) -> Result<Self, SceneError> {
         let kinds: Vec<Kind> = serde_json::from_str(kinds).map_err(|_| SceneError::InvalidScene)?;
+        Self::with_kinds(rows, kinds)
+    }
+
+    /// The renderer supplies one byte per layer alongside the frame buffer.
+    pub fn from_codes(rows: &[f64], codes: &[u8]) -> Result<Self, SceneError> {
+        let kinds = codes
+            .iter()
+            .map(|code| {
+                Ok(match code {
+                    0 => Kind::Rectangle,
+                    1 => Kind::Ellipse,
+                    2 => Kind::Frame,
+                    3 => Kind::Group,
+                    4 => Kind::Path,
+                    5 => Kind::Image,
+                    6 => Kind::Text,
+                    _ => return Err(SceneError::InvalidScene),
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Self::with_kinds(rows, kinds)
+    }
+
+    fn with_kinds(rows: &[f64], kinds: Vec<Kind>) -> Result<Self, SceneError> {
         let rows = Self::resolve(rows)?;
         if kinds.len() != rows.len()
             || kinds

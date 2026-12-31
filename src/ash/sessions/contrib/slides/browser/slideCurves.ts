@@ -1,5 +1,5 @@
-// Keep worker startup synchronous. Importing canvasGeometry would await Canvas WASM before the first RPC listener is installed.
-import { cubicBezierPoint } from '../../canvasEditor/common/canvasBezier.js';
+import { Lazy } from '../../../../base/common/lazy.js';
+import { canvasRuntime } from '../../canvasEditor/common/engine/canvasRuntime.js';
 import type { CanvasMotionCue } from '../../canvasEditor/common/model/canvasDocument.js';
 
 type Curve = Exclude<CanvasMotionCue['easing'], 'linear' | undefined>;
@@ -9,10 +9,10 @@ const controls: Record<Curve, number[]> = {
 
 /** Sample CSS curves parametrically. DrawingML uses 100000 time units per effect. */
 export function sampleCurve([x1, y1, x2, y2]: number[]) {
-	return Array.from({ length: 33 }, (_, i) => {
-		const point = cubicBezierPoint({ x: 0, y: 0 }, { x: x1, y: y1 }, { x: x2, y: y2 }, { x: 1, y: 1 }, i / 32);
-		return { tm: Math.round(point.x * 100000), progress: point.y };
-	});
+	const times = Float64Array.from({ length: 33 }, (_, i) => i / 32);
+	const points = canvasRuntime().cubicSamples(Float64Array.of(0, 0, x1, y1, x2, y2, 1, 1), times);
+	return Array.from(times, (_, i) => ({ tm: Math.round(points[i * 2] * 100000), progress: points[i * 2 + 1] }));
 }
 
-export const slideCurves = new Map((Object.keys(controls) as Curve[]).map(name => [name, sampleCurve(controls[name])] as const));
+export const slideCurves = new Lazy(() => new Map((Object.keys(controls) as Curve[]).map(name => [name, sampleCurve(controls[name])] as const)));
+export type SlideCurveTable = (readonly [Curve, ReturnType<typeof sampleCurve>])[];

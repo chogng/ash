@@ -1,13 +1,14 @@
+import { mapCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
 import { NativeBoard } from '../../canvasEditor/common/model/canvasNativeBoard.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import './designMotionWidget.css';
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Emitter } from '../../../../base/common/event.js';
-import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import type { CanvasMotion, CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { designMotionDuration, sampleDesignMotion } from '../common/motion.js';
+import { MotionTracks, sampleDesignMotion } from '../common/motion.js';
 import type { ICanvasEditor, CanvasScene } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 
 /** The document owns keyframes; this contribution owns only playback time and timeline DOM. */
@@ -127,15 +128,31 @@ export class DesignMotionWidget extends Disposable {
 		return toDisposable(() => this.domNode.append(this.properties));
 	}
 
+	private readonly tracks = this._register(new MutableDisposable<MotionTracks>());
+
+	private get motionTracks(): MotionTracks {
+		const roots = this.context.workingCopy.model.value.shapes;
+		if (this.tracks.value?.roots !== roots) {
+			this.tracks.value = new MotionTracks(roots, NativeBoard.get(roots) ? [] : undefined);
+		}
+		return this.tracks.value;
+	}
+
 	public getScene(): CanvasScene {
 		const opacity = new Map<string, number>();
-		const sample = (shape: CanvasShape): CanvasShape => {
-			const frame = sampleDesignMotion(shape, this.time);
-			opacity.set(shape.id, frame.opacity);
-			const geometry = { ...shape, x: frame.x, y: frame.y, rotation: frame.rotation };
-			return geometry.kind === 'group' || geometry.kind === 'frame' ? { ...geometry, children: geometry.children.map(sample) } : geometry;
-		};
-		return { shapes: this.context.workingCopy.model.value.shapes.map(sample), opacity };
+		const tracks = this.motionTracks;
+		const poses = tracks.sample(this.time);
+		let i = 0;
+		const shapes = mapCanvasShapes(tracks.roots, shape => {
+			if (!shape.motion) {
+				opacity.set(shape.id, shape.opacity ?? 1);
+				return shape;
+			}
+			const x = poses[i++], y = poses[i++], rotation = poses[i++];
+			opacity.set(shape.id, poses[i++]);
+			return { ...shape, x, y, rotation };
+		});
+		return { shapes, opacity };
 	}
 
 	public setActive(isActive: boolean): void {
@@ -150,13 +167,12 @@ export class DesignMotionWidget extends Disposable {
 		this.shape = shape;
 		this.isBusy = isBusy;
 		if (isBusy) { this.stop(); }
-		const roots = this.context.workingCopy.model.value.shapes;
-		const animated = NativeBoard.get(roots) ? [] : roots;
-		this.timeline.max = `${designMotionDuration(animated)}`;
+		const tracks = this.motionTracks;
+		this.timeline.max = String(tracks.duration);
 		const motion = shape?.motion;
 		this.addButton.enabled = !!shape && !isBusy;
 		this.clearButton.enabled = !!motion && !isBusy;
-		this.playButton.enabled = this.hasMotion(animated) && !isBusy;
+		this.playButton.enabled = tracks.animated && !isBusy;
 		this.frameIndex = Math.min(this.frameIndex, (motion?.keyframes.length ?? 1) - 1);
 		this.removeButton.enabled = !!motion && this.frameIndex > 0 && this.frameIndex < motion.keyframes.length - 1 && !isBusy;
 		this.durationInput.disabled = this.loopInput.disabled = this.frameSelect.disabled = !motion || isBusy;
@@ -169,14 +185,6 @@ export class DesignMotionWidget extends Disposable {
 			input.value = `${motion?.keyframes[this.frameIndex][field] ?? (field === 'opacity' ? 1 : shape?.[field] ?? 0)}`;
 		}
 		this.timeLabel.textContent = localize('sessions.design.motionTimeValue', '{0} ms', Math.round(this.time));
-	}
-
-	private hasMotion(shapes: readonly CanvasShape[]): boolean {
-		return shapes.some(shape => !!shape.motion || ((shape.kind === 'group' || shape.kind === 'frame') && this.hasMotion(shape.children)));
-	}
-
-	private hasLoop(shapes: readonly CanvasShape[]): boolean {
-		return shapes.some(shape => shape.motion?.loop || ((shape.kind === 'group' || shape.kind === 'frame') && this.hasLoop(shape.children)));
 	}
 
 	private addKeyframe(): void {
@@ -212,8 +220,7 @@ export class DesignMotionWidget extends Disposable {
 	private togglePlayback(): void {
 		if (this.animationFrame !== undefined) { this.stop(); return; }
 		const window = getWindow(this.domNode);
-		const duration = designMotionDuration(this.context.workingCopy.model.value.shapes);
-		const isLooping = this.hasLoop(this.context.workingCopy.model.value.shapes);
+		const { duration, looping: isLooping } = this.motionTracks;
 		const start = window.performance.now() - (this.time >= duration ? 0 : this.time);
 		this.playButton.label = localize('sessions.design.pauseMotion', 'Pause');
 		const tick = (timestamp: number): void => {

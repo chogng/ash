@@ -1,3 +1,5 @@
+import { transformLayers } from '../../common/commands/layerCommands.js';
+import { canvasRuntime, type CanvasAnchors } from '../../common/engine/canvasRuntime.js';
 import { GlobalPointerMoveMonitor, isPointerRelease } from '../../../../../base/browser/globalPointerMoveMonitor.js';
 import { StandardWheelEvent } from '../../../../../base/browser/mouseEvent.js';
 import type { CanvasEditorWidget } from '../widget/canvasEditorWidget.js';
@@ -15,9 +17,7 @@ import { localize } from '../../../../../nls.js';
 import { canvasPathGeometry, canvasNodeOffset, canvasPathContours, canvasPathEditingContours, nearestCanvasPathSegment, moveCanvasPathNode, withCanvasPathContours } from '../../common/model/canvasVector.js';
 import { addDisposableListener } from '../../../../../base/browser/dom.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { cubicBezierPoint } from '../../common/canvasBezier.js';
-import { type CanvasViewport, canvasPointFromCenter, canvasPointBounds, snapCanvasAngle, toCanvasLocal, type CanvasPoint } from '../../common/canvasGeometry.js';
-import { scaleObject } from '../../common/commands/documentCommands.js';
+import { cubicBezierPoint, type CanvasViewport, canvasPointBounds, snapCanvasAngle, toCanvasLocal, type CanvasPoint } from '../../common/canvasGeometry.js';
 import type { CanvasPathNode, CanvasShape } from '../../common/model/canvasDocument.js';
 import { withManualCanvasSize } from '../../common/model/layout.js';
 import { CanvasEditorMode, CanvasTool } from '../../common/canvasKinds.js';
@@ -42,6 +42,7 @@ interface ShapeGesture {
 	readonly penVertex?: number;
 	readonly connectionSource?: Extract<CanvasShape, { kind: 'path'; }>;
 	mergeTarget?: number;
+	anchors?: { points: readonly CanvasPoint[]; index: CanvasAnchors; };
 	preview: readonly CanvasShape[];
 }
 
@@ -495,7 +496,7 @@ export class CanvasEditorInputController extends Disposable {
 			if (!result) { this.cancelGesture(); return; }
 			const { bounds, siblings } = result;
 			if (siblings) {
-				gesture.preview = gesture.shapes.map(target => scaleObject(target, siblings.scale, siblings.pivot));
+				gesture.preview = transformLayers(gesture.shapes, siblings.scale, siblings.pivot);
 			} else {
 				gesture.preview = [bounds.width === shape.width && bounds.height === shape.height ? shape : withManualCanvasSize({ ...shape, ...bounds }, 'both')];
 			}
@@ -565,11 +566,8 @@ export class CanvasEditorInputController extends Disposable {
 		} else if (gesture.marquee && path.kind === 'path') {
 			const placed = this.workingCopy.model.getShapeEntry(path.id)!.world;
 			const x = Math.min(gesture.start.x, input.world.x), y = Math.min(gesture.start.y, input.world.y), width = Math.abs(input.world.x - gesture.start.x), height = Math.abs(input.world.y - gesture.start.y);
-			this.selectionRect = { x, y, width, height }; this.selection.nodeIndices.clear();
-			for (const [index, node] of canvasPathEditingContours(path)[this.selection.contourIndex]?.nodes.entries() ?? []) {
-				const { x: px, y: py } = canvasPointFromCenter(placed, (node.x - .5) * placed.width, (node.y - .5) * placed.height);
-				if (px >= x && px <= x + width && py >= y && py <= y + height) { this.selection.nodeIndices.add(index); }
-			}
+			this.selectionRect = { x, y, width, height };
+			this.selection.marquee(placed, canvasPathEditingContours(path)[this.selection.contourIndex]?.nodes ?? [], this.selectionRect);
 		} else if (gesture.handle && path.kind === 'path') {
 			const placed = this.workingCopy.model.getShapeEntry(path.id)!.world;
 			const local = toCanvasLocal(placed, input.world);
@@ -578,21 +576,15 @@ export class CanvasEditorInputController extends Disposable {
 			gesture.mergeTarget = undefined;
 			if (handle.point === 'anchor' && this.selection.nodeIndices.size === 1 && !input.event.altKey) {
 				// Dragging only needs anchors. Delay network conversion and region painting until the drop.
-				let nearest = 8 / this.camera.scale, index = 0;
-				let target: CanvasPoint | undefined;
-				const source = canvasNodeOffset(path, handle.contourIndex) + handle.nodeIndex;
-				for (const item of contours) {
-					for (const vertex of item.nodes) {
-						const distance = Math.hypot((vertex.x - position.x) * placed.width, (vertex.y - position.y) * placed.height);
-						if (index !== source && (distance < nearest || !target && distance === nearest)) {
-							gesture.mergeTarget = index;
-							target = vertex;
-							nearest = distance;
-						}
-						index++;
-					}
+				if (!gesture.anchors) {
+					const points = contours.flatMap(contour => contour.nodes);
+					const rows = new Float64Array(points.length * 2);
+					for (let i = 0; i < points.length; i++) { rows[2 * i] = points[i].x; rows[2 * i + 1] = points[i].y; }
+					gesture.anchors = { points, index: new (canvasRuntime().CanvasAnchors)(rows) };
 				}
-				if (target) position = target;
+				const source = canvasNodeOffset(path, handle.contourIndex) + handle.nodeIndex;
+				gesture.mergeTarget = gesture.anchors.index.nearest(source, position.x, position.y, placed.width, placed.height, 8 / this.camera.scale);
+				if (gesture.mergeTarget !== undefined) position = gesture.anchors.points[gesture.mergeTarget];
 			}
 			if (input.event.shiftKey) position = snapCanvasAngle(anchor, position, path);
 			if (path.network) {
@@ -610,6 +602,7 @@ export class CanvasEditorInputController extends Disposable {
 				x: (input.point.x - gesture.start.x) / this.camera.scale, y: (input.point.y - gesture.start.y) / this.camera.scale,
 			});
 			if (!preview) { this.cancelGesture(); return; }
+			if (preview.length === 1 && preview[0] === gesture.preview[0]) return;
 			gesture.preview = preview;
 		}
 		this.editor.render();
@@ -642,6 +635,7 @@ export class CanvasEditorInputController extends Disposable {
 	}
 
 	private clearGesture(): void {
+		this.gesture?.anchors?.index.free();
 		this.gesture?.scene?.cancelDrag();
 		if (this.gesture?.resize) { this.editor.canvasDomNode.style.removeProperty('cursor'); }
 		this.gesture = undefined;

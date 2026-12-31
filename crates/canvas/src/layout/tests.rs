@@ -55,3 +55,38 @@ fn free_children_use_the_final_parent_size_once() {
     assert_eq!(&rows[10..14], &[105., -15., 80., 10.]);
     assert!(constrain(&mut rows[1..]).is_err());
 }
+
+#[test]
+fn nested_tree_constrains_and_reorders_without_reapplying_offsets() {
+    let mut nodes = [[0.; 24]; 3];
+    for node in &mut nodes {
+        node[2..4].copy_from_slice(&[100., 100.]);
+        node[6..8].copy_from_slice(&[20., 20.]);
+        node[10..12].fill(f64::INFINITY);
+    }
+    nodes[0][0] = 3.;
+    nodes[0][1] = 1.;
+    nodes[0][6] = 150.;
+    nodes[0][7] = 100.;
+    nodes[1][0] = 2.;
+    nodes[1][1] = 64.;
+    nodes[1][12] = 2.;
+    nodes[2][0] = 3.;
+    let result = super::layout_tree::<crate::scene::SceneError>(
+        nodes.as_flattened(),
+        &[],
+        &mut |_, _, _, _| unreachable!(),
+    )
+    .unwrap();
+    assert_eq!(&result[6..12], &[50., 0., 20., 20., 0., 1.]);
+    assert_eq!(result[17], 0.);
+    nodes[1][0] = 4.;
+    assert!(
+        super::layout_tree::<crate::scene::SceneError>(
+            nodes.as_flattened(),
+            &[],
+            &mut |_, _, _, _| unreachable!()
+        )
+        .is_err()
+    );
+}

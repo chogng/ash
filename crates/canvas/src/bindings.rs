@@ -1,6 +1,10 @@
 //! Variable values stay in the host. A positive reference names a literal,
 //! zero denotes a missing publication, and a negative reference names an alias.
 //! Resolving one mode selection walks each reachable alias chain at most once.
+mod project;
+pub use project::project;
+pub use project::supports;
+
 use crate::Error;
 use crate::Error::InvalidDocument;
 

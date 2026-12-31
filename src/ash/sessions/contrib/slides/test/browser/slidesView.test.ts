@@ -1667,7 +1667,11 @@ suite('Slides view', () => {
 		await expect(grid).toBeHidden();
 		await expect(canvas).toBeFocused();
 		const viewport = canvas.locator('.ash-canvas-viewport');
-		const paths = viewport.locator('path[data-shape-id]');
+		// Adjacent paths share a Path2D layer on the stage. The thumbnail
+		// retains one SVG path per shape across insertions and undo.
+		const layer = viewport.locator('.ash-sessions-design-shapes foreignObject canvas');
+		const paths = canvas.locator('.ash-slide-thumbnail').first().locator('path[data-shape-id]');
+		await expect(layer).toBeVisible();
 		await expect(paths).toHaveCount(1);
 		await expect(button('Rounded rectangle')).toHaveAttribute('aria-pressed', 'false');
 		await button('Rounded rectangle').click();
@@ -1677,6 +1681,7 @@ suite('Slides view', () => {
 		await expect(paths).toHaveCount(1);
 		await page.keyboard.press('ControlOrMeta+z');
 		await expect(paths).toHaveCount(0);
+		await expect(layer).toHaveCount(0);
 		await page.keyboard.press('Shift+l');
 		await expect(button('Connector')).toHaveAttribute('aria-pressed', 'true');
 		await page.keyboard.press('r');

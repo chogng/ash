@@ -11,9 +11,13 @@
   one base in one session. Rejected and unchanged writes retain history.
 - [The interpreter](src/store/tools.rs) stages typed tool operations in order
   using host-authorized assets and libraries. The editor and tools share
-  [sizing, motion and text changes](src/store/properties.rs), host feature resolution
+  [sizing and motion](src/store/properties.rs), [rich text edits](src/store/text.rs)
   and the same Rust prepare and commit methods. The host also handles imports,
   legacy reads, file access and media verification.
+- [Edit plans](src/store/file/edit.rs) bind structural operations to the active
+  version. The host projects sibling indices into immutable arrays. Rust
+  resolves [component inheritance](src/components.rs), [links](src/store/links.rs)
+  and [chart dependencies](src/store/charts.rs) before publication.
 - [The v2 encoder](src/store/file.rs) stores layers in preorder and streams
   them into the manifest. A sparse write retains ownership and shares unchanged
   layer records and the ID and parent index. A structural edit rebuilds the table. Maintenance rewrites
@@ -26,11 +30,30 @@
 ## Scenes
 
 [Scene](src/scene/mod.rs) owns the pane index, paint order, world transforms
-and a versioned drag. A topology change rebuilds the index. Patches return
+and a versioned drag. Each pane has a [camera and selection](src/scene/view.rs).
+[Curves](src/scene/contour.rs), [network faces](src/scene/vector.rs),
+[junction edits](src/scene/vector/topology.rs),
+[variable strokes](src/scene/stroke.rs), [timeline sampling](src/motion.rs)
+and [transitions](src/motion/transition.rs) are available to native and WASM
+callers. A topology change rebuilds the index. Patches return
 the affected frames, including descendants of transformed ancestors.
 [The adapter](../../src/ash/sessions/contrib/canvasEditor/common/engine/wasmCanvasScene.ts)
 maps these results back to editor IDs. Standalone geometry queries and
 filtered picking use the same Rust implementation.
+
+## Browser packaging
+
+[The build](../../build/browser_wasm.py) runs Binaryen after link-time
+optimization. It limits a second round of inlining, minifies the generated
+ES modules with esbuild and uses Zopfli from the locked Python environment
+to produce gzip assets. The browser starts the fetch while wasm-bindgen
+sets up the imports. It streams decompressed bytes to WebAssembly with
+the decoded content length.
+The Node test loader uses the raw output without a fetch.
+The [geometry crate](../canvas-geometry/src/lib.rs) loads
+on demand for Boolean operations, outlines, offsets and intersections.
+A document with Boolean groups loads it before rendering those groups.
+The two modules share no mutable scene or document state.
 
 ## Verification
 
@@ -38,11 +61,16 @@ Run from the repository root.
 
 ```sh
 just verify ash-canvas
+just verify ash-canvas-geometry
 just rust-warnings ash-canvas --target wasm32-unknown-unknown --features wasm --profile canvas-wasm
-pnpm test:unit src/ash/sessions/contrib/canvasEditor/test/browser/{canvasTransactions,canvasScene}.test.ts src/ash/sessions/test/browser/canvasEditorWidget.test.ts
+just rust-warnings ash-canvas-geometry --target wasm32-unknown-unknown --features wasm --profile canvas-wasm
+pnpm test:unit src/ash/sessions/contrib/canvasEditor/test/browser/{canvasTransactions,canvasScene,canvasVectorGeometry}.test.ts src/ash/sessions/test/browser/canvasEditorWidget.test.ts
 pnpm build
 pnpm smoketest-no-compile test/smoke/areas/sessions/canvas-windows.spec.ts --workers=1
 node test/benchmarks/canvas/run.mjs
+node test/benchmarks/canvas/run.mjs --gesture
+node test/benchmarks/canvas/run.mjs --package
+node test/benchmarks/canvas/cold.mjs
 ```
 
 [Transaction tests](../../src/ash/sessions/contrib/canvasEditor/test/browser/canvasTransactions.test.ts)
@@ -57,6 +85,96 @@ and tool replay and reports medians over nine runs after warmup. The SVG
 probe checks the patched tree against a fresh render and rejects unrelated
 mutations. Its timings exclude browser paint, IPC and file I/O. Use `--smoke`
 for a single pass with 100 rectangles and ten leaves per Design workload.
+
+## WASM editing and playback comparison
+
+The following comparison uses a snapshot taken immediately before moving
+selection planning, layer commands, text and resource validation, interaction
+import, region paint selection and contour commands into Rust. The snapshot
+includes the earlier layout, motion, history and geometry migration. Both versions ran
+on an Apple M5 with Chromium 149.0.7827.55. Each cell shows before → after
+in milliseconds. The `run.mjs` and `--gesture` results are medians of three
+paired runs of nine measurements, with the middle pair in reverse order.
+Open starts with the module loaded. Commit, undo and tool replay include
+serialization. The renderer reported zero unrelated mutations.
+
+| Workload                         |            Open | 1,000 drag samples |        Commit |          Undo |   Tool replay |
+| -------------------------------- | --------------: | -----------------: | ------------: | ------------: | ------------: |
+| Slides, 10,000 rectangles        | 11.035 → 10.885 |      0.035 → 0.030 | 4.735 → 3.000 | 3.990 → 2.315 | 5.000 → 3.255 |
+| Design, 10,000 rectangles        | 10.570 → 10.215 |      0.030 → 0.030 | 4.600 → 2.930 | 4.055 → 2.315 | 4.820 → 3.140 |
+| Whiteboard, 10,000 rectangles    | 10.220 → 10.155 |      0.025 → 0.025 | 4.685 → 2.970 | 4.035 → 2.345 | 5.030 → 3.300 |
+| Motion, 10,000 rectangles        | 10.175 → 10.170 |      0.030 → 0.030 | 4.625 → 3.010 | 4.010 → 2.320 | 4.975 → 3.275 |
+| Design, 500 paths                |   5.735 → 5.725 |      0.045 → 0.050 | 5.480 → 5.340 | 0.430 → 0.435 |             — |
+| Design, 500 rich text layers     | 25.695 → 25.095 |      0.090 → 0.090 | 1.210 → 1.215 | 0.140 → 0.135 |             — |
+| Design, 500 nested layout leaves |   5.415 → 5.590 |      0.055 → 0.055 | 0.840 → 0.825 | 0.110 → 0.110 |             — |
+
+The primitive writer emits the same fixed fields without escaping every
+key for each layer. Commits and undo include materializing the saved
+document, which benefits from this change. Simple primitives reuse the
+Rust layout validator without constructing resource or interaction records.
+The nested layout fixture still took 0.175 ms longer to open.
+
+### Continuous movement
+
+The `--gesture` workload measures pressing an object, 120 different pointer
+deltas, the immutable tree projection and the scene update for each delta.
+It checks the selected slot and final world coordinate. It excludes DOM
+rendering, paint and the commit on release.
+
+| Design workload          | Total before (ms) | Total after (ms) |
+| ------------------------ | ----------------: | ---------------: |
+| 10,000 rectangles        |            19.830 |           19.460 |
+| 500 paths                |             1.110 |            1.120 |
+| 500 rich text layers     |             1.140 |            1.120 |
+| 500 nested layout leaves |             0.605 |            0.610 |
+
+The separate `--package` fixture opens a 500-layer file without media,
+renders the board and queries its SVG bounds on each preview. The first
+move includes pressing the target. Later previews average eleven moves
+per run. Each run also checks commit and undo against the package. The
+table shows medians of three paired runs. All editing probes start after
+module initialization. The final two package pairs and the cold probe
+include the loader change to overlap fetch with import setup.
+
+| Camera         | First open (ms) | First move (ms) | Later preview (ms) |
+| -------------- | --------------: | --------------: | -----------------: |
+| Original scale |   1.780 → 1.875 |   0.060 → 0.065 |      0.022 → 0.021 |
+| Fit to view    |   2.885 → 3.010 |   0.080 → 0.070 |      0.041 → 0.043 |
+
+### Module loading
+
+| Artifact                                  | Before (bytes) | After (bytes) |
+| ----------------------------------------- | -------------: | ------------: |
+| Core WASM, gzip                           |        412,719 |       409,334 |
+| On-demand geometry WASM, gzip             |        116,344 |       109,707 |
+| Both WASM assets, gzip                    |        529,063 |       519,041 |
+| Core WASM, decoded                        |        975,069 |     1,048,188 |
+| Geometry WASM, decoded                    |        278,050 |       279,010 |
+| Generated core JavaScript before bundling |        120,521 |        49,302 |
+
+The cold probe uses localhost, no HTTP cache and a fresh Chromium context
+for each import. It measures importing the generated JavaScript and
+awaiting the default initializer. It excludes document parsing, mounting
+and paint. The paired probe rotated the previous build, the new build
+and the new raw module through 30 contexts each. Times in milliseconds
+were 5.435 → 5.470 at the median and 5.715 → 5.715 at the 90th
+percentile. Raw initialization took 4.055 at the median. The small
+differences are sensitive to machine load.
+Use [cold.mjs](../../test/benchmarks/canvas/cold.mjs) to compare the current
+packaged and raw loaders.
+
+### Playback
+
+Separate warmed playback probes compared the previous and current samplers
+in Chromium. Eight keys per layer and 240 frame times gave identical
+position, rotation and opacity values across 1, 100 and 1,000 layers.
+For 1,000 animated layers, sampling fell from 0.061 to 0.032 ms per frame.
+For one layer it rose from 0.00012 to 0.00025 ms. A 1,000-layer Smart
+Animate pair with repeated names took 0.568 → 0.160 ms per frame after
+matching. Transition samples matched across eight transition types, four
+directions, five easings and 41 time points. These probes exclude scene
+setup, DOM updates and paint. They do not measure cold start or desktop
+input-to-paint latency.
 
 ## Engine comparison
 

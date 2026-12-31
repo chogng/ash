@@ -1,20 +1,53 @@
+import { WeakCachedFunction } from '../../../../base/common/cache.js';
+import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
+import { canvasRuntime } from '../../canvasEditor/common/engine/canvasRuntime.js';
 import type { CanvasAsset, CanvasKeyframe, CanvasSceneTiming, CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+
+const motionKeys = new WeakCachedFunction((keys: readonly CanvasKeyframe[]) => {
+	const rows = new Float64Array(keys.length * 5);
+	for (const [i, key] of keys.entries()) rows.set([key.offset, key.x, key.y, key.rotation, key.opacity], i * 5);
+	return rows;
+});
 
 /** Linear interpolation matches the CSS animation emitted by the code generator. */
 export function sampleDesignMotion(shape: CanvasShape, time: number): CanvasKeyframe {
 	const motion = shape.motion;
 	if (!motion) { return { offset: 0, x: shape.x, y: shape.y, rotation: shape.rotation, opacity: shape.opacity ?? 1 }; }
-	const offset = Math.max(0, motion.loop ? (time % motion.duration) / motion.duration : Math.min(1, time / motion.duration));
-	const endIndex = motion.keyframes.findIndex(frame => frame.offset >= offset);
-	const end = motion.keyframes[endIndex];
-	const start = motion.keyframes[Math.max(0, endIndex - 1)];
-	const fraction = start === end ? 0 : (offset - start.offset) / (end.offset - start.offset);
-	const interpolate = (field: 'x' | 'y' | 'rotation' | 'opacity'): number => start[field] + (end[field] - start[field]) * fraction;
-	return { offset, x: interpolate('x'), y: interpolate('y'), rotation: interpolate('rotation'), opacity: interpolate('opacity') };
+	const [offset, x, y, rotation, opacity] = canvasRuntime().sampleMotion(motionKeys.get(motion.keyframes), time, motion.duration, motion.loop);
+	return { offset, x, y, rotation, opacity };
+}
+
+/** Retain one ordered keyframe table per immutable scene. The output buffer
+ * has x, y, rotation and opacity for each animated layer in traversal order. */
+export class MotionTracks {
+	private readonly tracks = new (canvasRuntime().CanvasMotionTracks)();
+	readonly duration: number;
+	readonly animated: boolean;
+	readonly looping: boolean;
+
+	constructor(readonly roots: readonly CanvasShape[], layers = flattenCanvasShapes(roots)) {
+		try {
+			for (const { motion } of layers) {
+				if (motion) this.tracks.add(motionKeys.get(motion.keyframes), motion.duration, motion.loop);
+			}
+			const duration = this.tracks.duration();
+			this.duration = Math.max(1000, duration);
+			this.animated = duration > 0;
+			this.looping = this.tracks.looping();
+		} catch (error) {
+			this.tracks.free();
+			throw error;
+		}
+	}
+
+	sample(time: number): Float64Array { return this.tracks.sample(time); }
+	dispose(): void { this.tracks.free(); }
+	[Symbol.dispose](): void { this.dispose(); }
 }
 
 export function designMotionDuration(shapes: readonly CanvasShape[]): number {
-	return Math.max(1000, ...shapes.map(shape => Math.max(shape.motion?.duration ?? 0, shape.kind === 'group' || shape.kind === 'frame' ? designMotionDuration(shape.children) : 0)));
+	using tracks = new MotionTracks(shapes);
+	return tracks.duration;
 }
 
 export const motionFps = 30;
@@ -82,14 +115,17 @@ export class MotionTimeline {
 	readonly width: number;
 	readonly height: number;
 
+	private readonly cuts: Float64Array;
+
 	constructor(shapes: readonly CanvasShape[]) {
-		let end = 0;
-		this.shots = shapes.filter(isMotionFrame).filter(frame => frame.visible !== false && frame.opacity !== 0).map((frame, index) => {
-			const start = end;
-			end += frame.scene.duration;
-			return { frame, index, start, end };
-		});
-		this.duration = end;
+		const frames = shapes.filter(isMotionFrame).filter(frame => frame.visible !== false && frame.opacity !== 0);
+		this.cuts = new Float64Array(frames.length * 4);
+		for (const [i, { scene }] of frames.entries()) {
+			this.cuts.set([0, scene.duration, scene.sourceStart ?? 0, scene.sourceDuration ?? scene.duration], i * 4);
+		}
+		canvasRuntime().motionCuts(this.cuts);
+		this.shots = frames.map((frame, index) => ({ frame, index, start: this.cuts[index * 4 - 4] ?? 0, end: this.cuts[index * 4] }));
+		this.duration = this.shots.at(-1)?.end ?? 0;
 		const first = this.shots[0]?.frame;
 		const size = first?.scene.ratio ? motionSizes[first.scene.ratio] : first ?? motionSizes['16:9'];
 		this.width = size.width;
@@ -98,14 +134,10 @@ export class MotionTimeline {
 
 	/** Cuts are half-open. Stopping at the end holds the final output frame, even for looping layers. */
 	at(time: number): MotionPosition | undefined {
-		const last = this.shots.at(-1);
-		if (!last) return undefined;
-		time = Math.max(0, Math.min(time, this.duration));
-		const shot = this.shots.find(item => time < item.end) ?? last;
-		const { duration, sourceStart = 0, sourceDuration = duration } = shot.frame.scene;
-		const progress = (time - shot.start) / duration;
-		const sample = time === this.duration ? (Math.ceil(time * motionFps / 1000) - 1) * 1000 / motionFps : time;
-		return { shot, progress, sourceTime: sourceStart + sourceDuration * (sample - shot.start) / duration };
+		const position = canvasRuntime().motionPosition(this.cuts, time, motionFps);
+		if (!position) return undefined;
+		const [index, progress, sourceTime] = position;
+		return { shot: this.shots[index], progress, sourceTime };
 	}
 
 	/** Preserve the point inside the same scene across timing, order and content edits. */
@@ -113,16 +145,15 @@ export class MotionTimeline {
 		if (!previous) return 0;
 		const shot = this.shots.find(item => item.frame.id === previous.shot.frame.id);
 		if (!shot) return this.shots[Math.min(previous.shot.index, this.shots.length - 1)]?.start ?? 0;
-		if (previous.progress === 1 && shot.end < this.duration) return shot.end - 1000 / motionFps;
-		return shot.start + previous.progress * shot.frame.scene.duration;
+		return canvasRuntime().restoreMotion(shot.start, shot.end, this.duration, shot.frame.scene.duration, previous.progress, motionFps);
 	}
 }
 
 export function splitScene(scene: CanvasSceneTiming, at: number): readonly [CanvasSceneTiming, CanvasSceneTiming] {
 	const { duration, sourceStart = 0, sourceDuration = duration } = scene;
-	const cut = sourceDuration * at / duration;
+	const [cut, remaining, start, length] = canvasRuntime().splitMotion(duration, sourceStart, sourceDuration, at);
 	return [
 		{ ...scene, duration: at, sourceDuration: cut },
-		{ ...scene, duration: duration - at, sourceStart: sourceStart + cut, sourceDuration: sourceDuration - cut },
+		{ ...scene, duration: remaining, sourceStart: start, sourceDuration: length },
 	];
 }

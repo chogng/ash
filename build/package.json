@@ -16,6 +16,7 @@
     "@electron/rebuild": "4.2.0",
     "@playwright/test": "1.61.1",
     "@types/node": "^24.0.0",
+    "binaryen": "134.0.0",
     "svgo": "4.0.1",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "uqr": "0.1.3",

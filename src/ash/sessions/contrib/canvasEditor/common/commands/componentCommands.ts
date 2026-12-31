@@ -1,11 +1,12 @@
+import { wrapLayers } from './layerCommands.js';
 import { NativeBoard } from '../model/canvasNativeBoard.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
 import { canvasBounds } from '../canvasGeometry.js';
-import { offsetCanvasShape, getChangedCanvasOverrides, copyCanvasOverride, type CanvasOverride, type CanvasShape } from '../model/canvasDocument.js';
+import { offsetCanvasShape, type CanvasOverride, type CanvasShape } from '../model/canvasDocument.js';
 import { flattenCanvasShapes, mapCanvasShapes } from '../model/canvasShapes.js';
 import type { CanvasModel } from '../model/canvasModel.js';
-import { detachCanvasInstance, remapCanvasInstance, resetCanvasOverrides } from '../model/components.js';
+import { canLinkCanvasComponents, cloneCanvasVariant, pushCanvasOverrides, restoreCanvasMain, detachCanvasInstance, remapCanvasInstance, resetCanvasOverrides } from '../model/components.js';
 import { getCanvasLibraryShapes } from '../model/canvasResources.js';
 
 type Frame = Extract<CanvasShape, { kind: 'frame'; }>;
@@ -40,22 +41,14 @@ export class ComponentCommands {
 		const source = instance?.instance ? this.find(instance.instance.componentId) : this.find(id);
 		return source?.kind === 'frame' && source.component?.kind === 'main' ? source : undefined;
 	}
-	public canCreate(ids: ReadonlySet<string>): boolean {
-		const entries = this.model.getShapeEntries(ids);
-		return entries.length > 0 && entries.every(entry => entry.parent?.id === entries[0].parent?.id && !this.isInstanceChild(entry.shape.id) && !(entry.shape.kind === 'frame' && (entry.shape.component || entry.shape.instance))) && (entries[0].parent?.kind !== 'frame' || entries[0].parent.component?.kind !== 'set');
-	}
+	public canCreate(ids: ReadonlySet<string>): boolean { return this.model.selectionPlan(ids).component; }
 	public create(ids: ReadonlySet<string>): string | undefined {
-		if (!this.canCreate(ids)) { return undefined; }
-		const entries = this.model.getShapeEntries(ids);
-		const first = entries[0].shape;
-		if (entries.length === 1 && first.kind === 'frame') {
-			this.model.replaceShape({ ...first, component: { kind: 'main' } });
-			return first.id;
-		}
-		const bounds = canvasBounds(entries.map(entry => entry.shape));
-		const frame: Frame = { ...bounds, id: generateUuid(), kind: 'frame', name: first.name || localize('sessions.design.component', 'Component'), fill: '#ffffff00', rotation: 0, clip: false, component: { kind: 'main' }, children: entries.map(entry => offsetCanvasShape(entry.shape, -bounds.x, -bounds.y)) };
-		this.model.editSiblings(entries[0].parent?.id, shapes => shapes.flatMap(shape => shape.id === entries.at(-1)!.shape.id ? [frame] : ids.has(shape.id) ? [] : [shape]));
-		return frame.id;
+		if (!this.canCreate(ids)) return;
+		const selected = this.model.getShapeEntries(ids).map(entry => entry.shape);
+		const { existing, layer } = wrapLayers(selected, 'component', undefined, localize('sessions.design.component', 'Component'));
+		if (existing) this.model.replaceShape(layer);
+		else this.model.editOrder(selected.map(shape => shape.id), { type: 'wrap' }, () => [layer]);
+		return layer.id;
 	}
 	public makeInstance(source: Frame): Frame {
 		const { component: _component, sourceId: _source, overrides: _overrides, comments: _comments, commentsResolved: _resolved, commentsStartedBy: _startedBy, ...frame } = source;
@@ -84,13 +77,7 @@ export class ComponentCommands {
 	public canSwap(id: string, componentId: string): boolean {
 		const instance = this.find(id); const main = this.find(componentId);
 		if (instance?.kind !== 'frame' || !instance.instance || main?.kind !== 'frame' || main.component?.kind !== 'main') { return false; }
-		const contains = (node: CanvasShape, seen: Set<string>): boolean => {
-			if (node.id === id) { return true; }
-			if (seen.has(node.id)) { return false; } seen.add(node.id);
-			if (node.kind === 'frame' && node.instance) { const source = this.find(node.instance.componentId); if (source && contains(source, seen)) { return true; } }
-			return (node.kind === 'frame' || node.kind === 'group') && node.children.some(child => contains(child, seen));
-		};
-		return !contains(main, new Set());
+		return canLinkCanvasComponents([main], id, key => this.find(key));
 	}
 	public swap(id: string, componentId: string): void {
 		if (!this.canSwap(id, componentId)) { return; }
@@ -111,57 +98,28 @@ export class ComponentCommands {
 		const instance = this.find(id); const main = this.getMain(id);
 		if (instance?.kind !== 'frame' || !instance.instance || !main || !this.isLocal(main.id) || this.isInstanceChild(id)) { return; }
 		if (this.model.findAncestor(main.id, shape => shape.kind === 'frame' && shape.component?.kind === 'main')) return;
-		const push = (node: CanvasShape, source: CanvasShape): CanvasShape => {
-			const next = { ...source };
-			for (const field of node.overrides ?? []) { copyCanvasOverride(next, node, field); }
-			if ((node.kind === 'frame' || node.kind === 'group') && (next.kind === 'frame' || next.kind === 'group')) {
-				if (node.kind === 'frame' && node.instance && node.overrides?.includes('instance')) {
-					// Push a nested swap into this main's instance, never into the newly
-					// referenced component. Its children already refer to that new source.
-					return { ...next, children: node.children.map(clone) };
-				}
-				return { ...next, children: next.children.map(child => { const override = node.children.find(layer => layer.sourceId === child.id); return override ? push(override, child) : child; }) };
-			}
-			return next;
-		};
-		const updates = new Map([[main.id, push(instance, main)], [id, resetCanvasOverrides(instance)]]);
+		const updates = new Map([[main.id, pushCanvasOverrides(instance, main)], [id, resetCanvasOverrides(instance)]]);
 		const shapes = mapCanvasShapes(this.shapes, shape => updates.get(shape.id) ?? shape);
 		// A nested swap can be valid in an instance but recursive when pushed into
 		// its definition. Check the proposed graph before crossing the history boundary.
-		return hasCycle(shapes) ? undefined : shapes;
+		return canLinkCanvasComponents(shapes) ? shapes : undefined;
 	}
 	public restore(id: string): string | undefined {
 		const instance = this.find(id);
 		if (instance?.kind !== 'frame' || !instance.instance || this.find(instance.instance.componentId)) { return undefined; }
-		const used = new Set(this.model.shapeEntries.map(entry => entry.shape.id));
-		const restore = (node: CanvasShape, root = false): CanvasShape => {
-			const { sourceId, overrides: _overrides, ...rest } = node;
-			const next = { ...rest, id: root ? instance.instance!.componentId : sourceId && !used.has(sourceId) ? sourceId : generateUuid() };
-			used.add(next.id);
-			if (next.kind === 'frame') {
-				if (!root && next.instance) {
-					const source = this.find(next.instance.componentId);
-					const recovered = { ...next, children: next.children.map(child => clone(child)) };
-					return source?.kind === 'frame' ? recoverNestedInstance(recovered, source) : recovered;
-				}
-				const { instance: _instance, ...frame } = next;
-				return { ...frame, children: frame.children.map(child => restore(child)), ...(root ? { component: { kind: 'main' as const }, x: instance.x - instance.width - 40 } : {}) };
-			}
-			return next.kind === 'group' ? { ...next, children: next.children.map(child => restore(child)) } : next;
-		};
-		const main = restore(instance, true);
+		const main = restoreCanvasMain(instance, key => this.find(key));
 		this.model.applyEdit([...this.shapes, main]);
 		return main.id;
 	}
 	public canCombine(ids: ReadonlySet<string>): boolean {
 		const entries = this.model.getShapeEntries(ids);
-		return entries.length > 1 && entries.every(entry => entry.parent?.id === entries[0].parent?.id && entry.shape.kind === 'frame' && entry.shape.component?.kind === 'main' && !this.getSet(entry.shape.id) && !this.isInstanceChild(entry.shape.id));
+		return entries.length > 1 && entries.every(entry => !this.model.isLocked(entry.shape.id) && entry.parent?.id === entries[0].parent?.id && entry.shape.kind === 'frame' && entry.shape.component?.kind === 'main' && !this.getSet(entry.shape.id) && !this.isInstanceChild(entry.shape.id));
 	}
 	public combine(ids: ReadonlySet<string>): string | undefined {
 		if (!this.canCombine(ids)) { return undefined; }
 		const entries = this.model.getShapeEntries(ids);
 		const set = makeSet(entries.map(entry => entry.shape as Frame));
-		this.model.editSiblings(entries[0].parent?.id, shapes => shapes.flatMap(shape => shape.id === entries.at(-1)!.shape.id ? [set] : ids.has(shape.id) ? [] : [shape]));
+		this.model.editOrder(entries.map(entry => entry.shape.id), { type: 'wrap' }, () => [set]);
 		return set.id;
 	}
 	public addVariant(id: string): string | undefined {
@@ -169,7 +127,7 @@ export class ComponentCommands {
 		const source = this.find(id);
 		const main = source?.kind === 'frame' && source.component?.kind === 'main' ? source : set?.children[0];
 		if (main?.kind !== 'frame' || main.component?.kind !== 'main') { return undefined; }
-		let copy = clone(main) as Frame;
+		let copy = cloneCanvasVariant(main);
 		if (set?.component?.kind === 'set') {
 			const property = set.component.properties[0];
 			let suffix = set.children.length + 1;
@@ -217,44 +175,6 @@ export class ComponentCommands {
 	}
 }
 
-function clone(shape: CanvasShape): CanvasShape {
-	const copy = { ...shape, id: generateUuid() };
-	return copy.kind === 'frame' || copy.kind === 'group' ? { ...copy, children: copy.children.map(clone) } : copy;
-}
-/** An orphan snapshot has outer source IDs whose objects were deleted. Recover
- * nested links against the surviving inner main, preserving the snapshot's appearance.
- */
-function recoverNestedInstance(instance: Frame, source: Frame): Frame {
-	const recover = (node: CanvasShape, target: CanvasShape, root = false): CanvasShape => {
-		const overrides = getChangedCanvasOverrides(node, target).filter(field => !root || field !== 'instance');
-		const result = { ...node, overrides, ...(root ? {} : { sourceId: target.id }) };
-		if ((result.kind === 'frame' || result.kind === 'group') && (target.kind === 'frame' || target.kind === 'group')) {
-			const remaining = [...result.children];
-			return {
-				...result, children: target.children.flatMap(child => {
-					let index = remaining.findIndex(node => node.kind === child.kind && node.name === child.name);
-					if (index < 0) { index = remaining.findIndex(node => node.kind === child.kind); }
-					return index < 0 ? [] : [recover(remaining.splice(index, 1)[0], child)];
-				})
-			};
-		}
-		return result;
-	};
-	return recover(instance, source, true) as Frame;
-}
-function hasCycle(shapes: readonly CanvasShape[]): boolean {
-	const objects = new Map(flattenCanvasShapes(shapes).map(shape => [shape.id, shape]));
-	const active = new Set<string>(); const done = new Set<string>();
-	const visit = (shape: CanvasShape): boolean => {
-		if (active.has(shape.id)) { return true; }
-		if (done.has(shape.id)) { return false; }
-		active.add(shape.id);
-		if (shape.kind === 'frame' && shape.instance) { const source = objects.get(shape.instance.componentId); if (source && visit(source)) { return true; } }
-		if ((shape.kind === 'frame' || shape.kind === 'group') && shape.children.some(visit)) { return true; }
-		active.delete(shape.id); done.add(shape.id); return false;
-	};
-	return shapes.some(visit);
-}
 function makeSet(components: readonly Frame[]): Frame {
 	const bounds = canvasBounds(components);
 	const property = localize('sessions.design.variantProperty', 'State');

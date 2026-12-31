@@ -1,5 +1,5 @@
 import { structuralEquals } from '../../../../../base/common/equals.js';
-import { isCanvasConnector } from './canvasConnectors.js';
+import type { CanvasStore } from '../engine/canvasRuntime.js';
 import { documentFromShapes, type CanvasDocument, type CanvasOverride, type CanvasShape } from './canvasDocument.js';
 import { canvasBindingResolver, getCanvasResourceCatalog, type CanvasResources } from './canvasResources.js';
 import { mapCanvasSiblings, type CanvasShapeIndex } from './canvasShapes.js';
@@ -8,18 +8,9 @@ import { resolveCanvasEditLayout } from './layout.js';
 
 type Modes = NonNullable<CanvasResources['modes']>;
 
-function affectsLayout(before: CanvasShape, after: CanvasShape): boolean {
-	if (before.width !== after.width || before.height !== after.height || before.visible !== after.visible ||
-		!structuralEquals(before.sizeLimits, after.sizeLimits)) return true;
-	if (before.kind === 'frame' && after.kind === 'frame') return before.autoLayout !== after.autoLayout;
-	return before.kind === 'text' && after.kind === 'text' && (before.text !== after.text || before.fontFamily !== after.fontFamily ||
-		before.fontSize !== after.fontSize || before.fontWeight !== after.fontWeight || before.lineHeight !== after.lineHeight ||
-		before.letterSpacing !== after.letterSpacing || !structuralEquals(before.textRuns, after.textRuns));
-}
-
 /** A mode edit preserves ownership, binding definitions and instance IDs. Use
  * the existing slot index to reach subscribers through their owning scopes. */
-export function resolveCanvasMode(document: CanvasDocument, index: CanvasShapeIndex, ids: ReadonlySet<string>,
+export function resolveCanvasMode(store: CanvasStore, base: string, document: CanvasDocument, index: CanvasShapeIndex, ids: ReadonlySet<string>,
 	collectionId: string, modeId: string, measureText?: CanvasTextMeasurer): CanvasDocument | undefined {
 	const resources = document.resources;
 	if (!resources) return;
@@ -32,55 +23,24 @@ export function resolveCanvasMode(document: CanvasDocument, index: CanvasShapeIn
 		else delete next[collectionId];
 		return next;
 	};
-	const { flat, parents } = index.slots;
-	const active = new Set<CanvasShape>();
-	const copies = new Map<string, number[]>();
-	const connectors: number[] = [];
-	const include = (slot: number | undefined) => {
-		while (slot !== undefined && !active.has(flat[slot])) {
-			active.add(flat[slot]);
-			slot = parents[slot];
-		}
-	};
-	for (const i of index.slots.dependencies) {
-		const shape = flat[i];
-		if (shape.bindings || shape.styleBindings || shape.kind === 'text' && shape.textRuns?.some(run => run.styleId)) include(i);
-		if (isCanvasConnector(shape)) connectors.push(i);
-		const source = shape.sourceId ?? (shape.kind === 'frame' && shape.instance?.componentId);
-		if (source && ids.size) {
-			const peers = copies.get(source);
-			if (peers) peers.push(i);
-			else copies.set(source, [i]);
-		}
-	}
-
-	// Inherited placements already carry the source bindings. Propagate only
-	// this mode key, stopping at a per-key or whole-map instance override.
+	const { flat, dependencies } = index.slots;
+	const plan: { active: number[]; edits: [number, boolean][]; connectors: number[]; layout: string[]; } = JSON.parse(
+		store.modePlan(base, JSON.stringify([...ids]), Uint32Array.from(dependencies), collectionId, modeId));
+	const active = new Map(plan.active.map(slot => [flat[slot], slot]));
 	const field: CanvasOverride = `variableModes:${collectionId}`;
 	const edits = new Map<CanvasShape, CanvasShape>();
-	const select = (slot: number, explicit: boolean) => {
+	for (const [slot, pin] of plan.edits) {
 		const shape = flat[slot];
-		if (edits.has(shape) || (shape.variableModes?.[collectionId] ?? '') === modeId) return;
-		const pinned = shape.overrides?.includes(field) || shape.overrides?.includes('variableModes');
-		if (!explicit && pinned) return;
-		include(slot);
-		let next: CanvasShape = { ...shape, variableModes: update(shape.variableModes) };
-		if (explicit && !pinned && (shape.sourceId || shape.kind === 'frame' && shape.instance)) {
-			next = { ...next, overrides: [...(shape.overrides ?? []), field] };
-		}
-		edits.set(shape, next);
-		for (const peer of copies.get(shape.id) ?? []) select(peer, ids.has(flat[peer].id));
-	};
-	for (const id of ids) {
-		const slot = index.byId.get(id);
-		if (slot !== undefined) select(slot, true);
+		edits.set(shape, {
+			...shape, variableModes: update(shape.variableModes),
+			...(pin && { overrides: [...(shape.overrides ?? []), field] }),
+		});
 	}
 	if (ids.size ? !edits.size : (resources.modes?.[collectionId] ?? '') === modeId) return;
 
 	const next = ids.size ? resources : { ...resources, modes: update(resources.modes) };
 	const apply = canvasBindingResolver(resources, catalog);
-	const dirty = new Set<string>();
-	const resized = new Set<string>();
+	const changed: number[] = [];
 	const scopes = (shape: CanvasShape, inherited: Modes) => shape.variableModes ? { ...inherited, ...shape.variableModes } : inherited;
 	const visit = (shape: CanvasShape, before: Modes, after: Modes): CanvasShape => {
 		if (!active.has(shape)) return shape;
@@ -89,30 +49,19 @@ export function resolveCanvasMode(document: CanvasDocument, index: CanvasShapeIn
 		if ((oldModes[collectionId] ?? collection.defaultMode) !== (modes[collectionId] ?? collection.defaultMode)) {
 			const resolved = apply(result, modes, oldModes);
 			if (resolved !== result && !structuralEquals(result, resolved)) {
-				if (affectsLayout(result, resolved)) {
-					dirty.add(shape.id);
-					resized.add(shape.id);
-				}
+				if (plan.layout.some(key => !structuralEquals(Reflect.get(result, key), Reflect.get(resolved, key)))) changed.push(active.get(shape)!);
 				result = resolved;
 			}
 		}
 		if (result.kind === 'frame' || result.kind === 'group') {
 			const children = mapCanvasSiblings(result.children, child => visit(child, oldModes, modes));
-			if (children !== result.children) {
-				// Groups and fixed-size frames isolate the outer flow. Only hugging
-				// can propagate a child's new allocation across another frame.
-				const layout = result.kind === 'frame' && result.autoLayout;
-				if (layout && children.some(child => child.layoutPositioning !== 'absolute' && resized.has(child.id))) {
-					dirty.add(result.id);
-					if (layout.width === 'hug' || layout.height === 'hug') resized.add(result.id);
-				}
-				result = { ...result, children };
-			}
+			if (children !== result.children) result = { ...result, children };
 		}
 		return result;
 	};
 	const before = resources.modes ?? {}, after = next.modes ?? {};
 	const bound = mapCanvasSiblings(document.shapes, shape => visit(shape, before, after));
+	const dirty = new Set(changed.length ? Array.from(store.modeLayout(base, Uint32Array.from(changed)), slot => flat[slot].id) : []);
 	const shapes = dirty.size ? resolveCanvasEditLayout(bound, document.shapes, measureText, dirty) : bound;
-	return documentFromShapes(shapes, { ...document, resources: next }, document.assets, { index, connectors: dirty.size ? connectors : [] });
+	return documentFromShapes(shapes, { ...document, resources: next }, document.assets, { index, store, base, connectors: dirty.size ? plan.connectors : [] });
 }

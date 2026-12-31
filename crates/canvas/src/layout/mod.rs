@@ -1,7 +1,9 @@
 //! Frame-local layout. Only a fill allocation that can change intrinsic content
 //! needs another measurement from the host (text or a nested frame).
 mod grid;
+mod tree;
 pub use grid::grid_cells;
+pub use tree::layout_tree;
 
 use crate::scene::SceneError;
 use crate::scene::SceneError::InvalidScene;
@@ -59,7 +61,7 @@ impl Item {
     }
 }
 
-/// Header and child rows are written by layoutFrame in layout.ts. Output
+/// Header and child rows are written by the tree scheduler. Output
 /// starts with the frame size, followed by local x, y, width, height per child.
 pub fn layout_frame<E: From<SceneError>>(
     header: &[f64],

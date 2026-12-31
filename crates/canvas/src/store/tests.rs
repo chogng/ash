@@ -537,7 +537,7 @@ fn keyframes_keep_subpixel_precision_on_large_transforms() {
 fn packed_replacement_matches_normal_writes_and_rejects_inconsistent_frames_atomically() {
     let mut store = Store::open(&projection(30).to_string(), 30).unwrap();
     let mut packed = projection(30);
-    packed["shapes"][0]["children"][0] = json!([ITEM, "#000000"]);
+    packed["shapes"][0]["children"][0] = json!(format!("{ITEM}#000000"));
     let rows = [
         [-1., 0., 0., 240., 180., 90., 0.],
         [0., 20., 30., 12., 12., 0., 0.],
@@ -555,7 +555,8 @@ fn packed_replacement_matches_normal_writes_and_rejects_inconsistent_frames_atom
         ("id", json!(ITEM)),
         ("width", json!(1)),
         ("children", json!([])),
-        ("children", json!([[ITEM, "bad"]])),
+        ("children", json!([format!("{ITEM}bad")])),
+        ("children", json!(["short"])),
     ] {
         let mut invalid = packed.clone();
         invalid["shapes"][0][field] = value;
@@ -971,4 +972,359 @@ fn viewport_prediction_orders_intersections_and_bounds_speculation() {
     for ms in [f64::NAN, 0., -1., 201.] {
         assert!(predict(-30., 0., 100., ms, &sizes).is_empty());
     }
+}
+
+#[test]
+fn structural_plans_are_versioned_and_cannot_cross_ownership_or_lock_boundaries() {
+    let mut input = projection(12);
+    let item = input["shapes"][0]["children"][0].clone();
+    let other = "11223344-1234-4888-9555-123456789011";
+    input["shapes"][0]["children"]
+        .as_array_mut()
+        .unwrap()
+        .push(item);
+    input["shapes"][0]["children"][1]["id"] = json!(other);
+    let selected = json!([ITEM]).to_string();
+    let front = r#"{"type":"front"}"#;
+    let mut store = Store::open(&input.to_string(), 12).unwrap();
+    let version = store.version();
+    let plan = store.plan_edit(&version, &selected, front).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&plan).unwrap(),
+        json!([[FRAME, [1, 0]]])
+    );
+    assert_eq!(
+        store.plan_edit(&version, &json!([FRAME, ITEM]).to_string(), front),
+        Err(Error::InvalidBatch)
+    );
+    let position = store
+        .plan_edit(
+            &version,
+            &selected,
+            r#"{"type":"arrange","axis":"horizontal","alignment":"center"}"#,
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Vec<f64>>(&position).unwrap(),
+        vec![114.]
+    );
+    assert!(!store.can_undo());
+    input["shapes"][0]["locked"] = json!(true);
+    store.replace(&version, &input.to_string(), 13).unwrap();
+    assert_eq!(
+        store.plan_edit(&version, &selected, front),
+        Err(Error::StaleVersion)
+    );
+    assert_eq!(
+        store.plan_edit(&store.version(), &selected, front),
+        Err(Error::InvalidBatch)
+    );
+}
+
+#[test]
+fn nested_scroll_targets_and_conditional_links_follow_their_scope() {
+    let layers = json!([
+        {"id":"main","frame":true,"component":"main","instance":false,"links":{
+            "flowStart":"Invalid","interactions":[{"actions":[{"branches":[{"actions":[
+                {"action":"scrollTo","destination":"inner"},
+                {"action":"scrollTo","destination":"different"},
+                {"action":"navigate","destination":"gone"}
+            ]}]}]}]}},
+        {"id":"nested","frame":true,"instance":true,"parent":0},
+        {"id":"inner","frame":false,"instance":false,"parent":1},
+        {"id":"different","frame":true,"instance":false}
+    ]);
+    let patches =
+        super::links::reconcile(&layers.to_string(), [("gone", true)].into_iter()).unwrap();
+    let changes: Value = serde_json::from_str(&patches).unwrap();
+    assert_eq!(changes[0][0], "main");
+    assert!(changes[0][1]["flowStart"].is_null());
+    assert_eq!(
+        changes[0][1]["interactions"][0]["actions"][0]["branches"][0]["actions"],
+        json!([{"action":"scrollTo","destination":"inner"}])
+    );
+}
+
+#[test]
+fn rich_paste_and_typing_share_utf16_boundaries_but_keep_distinct_styles() {
+    let run = json!({"start":0,"end":2,"styleId":ITEM,"style":{"textLink":"https://example.org","fontWeight":700}});
+    let runs = [run];
+    let typed = super::text::splice(
+        3,
+        [2, 2, 4],
+        &runs,
+        None,
+        Some(&json!({"fontStyle":"italic"})),
+    )
+    .unwrap();
+    assert_eq!(typed[1]["overrides"], json!(["fontStyle"]));
+    assert_eq!(
+        typed[1]["style"],
+        json!({"fontWeight":700, "fontStyle":"italic"})
+    );
+    let plain = super::text::splice(3, [2, 2, 4], &runs, Some(&[]), None).unwrap();
+    assert_eq!(plain, runs);
+    let pasted = super::text::splice(3, [1, 2, 3], &runs, Some(&runs), None).unwrap();
+    assert_eq!(pasted.len(), 1);
+    assert_eq!(pasted[0]["end"], 3);
+    assert!(super::text::splice(3, [1, 2, 2], &runs, Some(&runs), None).is_err());
+    assert_eq!(super::text::replacement("A😀B", "A😃B"), [1, 3, 3]);
+}
+
+#[test]
+fn insertion_and_position_plans_observe_world_placement_and_current_dependencies() {
+    let mut input = projection(30);
+    let mut store = Store::open(&input.to_string(), ()).unwrap();
+    assert!(store.independent_positions());
+    let target = |store: &Store<()>| {
+        store
+            .plan_edit(
+                &store.version(),
+                "[]",
+                r#"{"type":"insert","center":[120,-15]}"#,
+            )
+            .unwrap()
+    };
+    assert_eq!(target(&store), json!(FRAME).to_string());
+    let positions = store
+        .plan_edit(
+            &store.version(),
+            &json!([FRAME]).to_string(),
+            r#"{"type":"sizes","sizes":[[100,100],[240,180]]}"#,
+        )
+        .unwrap();
+    let variants: Vec<[f64; 5]> = serde_json::from_str(&positions).unwrap();
+    assert_eq!(
+        variants,
+        [[280., 0., 12.5, 100., 75.], [420., 0., 0., 240., 180.]]
+    );
+    input["shapes"][0]["rotation"] = json!(0);
+    input["shapes"][0]["autoLayout"] = json!({
+        "direction":"horizontal","gap":0,"align":"start","justify":"start",
+        "width":"fixed","height":"fixed","padding":{"left":0,"top":0,"right":0,"bottom":0}
+    });
+    store
+        .replace(&store.version(), &input.to_string(), ())
+        .unwrap();
+    assert_eq!(target(&store), "null");
+    assert!(!store.independent_positions());
+}
+
+#[test]
+fn mode_invalidation_checks_the_base_and_stops_at_absolute_children() {
+    let mut input = projection(10);
+    input["shapes"][0]["autoLayout"] = json!({
+        "direction":"horizontal","gap":0,"align":"start","justify":"start",
+        "width":"fixed","height":"fixed","padding":{"left":0,"top":0,"right":0,"bottom":0}
+    });
+    let mut store = Store::open(&input.to_string(), ()).unwrap();
+    let base = store.version();
+    assert_eq!(store.mode_layout(&base, &[1, 1]).unwrap(), [1, 0]);
+    assert_eq!(
+        store.mode_routes(&base, &[], &[1.]),
+        Err(Error::InvalidBatch)
+    );
+    input["shapes"][0]["children"][0]["layoutPositioning"] = json!("absolute");
+    store.replace(&base, &input.to_string(), ()).unwrap();
+    assert_eq!(store.mode_layout(&base, &[1]), Err(Error::StaleVersion));
+    assert_eq!(store.mode_layout(&store.version(), &[1]).unwrap(), [1]);
+    assert_eq!(store.mode_routes(&base, &[], &[]), Err(Error::StaleVersion));
+}
+
+#[test]
+fn mode_plans_follow_subscribers_but_respect_pinned_instance_modes() {
+    let mut input = projection(10);
+    let other = "11223344-1234-4888-9555-123456789011";
+    let pinned = "11223344-1234-4888-9555-123456789010";
+    let children = input["shapes"][0]["children"].as_array_mut().unwrap();
+    let mut copy = children[0].clone();
+    copy["sourceId"] = json!(ITEM);
+    copy["id"] = json!(other);
+    children.push(copy.clone());
+    copy["id"] = json!(pinned);
+    copy["overrides"] = json!(["variableModes:theme"]);
+    children.push(copy);
+    let store = Store::open(&input.to_string(), ()).unwrap();
+    let plan = |ids: Value| -> Value {
+        let result = store
+            .mode_plan(&store.version(), &ids.to_string(), &[2, 3], "theme", "dark")
+            .unwrap();
+        serde_json::from_str(&result).unwrap()
+    };
+    let inherited = plan(json!([ITEM]));
+    assert_eq!(inherited["edits"], json!([[1, false], [2, false]]));
+    assert_eq!(inherited["active"], json!([1, 0, 2]));
+    assert_eq!(plan(json!([other]))["edits"], json!([[2, true]]));
+    assert_eq!(plan(json!([pinned]))["edits"], json!([[3, false]]));
+    assert_eq!(
+        store.mode_plan(&store.version(), "[]", &[99], "theme", "dark"),
+        Err(Error::InvalidOwnership)
+    );
+}
+
+#[test]
+fn imported_layout_and_motion_are_checked_before_a_root_is_published() {
+    let mut input = projection(1);
+    let mut store = Store::open(&input.to_string(), ()).unwrap();
+    let version = store.version();
+    for (field, bad) in [
+        ("autoLayout", json!({"direction":"horizontal"})),
+        ("sizeLimits", json!({"minWidth":100,"maxWidth":80})),
+        ("gridCell", json!({"columnSpan":0})),
+        ("scene", json!({"duration":200,"sourceStart":600000})),
+        ("motion", json!({"duration":1,"loop":false,"keyframes":[]})),
+    ] {
+        input["shapes"][0][field] = bad;
+        assert!(store.replace(&version, &input.to_string(), ()).is_err());
+        assert_eq!(version, store.version());
+        input["shapes"][0].as_object_mut().unwrap().remove(field);
+    }
+}
+
+#[test]
+fn text_layer_respects_relative_distances_and_tracks_only_scaled_overrides() {
+    let runs = json!([{"start":0, "end":4, "styleId":"body", "style":{
+        "fontSize":30, "lineHeight":120, "lineHeightUnit":"percent","letterSpacing":2
+    }}]);
+    let scaled =
+        super::text::layer(&json!({"base":{"fontSize":24}, "runs":runs,"scale":2})).unwrap();
+    assert_eq!(scaled["fontSize"].as_f64(), Some(48.));
+    let run = &scaled["textRuns"][0];
+    assert_eq!(run["style"]["lineHeight"], 120);
+    assert_eq!(run["overrides"], json!(["fontSize", "letterSpacing"]));
+    let switched = super::text::layer(&json!({"base":{"fontSize":24}, "runs":runs,
+        "patch":{"lineHeightUnit":"px"}}))
+    .unwrap();
+    assert_eq!(
+        switched["textRuns"][0]["style"]["lineHeight"].as_f64(),
+        Some(36.)
+    );
+    assert_eq!(
+        switched["textRuns"][0]["overrides"],
+        json!(["lineHeightUnit"])
+    );
+}
+
+#[test]
+fn selection_uses_committed_owners_and_rejects_a_stale_plan() {
+    let mut editor = Store::open(&projection(30).to_string(), 0).unwrap();
+    let base = editor.version();
+    let selection = json!([ITEM, FRAME]).to_string();
+    let plan: Value =
+        serde_json::from_str(&editor.selection_plan(&base, &selection).unwrap()).unwrap();
+    assert_eq!(plan["editable"], json!([0]));
+    assert_eq!(plan["group"], false);
+    let mut locked = projection(30);
+    locked["shapes"][0]["locked"] = true.into();
+    editor.replace(&base, &locked.to_string(), 1).unwrap();
+    assert_eq!(
+        editor.selection_plan(&base, &selection),
+        Err(Error::StaleVersion)
+    );
+    let plan: Value = serde_json::from_str(
+        &editor
+            .selection_plan(&editor.version(), &selection)
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(plan["editable"], json!([]));
+}
+
+#[test]
+fn scales_child_coordinates_and_keyframes_without_moving_the_selection_center() {
+    let mut rows = [
+        10., 10., 20., 20., 0., 0., 2., 0., 50., 50., 20., 20., 0., 2., 0., 0., 2., 3., 4., 5., 0.,
+        1., 1., 0., 5., 6., 4., 5., 0., 3., 0., 0.,
+    ];
+    super::transform(&mut rows, &[2.]).unwrap();
+    assert_eq!(rows[..8], [0., 0., 40., 40., 0., 0., 4., 2.]);
+    assert_eq!(rows[8..10], [80., 80.]);
+    assert_eq!(rows[16..20], [4., 6., 8., 10.]);
+    assert_eq!(rows[24..26], [10., 12.]);
+    assert!(super::transform(&mut rows, &[0.]).is_err());
+}
+
+#[test]
+fn text_runs_must_follow_ordered_utf16_boundaries() {
+    let mut input = json!({"text":"a🦀b","fields":["fontSize"],"properties":{"textRuns":[
+        {"start":1,"end":3,"style":{"fontFeatures":{"liga":1}},"styleId":ITEM,"overrides":["fontSize"]},
+        {"start":3,"end":4,"style":{"fontWeight":500}}
+    ]}});
+    assert!(super::valid_record("text", &input));
+    for end in [1, 2, 4, 5] {
+        input["properties"]["textRuns"][0]["end"] = end.into();
+        assert!(!super::valid_record("text", &input));
+    }
+    assert!(!super::valid_record(
+        "style",
+        &json!({"fontFeatures":{"liga":-1}})
+    ));
+}
+
+#[test]
+fn resources_check_all_modes_and_subscribers_but_allow_missing_publications() {
+    let mut input = json!({"catalog":{
+        "libraries":[],"styles":[],
+        "collections":[{"id":DOC,"name":"Theme","defaultMode":FRAME,"modes":[
+            {"id":FRAME,"name":"Light"},{"id":ART,"name":"Dark"}
+        ]}],
+        "variables":[{"id":ITEM,"name":"gap","type":"number","collectionId":DOC,"values":{FRAME:10, ART:{"alias":ART}}}]
+    },"types":{"width":"number","visible":"boolean"},"subscribers":[{"bindings":{"width":ITEM}}]});
+    assert!(super::valid_record("catalog", &input));
+    input["subscribers"][0]["bindings"] = json!({"visible":ITEM});
+    assert!(!super::valid_record("catalog", &input));
+    input["subscribers"] = json!([]);
+    input["catalog"]["variables"][0]["values"][ART]["alias"] = ITEM.into();
+    assert!(!super::valid_record("catalog", &input));
+}
+
+#[test]
+fn imported_actions_normalize_legacy_steps_and_reject_invalid_transitions() {
+    let mut input = json!({"kind":"frame","interactions":[{"id":ITEM,"trigger":"click","action":"navigate","destination":FRAME,
+        "transition":{"type":"instant","direction":"left","easing":"linear","duration":300}}]});
+    let legacy = super::read_interactions(input.clone()).unwrap();
+    assert_eq!(
+        legacy["interactions"][0]["actions"][0]["destination"],
+        FRAME
+    );
+    assert!(legacy["interactions"][0].get("destination").is_none());
+    input["interactions"][0]["transition"]["type"] = "scroll".into();
+    assert!(super::read_interactions(input).is_none());
+    let layers = json!([{"id":FRAME,"frame":true,"instance":false,"links":legacy},
+        {"id":ITEM,"parent":0,"frame":false,"instance":false}]);
+    assert!(!super::invalid_links(&layers.to_string(), "{}"));
+    let mut invalid = layers;
+    invalid[0]["links"]["interactions"][0]["actions"][0]["destination"] = ITEM.into();
+    assert!(super::invalid_links(&invalid.to_string(), "{}"));
+}
+
+#[test]
+fn document_metadata_retires_modes_and_checks_media_ownership() {
+    let header = json!({"document":{"documentId":DOC,"schemaVersion":2,"artifactOrder":[ART]},"artifact":{"kind":"composition","mode":"sites"}});
+    assert_eq!(super::mode(&header), "design");
+    let hash = "a".repeat(64);
+    let mut input = json!({"assets":{ART:{"id":ART,"name":"clip","versions":[
+        {"id":ITEM,"sha256":hash,"path":format!("assets/{hash}"),"mediaType":"image/png","width":10,"height":20}
+    ]}},"images":[[ART,ITEM]]});
+    assert_eq!(super::assets(&input), Some("ok"));
+    input["images"][0][0] = DOC.into();
+    assert_eq!(super::assets(&input), Some("reference"));
+    input["assets"][ART]["versions"][0]["path"] = "assets/invalid".into();
+    assert_eq!(super::assets(&input), Some("version"));
+}
+
+#[test]
+fn literal_text_edits_detach_bindings_without_pinning_measured_dimensions() {
+    let patch = super::command(&json!({
+        "type":"edit","kind":"text","bindings":{"text":ITEM,"visible":FRAME},
+        "styleBindings":{"text":ART},"styles":{"text":["fontWeight"]},
+        "properties":["text"],"fields":["width","height","fontWeight","text"],"overrides":["text"]
+    }))
+    .unwrap();
+    assert_eq!(patch["bindings"], json!({"visible":FRAME}));
+    assert_eq!(patch["styleBindings"], json!({}));
+    assert_eq!(
+        patch["overrides"],
+        json!(["text", "fontWeight", "bindings:text", "styleBindings:text"])
+    );
 }
