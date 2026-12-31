@@ -5,7 +5,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { privateChatOrigin } from '../../../../platform/cloud/common/cloud.js';
 import { shareId } from '../../../../platform/share/common/shareProtocol.js';
-import type { ISavedShare } from '../common/share.js';
+import type { ISavedShare } from './share.js';
 
 const store = 'shares';
 

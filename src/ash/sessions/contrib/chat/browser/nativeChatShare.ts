@@ -15,15 +15,14 @@ import { LocalChatSessionUri } from '../../../../workbench/contrib/chat/common/m
 import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { share } from '../../share/browser/shareActions.js';
-import type { IShareSource } from '../../share/browser/share.js';
-import { IShareService } from '../../share/common/share.js';
+import { IShareLinkService, type IShareSource } from '../../share/browser/share.js';
 
 const encoder = new TextEncoder();
 
 /** Prepare the selected branch once so the shared snapshot matches the preview. */
 export class NativeChatShare extends Disposable {
 	constructor(
-		@IShareService private readonly shares: IShareService,
+		@IShareLinkService private readonly shares: IShareLinkService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IChatService private readonly chat: IChatService,
 		@IChatSessionNavigationService private readonly navigation: IChatSessionNavigationService,

@@ -24,6 +24,11 @@ import { IEditorService } from '../../../../services/editor/common/editorService
 import { IWorkingCopyService } from '../../../../services/workingCopy/common/workingCopyService.js';
 import { setNlsMessages } from '../../../../../nls.js';
 import { productLanguagePackCatalogs } from '../../../../services/localization/common/localizationCatalogs.js';
+import { IContextKeyService, ContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
+import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../../common/contributions.js';
+import { IShareService } from '../../../share/common/share.js';
+import { ShareService } from '../../../share/browser/shareService.js';
+import '../../../share/browser/share.contribution.js';
 import '../../browser/github.contribution.js';
 
 const remote: GitHubRemoteRepository = { repository: { host: 'github.com', owner: 'alice', name: 'test' }, description: null, stars: 1, private: true, defaultBranch: 'main', htmlUrl: 'https://github.com/alice/test', cloneUrl: 'https://github.com/alice/test.git', sshUrl: 'git@github.com:alice/test.git' };
@@ -64,7 +69,11 @@ function setup(resources: DisposableStore) {
 	services.registerInstance(IOpenerService, { open: async () => true } as unknown as IOpenerService);
 	services.registerInstance(IClipboardService, { writeText: async (text: string) => { copied = text; } } as IClipboardService);
 	services.registerInstance(IEditorService, { activeEditor: { resource: URI.file('/workspace/src/a.ts') } } as IEditorService);
-	services.registerInstance(ICodeEditorService, { getFocusedCodeEditor: () => ({ getModel: () => ({ uri: URI.file('/workspace/src/a.ts') }), getSelection: () => ({ startLineNumber: 2, endLineNumber: 5, endColumn: 1 }) }), getActiveCodeEditor: () => null } as unknown as ICodeEditorService);
+	const editor = {
+		getModel: () => ({ uri: URI.file('/workspace/src/a.ts'), getLanguageId: () => 'typescript' }),
+		getSelection: () => ({ startLineNumber: 2, endLineNumber: 5, endColumn: 1 }),
+	};
+	services.registerInstance(ICodeEditorService, { getFocusedCodeEditor: () => editor, getActiveCodeEditor: () => editor } as unknown as ICodeEditorService);
 	services.registerInstance(IWorkingCopyService, { get: () => [] } as unknown as IWorkingCopyService);
 	services.registerInstance(IFileService, { stat: async () => ({ kind: FileKind.File }) } as unknown as IFileService);
 	services.registerInstance(ICommandService, {
@@ -135,6 +144,27 @@ test('repository search selection feeds the default branch and selected protocol
 	await fixture.run('github.clone');
 	assert.deepEqual(fixture.requests, [{ id: 'git.clone', args: [remote.sshUrl, 'main', 'account'] }]);
 	assert.deepEqual(fixture.pickerTitles, ['Search GitHub repositories or paste a repository URL', 'Choose a branch to clone']);
+});
+
+test('Workbench Share copies a vscode.dev link for the original selection and unregisters with the window', async () => {
+	using resources = new DisposableStore();
+	const fixture = setup(resources);
+	const { services } = fixture;
+	services.registerInstance(IContextKeyService, resources.add(new ContextKeyService()));
+	services.registerSingleton(IShareService, () => services.createInstance(ShareService));
+	using host = WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['workbench.contrib.github.share']);
+	await host.advance(WorkbenchPhase.BlockRestore);
+	await fixture.run('workbench.action.share');
+	assert.deepEqual(fixture.links, [{
+		repository: remote.repository, reference: 'remote-feature', referenceKind: 'branch', target: 'vscodeDev',
+		path: 'src/a.ts', pathKind: 'file', lines: { start: 2, end: 4 },
+	}]);
+	assert.equal(fixture.copied(), 'https://github.com/alice/test/shared');
+	await fixture.run('workbench.action.share', URI.file('/workspace/src/b.ts'));
+	assert.equal(fixture.links[1]?.lines, undefined);
+	host.dispose();
+	await fixture.run('workbench.action.share');
+	assert.equal(fixture.links.length, 2);
 });
 
 test('sharing prefers the tracked GitHub remote and uses the displayed selection with an exclusive end line', async () => {

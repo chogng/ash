@@ -1,20 +1,17 @@
 import './githubPlugin.contribution.js';
 import { IExtensionHostService } from '../../../services/extensionHost/common/extensionHostService.js';
 import { IExtensionService } from '../../../services/extensions/common/extensionService.js';
-import { FileKind, IFileService } from '../../../../platform/files/common/files.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
-import { extUri } from '../../../../base/common/resources.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { ICodeEditorService } from '../../../../editor/browser/services/codeEditorService.js';
-import { IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
 import type { GitHubAccount, GitHubRemoteRepository, GitHubRepositoryVisibility } from '../../../../platform/github/common/githubService.js';
 import { URI } from '../../../../base/common/uri.js';
 import { getErrorMessage } from '../../../../base/common/errors.js';
-import { CancellationTokenSource, type CancellationToken } from '../../../../base/common/cancellation.js';
+import { CancellationTokenSource, CancellationToken } from '../../../../base/common/cancellation.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { IAccountService } from '../../../../platform/accounts/common/accountService.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -33,16 +30,19 @@ import { AccessibleViewRegistry } from '../../../../platform/accessibility/brows
 import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
-import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { registerEditorPane } from '../../../browser/editor.js';
 import { EditorPaneMatch } from '../../../browser/parts/editor/editorPane.js';
 import { IEditorPart } from '../../../browser/parts/editor/editorPart.js';
+import { registerWorkbenchContribution, WorkbenchPhase } from '../../../common/contributions.js';
+import { IShareService } from '../../share/common/share.js';
+import { createGitHubShareLink, VscodeDevShareProvider } from './shareProviders.js';
 import { ActiveEditorContext } from '../../../common/contextkeys.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { GitHubEditor, githubEditorId } from './githubEditor.js';
 import { GitHubReviewModel, IGitHubReviewModel } from './githubReviewModel.js';
-import { githubRemotes, isGitHubBranchProtected, type LocalRepository, readLocalRepositories } from '../../../services/github/common/localRepository.js';
+import { isGitHubBranchProtected, type LocalRepository, readLocalRepositories } from '../../../services/github/common/localRepository.js';
 
 /** Workspace repository search is transient; the GitHub editor keeps account and review state. */
 class GitHubQuickAccessProvider extends PickerQuickAccessProvider<IPickerQuickAccessItem> {
@@ -437,6 +437,9 @@ registerAction2(class PublishGitHubRepository extends Action2 {
 	}
 });
 
+registerWorkbenchContribution('workbench.contrib.github.share', WorkbenchPhase.BlockRestore, accessor =>
+	accessor.get(IShareService).registerShareProvider(accessor.get(IInstantiationService).createInstance(VscodeDevShareProvider)));
+
 for (const action of [
 	{ id: 'github.copyVscodeDevLink', title: localize2('github.share.dev', 'Copy vscode.dev Link'), target: 'vscodeDev' as const, permalink: false, open: false },
 	{ id: 'github.copyVscodeDevLinkFile', title: localize2('github.share.dev', 'Copy vscode.dev Link'), target: 'vscodeDev' as const, permalink: false, open: false },
@@ -451,61 +454,14 @@ for (const action of [
 	registerAction2(class GitHubShareAction extends Action2 {
 		constructor() { super({ id: action.id, title: action.title, f1: !withoutRange, menu }); }
 		override async run(accessor: ServicesAccessor, argument?: unknown): Promise<void> {
-			const gitHost = accessor.get(IExtensionHostService);
-			const extensions = accessor.get(IExtensionService);
-			const commands = accessor.get(ICommandService);
-			const quick = accessor.get(IQuickInputService);
-			const dialogs = accessor.get(IDialogService);
-			const github = accessor.get(IGitHubService);
-			const workingCopies = accessor.get(IWorkingCopyService);
-			const files = accessor.get(IFileService);
 			const clipboard = accessor.get(IClipboardService);
 			const opener = accessor.get(IOpenerService);
 			const notifications = accessor.get(INotificationService);
 			const editor = accessor.get(ICodeEditorService).getFocusedCodeEditor() ?? accessor.get(ICodeEditorService).getActiveCodeEditor();
 			const resource = argument instanceof URI ? argument : accessor.get(IEditorService).activeEditor?.resource;
-			await gitHost.start();
-			await extensions.activateByEvent('onCommand:git.getRepositoryContexts');
-			const repositories = await readLocalRepositories(commands);
-			let checkout = resource ? repositories.filter(repository => extUri.isEqualOrParent(resource, repository.root)).sort((a, b) => b.root.path.length - a.root.path.length)[0] : await githubPick(quick, localize('github.share.checkout', 'Choose a repository to share'), repositories.map(repository => ({ label: repository.label, description: repository.root.fsPath, value: repository })));
-			if (!checkout) throw new Error(localize('github.share.noCheckout', 'Open a file in a Git repository to share a link.'));
-			const remotes = githubRemotes(checkout);
-			if (!remotes.length) {
-				if ((await dialogs.confirm({ message: localize('github.share.publish', 'Publish this repository on GitHub before sharing?') })).confirmed) await commands.executeCommand('github.publish');
-				return;
-			}
-			const remote = remotes.length === 1 || checkout.head.upstream?.name.startsWith(`${remotes[0]!.name}/`) ? remotes[0] : await githubPick(quick, localize('github.share.remote', 'Choose a GitHub remote'), remotes.map(remote => ({ label: remote.name, description: `${remote.identity!.host}/${remote.identity!.owner}/${remote.identity!.repository}`, value: remote })));
-			if (!remote?.identity) return;
-			if (checkout.head.type === 'branch' && !checkout.head.upstream?.name.startsWith(`${remote.name}/`)) {
-				if (!(await dialogs.confirm({ message: localize('github.share.publishBranch', 'Publish the current branch before sharing?') })).confirmed) return;
-				await commands.executeCommand('git.executeRepositoryCommand', checkout.id, { kind: 'publishBranch', remote: remote.name, name: checkout.head.name, branch: checkout.head.name, expectedHead: checkout.head.objectId });
-			} else if ((checkout.head.upstream?.ahead ?? 0) > 0) {
-				if (!(await dialogs.confirm({ message: localize('github.share.push', 'Push local commits before sharing?') })).confirmed) return;
-				await commands.executeCommand('git.push', checkout.id);
-			}
-			checkout = (await readLocalRepositories(commands)).find(repository => repository.id === checkout!.id);
-			if (checkout?.head.upstream && checkout.head.upstream.behind > 0 && !action.permalink) {
-				if (!(await dialogs.confirm({ message: localize('github.share.pull', 'Pull remote commits before sharing a link to the branch?') })).confirmed) return;
-				await commands.executeCommand('git.pull', checkout.id);
-				checkout = (await readLocalRepositories(commands)).find(repository => repository.id === checkout!.id);
-				if (checkout?.head.upstream && checkout.head.upstream.behind > 0) throw new Error(localize('github.share.behind', 'The local branch is still behind the remote. Pull the latest changes before sharing.'));
-			}
-			if (!checkout) return;
-			if (!checkout.head.objectId) throw new Error(localize('github.share.commitRequired', 'Create and publish a commit before sharing a link.'));
-			if (checkout.head.type === 'branch' && (!checkout.head.upstream?.name.startsWith(`${remote.name}/`) || checkout.head.upstream.ahead > 0)) throw new Error(localize('github.share.unpublished', 'The branch still has unpublished commits. Publish or push it before sharing.'));
-			if ((checkout.uncommittedChanges ?? 0) > 0 || resource && workingCopies.get(resource).some(copy => copy.isDirty)) {
-				if (!(await dialogs.confirm({ message: localize('github.share.dirty', 'Copy a link to the committed version?'), detail: localize('github.share.dirtyDetail', 'Local changes are not included. Line numbers may differ from the published file.'), primaryButton: localize('github.share.copyAnyway', 'Continue') })).confirmed) return;
-			}
-			const file = resource && resource.path !== checkout.root.path ? resource.path.slice(checkout.root.path.replace(/\/$/, '').length + 1) : undefined;
-			const directory = resource ? (await files.stat(resource)).kind === FileKind.Directory : false;
-			const selection = !withoutRange && !directory && resource && editor?.getModel()?.uri.toString() === resource.toString() ? editor.getSelection() : undefined;
-			const url = await github.shareLink({
-				repository: { host: remote.identity.host, owner: remote.identity.owner, name: remote.identity.repository },
-				reference: action.permalink || checkout.head.type !== 'branch' ? checkout.head.objectId : checkout.head.upstream!.name.slice(remote.name.length + 1),
-				referenceKind: action.permalink || checkout.head.type !== 'branch' ? 'commit' : 'branch', target: action.target,
-				...(file ? { path: file, pathKind: directory ? 'directory' as const : 'file' as const } : {}),
-				...(file && selection ? { lines: { start: selection.startLineNumber, end: selection.endLineNumber - (selection.endColumn === 1 && selection.endLineNumber > selection.startLineNumber ? 1 : 0) } } : {}),
-			});
+			const selection = !withoutRange && resource && editor?.getModel()?.uri.toString() === resource.toString() ? editor.getSelection() : undefined;
+			const url = await createGitHubShareLink(accessor, action, resource, selection ?? undefined, CancellationToken.None);
+			if (!url) return;
 			if (action.open) await opener.open(url, { openExternal: true });
 			else { await clipboard.writeText(url); notifications.info(localize('github.share.copied', 'Link copied to clipboard.')); }
 		}

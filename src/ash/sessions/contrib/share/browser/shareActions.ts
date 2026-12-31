@@ -1,11 +1,12 @@
+import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { URI } from '../../../../base/common/uri.js';
+import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { IShareService } from '../common/share.js';
-import type { IShareSource, ShareTarget } from './share.js';
-import { showShareDialog } from './shareDialog.js';
+import { IShareService } from '../../../../workbench/contrib/share/common/share.js';
+import { IShareLinkService, type IShareSource, type ShareTarget } from './share.js';
 
 export function runShare(accessor: ServicesAccessor, target?: unknown) {
 	if (!target || typeof target !== 'object') return;
@@ -22,9 +23,14 @@ export function runShare(accessor: ServicesAccessor, target?: unknown) {
 
 export async function share(accessor: ServicesAccessor, source: IShareSource): Promise<void> {
 	const dialogs = accessor.get(IDialogService);
-	const services = accessor.get(IInstantiationService);
+	const shares = accessor.get(IShareService);
+	const links = accessor.get(IShareLinkService);
+	const clipboard = accessor.get(IClipboardService);
 	try {
-		await accessor.get(IShareService).withShareProvider(source, provider => services.invokeFunction(showShareDialog, source, provider));
+		await links.withShareSource(source, async item => {
+			const result = await shares.provideShare(item, CancellationToken.None);
+			if (result && links.getShareSession(item)?.isCurrent()) await clipboard.writeText(result.toString());
+		});
 	} catch (error) {
 		if (!isCancellationError(error)) await dialogs.error(toErrorMessage(error));
 	}

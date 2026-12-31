@@ -22,7 +22,7 @@ import type { ArtifactIdentity } from '../../../../platform/artifactIntegrations
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import type { ISessionArtifactActions, ISessionArtifactChoice } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
-import { IShareService } from '../../share/common/share.js';
+import { IShareLinkService } from '../../share/browser/share.js';
 import { ArtifactCardActions } from './artifactCardActions.js';
 import { resolveArtifactCards, type ArtifactCard } from './artifactCatalog.js';
 
@@ -47,7 +47,7 @@ export class ArtifactSessionBindings extends Disposable implements ISessionArtif
 		@ISessionsManagementService private readonly sessions: ISessionsManagementService,
 		@IStorageService private readonly storage: IStorageService,
 		@ILogService private readonly log: ILogService,
-		@IShareService private readonly shares: IShareService,
+		@IShareLinkService private readonly shares: IShareLinkService,
 	) {
 		super();
 		migrateArtifactSessionBindings(storage);

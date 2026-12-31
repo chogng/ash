@@ -1,5 +1,6 @@
 {
   "ash": {
+    "sessions.share.provider": "分享快照或导出",
     "sessions.share.checking": "正在检查链接…",
     "sessions.share.retry": "重试",
     "sessions.share.copyLink": "复制链接",

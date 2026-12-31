@@ -8,8 +8,8 @@ import { IProfileStorageService } from '../../../../../platform/storage/common/p
 import type { IActionPromptOptions } from '../../../../../platform/dialogs/common/dialogs.js';
 import { ILogService, NullLoggerService } from '../../../../../platform/log/common/log.js';
 import { getActiveArtifactBinding, saveArtifactSessionBinding } from '../../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
-import { IShareService } from '../../../share/common/share.js';
-import { ShareService } from '../../../share/browser/shareService.js';
+import { IShareLinkService } from '../../../share/browser/share.js';
+import { ShareLinkService } from '../../../share/browser/shareLinkService.js';
 import { ArtifactSessionBindings } from '../../../artifact/browser/artifactSessionBindings.js';
 import { reviewSessionDeletion } from '../../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsActions.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
@@ -825,7 +825,7 @@ test('Archiving and restoring keep artifact links and only successful deletion d
 	using current = await fixture('archive');
 	const { services, commands, storage, provider } = current;
 	services.registerInstance(ILogService, new NullLoggerService());
-	services.registerSingleton(IShareService, () => services.createInstance(ShareService));
+	services.registerSingleton(IShareLinkService, () => services.createInstance(ShareLinkService));
 	using bindings = services.createInstance(ArtifactSessionBindings);
 	const target = { sessionId: 'first', threadId: 'first-root', kind: 'docs' as const, resource: URI.file('/project/report.docx') };
 	await saveArtifactSessionBinding(storage, target);

@@ -19,7 +19,7 @@ import { IChatSessionNavigationService } from '../../../../workbench/services/ch
 import { ILifecycleService } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
 import type { ArtifactIdentity } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
 import { handoffArtifactToCodeCommand } from '../common/artifactWorkspace.js';
-import { IShareService } from '../../share/common/share.js';
+import { IShareLinkService } from '../../share/browser/share.js';
 import { IArtifactPinService } from './artifactPinService.js';
 
 export const artifactCommands = {
@@ -79,7 +79,7 @@ export class ArtifactTitleActions {
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@IDialogService private readonly dialogs: IDialogService,
 		@IArtifactPinService private readonly pins: IArtifactPinService,
-		@IShareService private readonly shares: IShareService,
+		@IShareLinkService private readonly shares: IShareLinkService,
 	) {
 		this.onDidChangeHandoffAvailability = Event.any(
 			listener => contextKeys.onDidChangeContext(event => {

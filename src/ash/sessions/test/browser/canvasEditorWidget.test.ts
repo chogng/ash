@@ -132,8 +132,8 @@ const { ArtifactPinService, IArtifactPinService } = await import('../../contrib/
 const { BrowserAuxiliaryWindowService, IAuxiliaryWindowService } = await import('../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js');
 const { IEditorPart } = await import('../../../workbench/browser/parts/editor/editorPart.js');
 await import('../../contrib/library/browser/library.contribution.js');
-const { IShareService } = await import('../../contrib/share/common/share.js');
-const { ShareService } = await import('../../contrib/share/browser/shareService.js');
+const { IShareLinkService } = await import('../../contrib/share/browser/share.js');
+const { ShareLinkService } = await import('../../contrib/share/browser/shareLinkService.js');
 await import('../../contrib/artifact/browser/artifact.contribution.js');
 await import('../../contrib/docs/browser/docsArtifactCatalog.js');
 const { DesignPropertiesViewPane } = await import('../../contrib/design/browser/design.contribution.js');
@@ -163,7 +163,7 @@ services.registerInstance(IContextKeyService, contextKeys);
 services.registerInstance(IMenuService, services.createInstance(MenuService));
 services.registerSingleton(IWorkingCopyService, () => services.createInstance(BrowserWorkingCopyService));
 services.registerInstance(IConfigurationService, configuration);
-services.registerSingleton(IShareService, () => services.createInstance(ShareService));
+services.registerSingleton(IShareLinkService, () => services.createInstance(ShareLinkService));
 services.registerInstance(IThemeService, theme);
 services.registerInstance(IWorkspaceContextService, new TestWorkspaceService({ id: 'design-test', folders: [] }));
 const designStorage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: generateUuid(), flushInterval: 0 });
@@ -8075,9 +8075,9 @@ test('Session artifact actions skip shared links and recovery backups, and use t
 	assert.ok(await canvas.flushAutoSave());
 	await f.bind({ ...owner, resource: canvas.resource, kind: 'slides' });
 	let shared = true;
-	f.child.registerInstance(IShareService, {
+	f.child.registerInstance(IShareLinkService, {
 		getShareLink: async () => shared ? { id: 'link' } : undefined,
-	} as unknown as import('../../contrib/share/common/share.js').IShareService);
+	} as unknown as import('../../contrib/share/browser/share.js').IShareLinkService);
 	using actions = f.start();
 	assert.equal(await actions.prepare(['chat'], 'archive'), undefined);
 	assert.equal(await actions.prepare(['chat'], 'delete'), undefined);

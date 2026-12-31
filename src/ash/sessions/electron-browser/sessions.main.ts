@@ -430,6 +430,7 @@ export async function main(
 					'sessions.libraryView',
 					'sessions.contrib.titleBarWidget',
 					'sessions.titlebar.breadcrumbs',
+					'sessions.contrib.share',
 					'sessions.contrib.titleBarShare',
 					'sessions.contrib.discussions',
 					'workbench.contrib.sessionsMouseNavigation',

@@ -4,7 +4,7 @@ import { localize } from '../../../../nls.js';
 import { privateChatOrigin } from '../../../../platform/cloud/common/cloud.js';
 import { buildPrivateShareLink } from '../../../../platform/share/common/shareLink.js';
 import { shareModeHeader, shareProtocolHeader, shareReaderHeader, shareVersion } from '../../../../platform/share/common/shareProtocol.js';
-import type { IShareLink, ISharePayload } from '../common/share.js';
+import type { IShareLink, ISharePayload } from './share.js';
 import type { IShareHandle, IShareState } from './shareStorage.js';
 
 const encoder = new TextEncoder();

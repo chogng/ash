@@ -1,5 +1,7 @@
 # Ash Share
 
+[Workbench Share](../../src/ash/workbench/contrib/share/common/share.ts) matches registered providers against a resource URI and optional editor selection. Each window owns its registrations. The IDE registers the GitHub link provider. Sessions registers a [snapshot provider](../../src/ash/sessions/contrib/share/browser/shareProvider.ts) and keeps previews, export actions and publication credentials local. Only the selected provider handles the share request.
+
 The [Share command](../../src/ash/sessions/contrib/share/browser/shareActions.ts) opens a preview. **Create and copy link** shares that version. **Copy link** reuses the address. Editing, autosaving, opening Share and exporting files keep work local. New links expire after seven days unless the owner chooses a different duration or **No expiration**.
 
 ## Content

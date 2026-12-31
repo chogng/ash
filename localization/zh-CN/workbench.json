@@ -1,5 +1,9 @@
 {
   "ash": {
+    "share.action": "分享…",
+    "share.choose": "选择分享 {0} 的方式",
+    "share.textCopied": "文本已复制到剪贴板。",
+    "share.linkCopied": "链接已复制到剪贴板。",
     "automations.workflowUnavailable": "当前宿主不支持向此目标定时投递。",
     "automations.deliveryReceived": "任务已投递。打开聊天可查看进度和结果。",
     "workflow.stepConflict": "后续任务已存在或结果发生变化，请查看最新任务后再操作。",

@@ -1,8 +1,7 @@
 import { ArtifactTitleActions, type ArtifactTitleTarget } from './artifactTitleActions.js';
 import { autorun, observableValue } from '../../../../base/common/observable.js';
 import { MenuEntryActionViewItem, SubmenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
-import { IShareService } from '../../share/common/share.js';
-import { type IShareSource, shareCommand } from '../../share/browser/share.js';
+import { IShareLinkService, type IShareSource, shareCommand } from '../../share/browser/share.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import './artifactEditorToolbar.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
@@ -80,7 +79,7 @@ export class ArtifactEditorToolbar extends Disposable {
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IAccessibilityService private readonly accessibility: IAccessibilityService,
 		@IHoverService hoverService: IHoverService,
-		@IShareService shares: IShareService,
+		@IShareLinkService shares: IShareLinkService,
 	) {
 		super();
 		this.domNode = container ?? h(document, 'header');

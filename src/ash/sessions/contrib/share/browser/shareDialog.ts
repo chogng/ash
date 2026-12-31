@@ -4,6 +4,7 @@ import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { appendDropdownIndicator, DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import type { IAction } from '../../../../base/common/actions.js';
+import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import type { Icon } from '../../../../base/common/icon.js';
@@ -24,8 +25,7 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { OpenSettingsCommandId } from '../../../../workbench/contrib/preferences/common/preferences.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
-import type { IShareLink, IShareProvider } from '../common/share.js';
-import { type IShareSource, shareCommand } from './share.js';
+import { type IShareLink, type IShareSession, shareCommand } from './share.js';
 import './media/shareDialog.css';
 
 const defaultDuration = shareDefaultDays * 86400;
@@ -41,7 +41,8 @@ function durations() {
 }
 
 /** Inspecting the draft and exporting files never create or update a public copy. */
-export async function showShareDialog(accessor: ServicesAccessor, source: IShareSource, provider: IShareProvider): Promise<void> {
+export async function showShareDialog(accessor: ServicesAccessor, links: IShareSession, token: CancellationToken): Promise<void> {
+	const { source } = links;
 	const commands = accessor.get(ICommandService);
 	let connect = false;
 	const dialogs = accessor.get(IDialogService);
@@ -53,7 +54,7 @@ export async function showShareDialog(accessor: ServicesAccessor, source: IShare
 	const document = container.ownerDocument;
 	const navigator = getWindow(container).navigator;
 	const { title } = source;
-	const current = () => provider.isCurrent();
+	const current = () => !token.isCancellationRequested && links.isCurrent();
 	const canRender = () => source.canRender?.() ?? true;
 	let link: IShareLink | undefined;
 	let resolved = false;
@@ -92,7 +93,7 @@ export async function showShareDialog(accessor: ServicesAccessor, source: IShare
 	resources.add(new DropdownMenu(duration.element, () => Array.from(options, ([value, label]) => ({
 		id: 'sessions.share.duration.' + value, label, enabled: true, tooltip: '', checked: link ? !link.expiresAt && value === 0 : value === seconds,
 		run: () => perform(async () => {
-			if (link) link = await provider.setExpiration(link, value);
+			if (link) link = await links.setExpiration(link, value);
 			else seconds = value;
 		}),
 	})), menus));
@@ -108,14 +109,14 @@ export async function showShareDialog(accessor: ServicesAccessor, source: IShare
 	}) : undefined;
 	const manage = h(document, 'div', { className: 'ash-share-manage' });
 	const update = button(manage, localize('sessions.share.update', 'Update shared copy'), Lxicon.refresh, async () => {
-		if (!link || !provider.update || !canRender()) return;
+		if (!link || !links.update || !canRender()) return;
 		const { confirmed } = await dialogs.confirm({
 			custom: true, message: localize('sessions.share.confirmUpdate', 'Update the shared copy?'),
 			detail: localize('sessions.share.updateDetail', 'The current version will replace the public copy. The link and expiration stay the same.'),
 			primaryButton: localize('sessions.share.updateNow', 'Update'),
 		});
 		if (!confirmed || !current()) return;
-		const updated = await provider.update(link);
+		const updated = await links.update(link);
 		if (!updated) return;
 		link = updated;
 		feedback.textContent = localize('sessions.share.updated', 'Shared copy updated.');
@@ -129,9 +130,9 @@ export async function showShareDialog(accessor: ServicesAccessor, source: IShare
 			primaryButton: stopLabel,
 		});
 		if (!confirmed || !current()) return;
-		await provider.stopSharing(link);
+		await links.stopSharing(link);
 		link = undefined;
-		if (!provider.update) {
+		if (!links.update) {
 			closeAfterAction = true;
 			return;
 		}
@@ -156,15 +157,15 @@ export async function showShareDialog(accessor: ServicesAccessor, source: IShare
 			},
 		})), menus));
 	}
-	const create = provider.configured ? localize('sessions.share.create', 'Create and copy link') : localize('sessions.cloud.connect', 'Connect to Ash Cloud');
+	const create = links.configured ? localize('sessions.share.create', 'Create and copy link') : localize('sessions.cloud.connect', 'Connect to Ash Cloud');
 	const primary = button(footer, create, Lxicon.link, async () => {
-		if (!provider.configured) {
+		if (!links.configured) {
 			connect = closeAfterAction = true;
 			return;
 		}
 		if (!resolved) return loadLink();
 		if (link?.expiresAt && link.expiresAt <= Date.now()) {
-			link = await provider.getShareLink();
+			link = await links.getShareLink();
 			if (!link) {
 				feedback.textContent = localize('sessions.share.expired', 'This link has expired. Share again to create a new link.');
 				return;
@@ -172,7 +173,7 @@ export async function showShareDialog(accessor: ServicesAccessor, source: IShare
 		}
 		if (!link) {
 			primary.label = localize('sessions.share.creating', 'Creating link…');
-			link = await provider.provideShare(seconds);
+			link = await links.createLink(seconds);
 		}
 		if (!link || !current()) return;
 		await clipboard.writeText(link.url);
@@ -192,7 +193,7 @@ export async function showShareDialog(accessor: ServicesAccessor, source: IShare
 		expiry.hidden = url.hidden = manage.hidden = true;
 		audience.textContent = localize('sessions.share.checking', 'Checking link…');
 		try {
-			link = await provider.getShareLink();
+			link = await links.getShareLink();
 			resolved = true;
 		} catch (error) {
 			if (controller.signal.aborted) return;
@@ -207,7 +208,7 @@ export async function showShareDialog(accessor: ServicesAccessor, source: IShare
 
 	function refresh() {
 		if (!resolved) return;
-		if (!provider.configured) {
+		if (!links.configured) {
 			audience.textContent = create;
 			detail.textContent = localize('sessions.cloud.setup', 'Choose a server in Settings before creating a share link.');
 			primary.enabled = true;
@@ -218,7 +219,7 @@ export async function showShareDialog(accessor: ServicesAccessor, source: IShare
 		appendIcon(link && !source.accessDetail ? Lxicon.browserExplore : Lxicon.lock, statusIcon);
 		audience.textContent = source.accessDetail ?? (link ? localize('sessions.share.public', 'Anyone with the link can view') : localize('sessions.share.private', 'No public link yet'));
 		previewText.hidden = !!link || !source.previewText;
-		detail.textContent = source.accessDetail ? '' : link && !provider.update
+		detail.textContent = source.accessDetail ? '' : link && !links.update
 			? localize('sessions.share.immutable', 'This read-only snapshot stays the same when the original changes.')
 			: link ? localize('sessions.share.snapshot', 'No sign-in required. Later edits stay private until shared.')
 				: localize('sessions.share.visibility', 'Anyone with the link will be able to view this version without signing in.');
@@ -230,7 +231,7 @@ export async function showShareDialog(accessor: ServicesAccessor, source: IShare
 		open.hidden = !webLink;
 		if (system) system.hidden = !webLink;
 		address.textContent = link?.url ?? '';
-		update.hidden = !provider.update;
+		update.hidden = !links.update;
 		update.enabled = canRender();
 		primary.label = link ? localize('sessions.share.copyLink', 'Copy link') : create;
 		primary.enabled = !!link || canRender();
@@ -247,7 +248,7 @@ export async function showShareDialog(accessor: ServicesAccessor, source: IShare
 		catch (error) {
 			if (!isCancellationError(error) && !(error instanceof Error && error.name === 'AbortError')) feedback.textContent = toErrorMessage(error);
 			// A creation, duration change or conflict may have saved newer metadata before failing.
-			if (current()) link = await provider.getShareLink().catch(() => link);
+			if (current()) link = await links.getShareLink().catch(() => link);
 		} finally {
 			busy = false;
 			for (const control of buttons) control.busy = false;
@@ -256,6 +257,7 @@ export async function showShareDialog(accessor: ServicesAccessor, source: IShare
 		}
 	}
 
+	resources.add(token.onCancellationRequested(() => { void dialog.requestClose(); }));
 	void loadLink();
 	void source.createPreview?.(document, controller.signal).then(image => {
 		if (image && !controller.signal.aborted && current()) preview.replaceChildren(image);
