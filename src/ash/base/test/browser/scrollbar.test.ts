@@ -403,10 +403,13 @@ test('ScrollableElement updates thin scrollbar presentation without replacing sc
 	scrollable.scrollTo(80, 0);
 	const horizontal = requireElement(scrollable.element, '.ash-scrollbar-track-horizontal');
 	horizontal.focus();
+	assert.ok(scrollable.element.classList.contains('has-horizontal-scrollbar'));
 	scrollable.updateOptions({ scrollbarSize: 10, horizontal: 'hidden', vertical: 'visible' });
 	assert.equal(horizontal.hidden, true);
+	assert.ok(!scrollable.element.classList.contains('has-horizontal-scrollbar'));
 	assert.equal(requireElement(scrollable.element, '.ash-scrollbar-track-vertical').hidden, true);
 	scrollable.updateOptions({ horizontal: 'auto' });
+	assert.ok(scrollable.element.classList.contains('has-horizontal-scrollbar'));
 	assert.deepEqual({ viewport: scrollable.scrollableElement === viewport, position: scrollable.state.left, size: scrollable.element.style.getPropertyValue('--ash-scrollbar-size'), focus: dom.window.document.activeElement === horizontal, visibility: horizontal.dataset.visibility },
 		{ viewport: true, position: 80, size: '10px', focus: true, visibility: 'visible' });
 	dom.window.close();

@@ -168,9 +168,7 @@
 }
 
 .ash-chat-markdown-table-scroll
-	> .ash-scrollable-element:has(
-		> .ash-scrollbar-track-horizontal:not([hidden])
-	) {
+	> .ash-scrollable-element.has-horizontal-scrollbar {
 	padding-block-end: var(--ash-scrollbar-size);
 }
 

@@ -621,6 +621,7 @@ export class ScrollableElement extends Disposable {
 			this.options.vertical,
 			verticalNeeded,
 		);
+		this.element.classList.toggle('has-horizontal-scrollbar', horizontalRendered);
 		this.horizontal.trackNode.setRight(verticalRendered ? this.options.scrollbarSize : 0);
 		this.vertical.trackNode.setBottom(horizontalRendered ? this.options.scrollbarSize : 0);
 		const cornerHidden = !(horizontalRendered && verticalRendered);
