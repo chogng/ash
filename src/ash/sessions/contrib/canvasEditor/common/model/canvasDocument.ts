@@ -6,7 +6,7 @@ import { isFiniteNumber, isPositiveSafeInteger } from '../../../../../base/commo
 import { structuralEquals } from '../../../../../base/common/equals.js';
 import { isCanvasColor, canvasBlendModes, parseCanvasPaints, type CanvasBlendMode, type CanvasPaint } from './canvasPaint.js';
 import { isCanvasOption, isCanvasPoint, isCanvasVertex, type CanvasVertex, flattenCanvasShapes, mapCanvasShapes } from './canvasShapes.js';
-import { resolveCanvasConnectors, type CanvasConnector } from './canvasConnectors.js';
+import { resolveCanvasConnectors, type CanvasConnector, type CanvasRouteChanges } from './canvasConnectors.js';
 import type { CanvasEffects } from './canvasEffects.js';
 import { parseCanvasVectorNetwork, canvasNetworkStrokeContours, type CanvasVectorNetwork } from './canvasVectorNetwork.js';
 import { isCanvasVector, type CanvasBooleanOperation, type CanvasPathContour } from './canvasVector.js';
@@ -347,8 +347,8 @@ export function canvasPreviewScene(document: CanvasDocument): CanvasDocument {
 
 type CanvasIdentity = Pick<CanvasDocument, 'documentId' | 'artifactId'> & Partial<Pick<CanvasDocument, 'mode' | 'resources' | 'background' | 'title' | 'createdAt' | 'commentPins' | 'coverFrameId'>>;
 
-export function documentFromShapes(shapes: readonly CanvasShape[], identity: CanvasIdentity = { documentId: generateUuid(), artifactId: generateUuid() }, assets: readonly CanvasAsset[] = []): CanvasDocument {
-	return snapshotDocument(resolveCanvasConnectors(shapes), identity, assets);
+export function documentFromShapes(shapes: readonly CanvasShape[], identity: CanvasIdentity = { documentId: generateUuid(), artifactId: generateUuid() }, assets: readonly CanvasAsset[] = [], changes?: CanvasRouteChanges): CanvasDocument {
+	return snapshotDocument(resolveCanvasConnectors(shapes, changes), identity, assets);
 }
 
 function snapshotDocument(shapes: readonly CanvasShape[], identity: CanvasIdentity, assets: readonly CanvasAsset[]): CanvasDocument {

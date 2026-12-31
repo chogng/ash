@@ -32,6 +32,18 @@ compatible contours. The browser consumes rows in preorder, validates remaining 
 packed controls from the verified input. Each group owns its control buffer
 so a retained path cannot pin every other group's coordinates. These field
 descriptors are private to the WASM boundary. The on-disk format is unchanged.
+
+For canonical rows the reader indexes rectangles, ellipses and
+[packed paths](../../crates/canvas/src/store/path.rs) directly, including
+the first record that defines keys in a block. It retains the exact number
+encodings and contour counts. Scene construction and hit testing read
+typed frames and six-double controls. A property edit or serialization
+can expand the ordered record once. Only JSON output needs anchor objects.
+When a row uses a different field order or additional properties, the reader
+restores the dictionary, string pool, byte cursor and field stream before
+parsing that row with the general codec. Both paths check IDs, ownership,
+finite controls and contour limits before publishing a checkpoint.
+
 The editor reopens the constructed checkpoint. The native save path does
 not serialize the object tree to JSON. Independent slide bodies and nonspatial documents
 use physical chunks up to 512 KiB.
@@ -130,6 +142,10 @@ leaves alongside those records in a single pass. The layout pass uses local fram
 Paint properties and contours retain accessors into the verified fields. The [editing index](../../src/ash/sessions/contrib/canvasEditor/common/model/canvasShapes.ts)
 resolves only a requested slot and its ancestors. A connector looks up its
 two ports and its parent. Unchanged routes preserve child identity.
+The file reader still fetches and verifies all required complex board
+blocks up front. Deferred decoding saves per-object work without changing
+the range contract or postponing validation until selection.
+
 When layout or bindings change records without changing ownership, the
 writer can apply a layer delta to the checkpoint. Changes to resources and
 the layers they affect share an undo boundary.
@@ -151,6 +167,16 @@ strings and style objects and applies the returned values to bound fields.
 facing sides in world space, intersects compact cubic outlines and transforms
 the vertices back to the owner's coordinate space. Detailed outlines above
 64 anchors continue to use the frame edge.
+
+A [mode edit](../../src/ash/sessions/contrib/canvasEditor/common/model/canvasModes.ts)
+uses the subscriber slots collected in preorder. The immutable resource
+snapshot owns a reusable variable resolver. Comparing values in the old
+and new scopes accounts for cross-collection aliases, local choices and
+instance overrides. A paint edit can skip layout. Size changes propagate
+through content-sized frames and stop at a fixed boundary. A new parent
+allocation can still resize a previously clean child. The route pass compares
+both endpoints and their ancestors, the symbol outline and the arrow's
+owner. Only a changed route input requires a new Rust intersection query.
 
 The painter groups visible row offsets by parent. Each canvas layer uses the
 parent draw row directly for its inverse screen transform. SVG ancestors preserve
@@ -572,6 +598,72 @@ inlining in the final link-time optimization pass. This keeps the codec
 on its original optimization level. The browser module shrank from
 654,069 to 635,776 bytes (−2.8%), or from 236,559 to 235,167 bytes with
 `gzip -9n` (−0.6%). Both counts include all three solvers.
+
+### Stage 11 measurements
+
+The comparison uses stage 10 (`837854d570`) and the same unmodified
+[board harness](../../test/benchmarks/canvas/board.mjs) on Apple M5, macOS
+and Chromium 149.0.7827.55. Each worktree loaded its own release WASM.
+Run `node test/benchmarks/canvas/run.mjs` with each of `--package`,
+`--complex` and `--bindings`. Both trees ran a smoke warmup, followed by
+five pairs in AB, BA, AB, BA, AB order. Each value is the median of five
+run medians, in milliseconds, with nine measured samples per run.
+
+The workload and timing boundaries match stage 10. Open runs from the
+first block request through the forced SVG layout. The mode edit includes
+the command, resolving a grid gap through 64 variables, updating the
+arrow and committing the history entry. The harness checks the new gap,
+a changed arrow and byte-identical undo outside the timed region.
+
+| Layout     | Decode        | Model         | Draw          | Open          | Open change | Select        | Pan           |
+| ---------- | ------------- | ------------- | ------------- | ------------- | ----------- | ------------- | ------------- |
+| Nested     | 1.875 → 1.280 | 0.695 → 0.565 | 0.510 → 0.570 | 3.100 → 2.400 | -22.6%      | 0.170 → 0.170 | 2.030 → 2.055 |
+| Linked     | 1.900 → 1.305 | 0.820 → 0.615 | 0.510 → 0.560 | 3.180 → 2.480 | -22.0%      | 0.145 → 0.145 | 1.935 → 1.970 |
+| Bound grid | 2.385 → 1.795 | 0.955 → 0.740 | 0.575 → 0.570 | 3.915 → 3.145 | -19.7%      | 0.155 → 0.155 | 1.355 → 1.335 |
+
+The bound grid mode change took 0.360 → 0.205 ms (-43.1%).
+
+| Fixture | View   | First ready   | Memory ready  | Memory change | Restart ready |
+| ------- | ------ | ------------- | ------------- | ------------- | ------------- |
+| Paths   | Center | 2.010 → 1.885 | 0.600 → 0.565 | -5.8%         | 1.995 → 1.825 |
+| Paths   | Fit    | 3.965 → 3.265 | 0.520 → 0.525 | +1.0%         | 3.950 → 3.225 |
+| Media   | Center | 5.110 → 4.895 | 1.925 → 1.935 | +0.5%         | 5.105 → 4.755 |
+| Media   | Fit    | 8.065 → 7.300 | 1.885 → 1.895 | +0.5%         | 8.140 → 7.375 |
+
+| View   | Exact hit     | First drag    | Further samples | Commit        | Undo          |
+| ------ | ------------- | ------------- | --------------- | ------------- | ------------- |
+| Center | 0.105 → 0.110 | 0.055 → 0.055 | 0.025 → 0.025   | 0.055 → 0.060 | 0.030 → 0.030 |
+| Fit    | 0.105 → 0.100 | 0.080 → 0.085 | 0.041 → 0.041   | 0.070 → 0.075 | 0.040 → 0.040 |
+
+| Operation            | Time            | Change |
+| -------------------- | --------------- | ------ |
+| First save           | 3.260 → 3.350   | +2.8%  |
+| Incremental save     | 1.215 → 1.230   | +1.2%  |
+| Save with retirement | 1.550 → 1.600   | +3.2%  |
+| 23 moves             | 60.920 → 57.115 | -6.2%  |
+| Return to start      | 2.780 → 2.520   | -9.4%  |
+
+Both requested operations improved in every pair. The five nested open
+medians ranged from 3.005 to 3.135 ms on stage 10 and 2.250 to 2.605 ms
+on stage 11. The mode switch ranged from 0.350 to 0.400 ms and 0.200 to
+0.285 ms respectively. The nested scene saved 0.595 ms in decode and
+0.130 ms in model setup. Each column is a separate median.
+
+First draw alone took another 0.060 ms on nested boards and 0.050 ms
+on linked boards. Selection was unchanged for all three cases. First save
+took an extra 0.090 ms and the incremental save an extra 0.015 ms. Both
+versions wrote 518,839 bytes for the full package and 64,718 bytes for
+one changed range. The pan sweep read 1,525,632 bytes with a maximum
+of 256 resident leaves. Differences of a few hundredths of a millisecond
+may vary with background activity.
+
+The new reader and a lower canvas inlining threshold yielded 637,902
+WASM bytes, up from 635,776 (+0.33%). The corresponding `gzip -9n`
+sizes were 235,167 and 236,689 bytes (+0.65%). The untimed
+`--board --smoke` run checked 21 board states against SVG, including
+the mixed scene. No RGB channel difference exceeded 128. The drag built
+zero paths and repainted one fill. Reopening a detached surface preserved
+the pixels and kept the other pane independent.
 
 ## Earlier v3 package reads
 

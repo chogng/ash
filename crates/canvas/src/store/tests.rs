@@ -799,3 +799,84 @@ fn native_ranges_and_sparse_views_keep_the_original_file_intact() {
     bytes[0] = 0;
     assert!(super::Archive::read(&bytes, true).is_err());
 }
+
+#[test]
+fn indexed_compound_paths_preserve_mixed_rows_and_expand_only_on_demand() {
+    let mut input = projection(30);
+    let nodes = json!([
+        {"x":0,"y":0,"incoming":{"x":-1,"y":1},"outgoing":{"x":0.25,"y":0.5}},
+        {"x":1,"y":1,"incoming":{"x":0.75,"y":0.5},"outgoing":{"x":1,"y":2}}
+    ]);
+    let children = input["shapes"][0]["children"].as_array_mut().unwrap();
+    let sibling = "11223344-1234-4888-9555-123456789011";
+    let last = "11223344-1234-4888-9555-123456789010";
+    children[0] = json!({
+        "id":ITEM,"x":-20,"y":30.25,"width":12,"height":12,"rotation":0,"fill":"#ff00ff",
+        "fillRule":"evenodd","subpaths":[{"nodes":nodes,"closed":true}],
+        "kind":"path","nodes":nodes,"closed":true,"strokeWidth":2
+    });
+    // A different order with the same field count must fall back without
+    // consuming the dictionary or the controls of the following path.
+    children.push(json!({
+        "id":sibling,"x":0,"y":0,"width":10,"height":10,"rotation":0,"fill":"#000000",
+        "kind":"path","nodes":nodes,"closed":false,"name":"First\u{0}line","strokeWidth":1
+    }));
+    children.push(json!({
+        "id":last,"x":1,"y":2,"width":3,"height":4,"rotation":0,"fill":"#000000",
+        "kind":"path","nodes":nodes,"closed":false,"strokeWidth":1
+    }));
+    let source = Store::open(&input.to_string(), ()).unwrap();
+    let bytes = source.checkpoint().binary(0, 4, Some(DOC), &[]).unwrap();
+    let opened = super::Archive::read(&bytes, false).unwrap().checkpoint;
+    let indexed = |id| match opened.0.leaf(id).unwrap() {
+        super::file::Layer::Path(path) => path.header().is_some(),
+        _ => false,
+    };
+    assert!(indexed(ITEM));
+    assert!(!indexed(sibling));
+    assert!(indexed(last));
+    assert!(opened.scene().unwrap().is_some());
+    assert_eq!(
+        opened.tile_bounds(1, 4).unwrap(),
+        source.checkpoint().tile_bounds(1, 4).unwrap()
+    );
+    assert_eq!(opened.0.encode(None), source.serialized());
+    assert_eq!(opened.binary(0, 4, Some(DOC), &[]).unwrap(), bytes);
+
+    let mut edit = input["shapes"][0]["children"][0].clone();
+    edit["nodes"] = Value::Null;
+    edit["subpaths"] = Value::Null;
+    edit["x"] = json!(99);
+    let changed = opened.with_layers(&json!([edit]).to_string()).unwrap();
+    input["shapes"][0]["children"][0]["x"] = json!(99);
+    assert_eq!(
+        changed.0.encode(None),
+        super::encode_projection(&input.to_string()).unwrap()
+    );
+    assert_eq!(opened.0.encode(None), source.serialized());
+}
+
+#[test]
+fn indexed_paths_reject_corrupt_controls_and_counts_before_first_use() {
+    let mut input = projection(30);
+    let path = &mut input["shapes"][0]["children"][0];
+    path["kind"] = json!("path");
+    path["nodes"] = json!([
+        {"x":0,"y":0,"incoming":{"x":0,"y":0},"outgoing":{"x":0,"y":0}},
+        {"x":1,"y":1,"incoming":{"x":1,"y":1},"outgoing":{"x":1,"y":1}}
+    ]);
+    path["closed"] = json!(false);
+    path["strokeWidth"] = json!(0);
+    let saved = Store::open(&input.to_string(), ()).unwrap().checkpoint();
+    let bytes = saved.binary(0, 2, Some(DOC), &[]).unwrap();
+    let offset = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+    let mut bad = bytes.clone();
+    bad[offset..offset + 8].copy_from_slice(&f64::INFINITY.to_le_bytes());
+    assert!(super::Archive::read(&bad, false).is_err());
+    let count = bytes.windows(6).position(|s| s == b"nodes\x03").unwrap() + 6;
+    for n in [1_u64, 3, 10001, u64::MAX] {
+        let mut bad = bytes.clone();
+        bad[count..count + 8].copy_from_slice(&n.to_le_bytes());
+        assert!(super::Archive::read(&bad, false).is_err());
+    }
+}

@@ -47,6 +47,9 @@ impl Layer {
     fn frame(&self) -> Result<Frame, Error> {
         match self {
             Self::Primitive { frame, .. } => Ok((*frame).into()),
+            Self::Path(path) if let Some(header) = path.header() => {
+                Ok(header.frame.each_ref().map(|n| n.as_f64().unwrap()).into())
+            }
             _ => coordinates(self.record().ok_or_else(invalid)?)
                 .map(Frame::from)
                 .ok_or_else(invalid),
@@ -57,7 +60,9 @@ impl Layer {
         match self {
             Self::Primitive { id, .. } => id,
             Self::Rich(shape) => shape["id"].as_str().unwrap(),
-            Self::Path(path) => path.fields["id"].as_str().unwrap(),
+            Self::Path(path) => path
+                .header()
+                .map_or_else(|| path.fields()["id"].as_str().unwrap(), |h| &h.id),
         }
     }
 
@@ -69,11 +74,13 @@ impl Layer {
         }
     }
 
+    // Compact leaves never own children, locks, pages or special effects.
+    // Do not expand their maps for queries about those optional fields.
     fn record(&self) -> Option<&Value> {
         match self {
             Self::Primitive { .. } => None,
             Self::Rich(shape) => Some(shape),
-            Self::Path(path) => Some(&path.fields),
+            Self::Path(path) => path.header().is_none().then(|| path.fields()),
         }
     }
 
@@ -189,7 +196,7 @@ fn same_layer_bytes(a: &Layer, b: &Layer) -> bool {
     if let (Layer::Path(left), Layer::Path(right)) = (a, b)
         && left.shares_geometry(right)
     {
-        return codec::Writer::same_value(&left.fields, &right.fields);
+        return codec::Writer::same_value(left.fields(), right.fields());
     }
     codec::Writer::same_value(a, b)
 }
@@ -442,7 +449,10 @@ impl Root {
             // A null node list borrows both contours from the checked base.
             // Full writes and newly drawn paths can still use ordinary JSON.
             if slot.kind() == "path" && change.get("nodes") == Some(&Value::Null) {
-                let old = slot.record().ok_or_else(invalid)?;
+                let old = match slot.as_ref() {
+                    Layer::Path(path) => path.fields(),
+                    _ => slot.record().ok_or_else(invalid)?,
+                };
                 if old.get("network").is_some()
                     || change.get("network").is_some()
                     || !change["subpaths"].is_null()
@@ -455,7 +465,7 @@ impl Root {
                     change["subpaths"] = subpaths.clone();
                 }
                 if let Layer::Path(path) = slot.as_ref() {
-                    if change != path.fields {
+                    if &change != path.fields() {
                         *slot = Arc::new(Layer::Path(path.with_fields(change)));
                     }
                     continue;

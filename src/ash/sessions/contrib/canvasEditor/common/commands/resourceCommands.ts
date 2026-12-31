@@ -39,10 +39,7 @@ export class ResourceCommands {
 		this.commit({ ...this.value, modes: this.value.modes?.[collectionId] === id ? omit(this.value.modes, collectionId) : this.value.modes, collections: this.value.collections.map(current => current.id === collectionId ? { ...current, modes, defaultMode: current.defaultMode === id ? modes[0].id : current.defaultMode } : current), variables: this.value.variables.map(variable => variable.collectionId === collectionId ? { ...variable, values: omit(variable.values, id) } : variable) }, shape => shape.variableModes?.[collectionId] === id ? { ...shape, variableModes: omit(shape.variableModes, collectionId) } : shape);
 	}
 	public setMode(ids: ReadonlySet<string>, collectionId: string, modeId: string): void {
-		const collection = getCanvasResourceCatalog(this.value).collections.find(collection => collection.id === collectionId); if (!collection || (modeId && !collection.modes.some(mode => mode.id === modeId))) { return; }
-		const update = (modes: Readonly<Record<string, string>> | undefined): Record<string, string> => modeId ? { ...modes, [collectionId]: modeId } : omit(modes, collectionId);
-		if (!ids.size) { this.commit({ ...this.value, modes: update(this.value.modes) }); }
-		else { this.commit(this.value, shape => ids.has(shape.id) ? { ...shape, variableModes: update(shape.variableModes) } : shape); }
+		this.model.changeMode(ids, collectionId, modeId);
 	}
 	public addVariable(collectionId: string, name: string, type: CanvasVariableType): string {
 		const collection = this.value.collections.find(collection => collection.id === collectionId); if (!collection) { return ''; }

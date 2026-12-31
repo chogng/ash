@@ -52,11 +52,62 @@ export function connectorRoute(from: CanvasShape, to: CanvasShape, parent?: Canv
 	return route;
 }
 
+export interface CanvasRouteChanges {
+	readonly index: CanvasShapeIndex;
+	readonly connectors: readonly number[];
+}
+
+// Mode edits cannot insert, remove or reparent a layer. Patch the old
+// preorder for placement lookups without flattening untouched branches.
+function changedSlots(shapes: readonly CanvasShape[], previous: CanvasShapeIndex) {
+	const { slots, byId } = previous;
+	const flat = slots.flat.slice();
+	const visit = (items: readonly CanvasShape[]) => {
+		for (const item of items) {
+			const slot = byId.get(item.id)!;
+			const old = flat[slot];
+			if (item === old) continue;
+			flat[slot] = item;
+			if ('children' in item && 'children' in old && item.children !== old.children) visit(item.children);
+		}
+	};
+	visit(shapes);
+	return new CanvasShapeIndex({ ...slots, flat }, byId);
+}
+
+// Placement is relative to every owner. Moving a group can therefore
+// invalidate a route even when neither endpoint object changed.
+function affectedRoutes(previous: CanvasShapeIndex, current: CanvasShapeIndex, connectors: readonly number[]) {
+	const { flat, parents } = previous.slots;
+	const next = current.slots.flat;
+	const moved = (slot: number | undefined): boolean => {
+		for (let i = slot; i !== undefined; i = parents[i]) {
+			const a = flat[i], b = next[i];
+			if (a === b) continue;
+			if (a.x !== b.x || a.y !== b.y || a.width !== b.width || a.height !== b.height || a.rotation !== b.rotation) return true;
+			if (a.kind === 'group' && b.kind === 'group' && (a.contentWidth !== b.contentWidth || a.contentHeight !== b.contentHeight ||
+				i === slot && a.children.length === 2 && a.children[1].kind === 'text' && a.children[0] !== b.children[0])) return true;
+		}
+		return false;
+	};
+	const affected = new Set<CanvasShape>();
+	for (const slot of connectors) {
+		const shape = flat[slot];
+		if (!isCanvasConnector(shape)) continue;
+		const { from, to } = shape.connector;
+		if (!moved(previous.byId.get(from)) && !moved(previous.byId.get(to)) && !moved(slot)) continue;
+		for (let i: number | undefined = slot; i !== undefined; i = parents[i]) affected.add(next[i]);
+	}
+	return affected;
+}
+
 /** Materialize the same path for drag previews, history, hit testing and export. */
-export function resolveCanvasConnectors(shapes: readonly CanvasShape[]): readonly CanvasShape[] {
+export function resolveCanvasConnectors(shapes: readonly CanvasShape[], changes?: CanvasRouteChanges): readonly CanvasShape[] {
 	const hasConnector = (shape: CanvasShape): boolean => isCanvasConnector(shape) || ((shape.kind === 'group' || shape.kind === 'frame') && shape.children.some(hasConnector));
-	if (!shapes.some(hasConnector)) { return shapes; }
-	const entries = new CanvasShapeIndex(canvasSlots(shapes));
+	if (changes ? !changes.connectors.length : !shapes.some(hasConnector)) return shapes;
+	const entries = changes ? changedSlots(shapes, changes.index) : new CanvasShapeIndex(canvasSlots(shapes));
+	const affected = changes && affectedRoutes(changes.index, entries, changes.connectors);
+	if (affected && !affected.size) return shapes;
 	const siblings = (items: readonly CanvasShape[]): readonly CanvasShape[] => {
 		let next: CanvasShape[] | undefined;
 		for (let i = 0; i < items.length; i++) {
@@ -67,6 +118,7 @@ export function resolveCanvasConnectors(shapes: readonly CanvasShape[]): readonl
 		return next ?? items;
 	};
 	const resolve = (shape: CanvasShape): CanvasShape | undefined => {
+		if (affected && !affected.has(shape)) return shape;
 		if (shape.kind === 'frame' || shape.kind === 'group') {
 			const children = siblings(shape.children);
 			if (children === shape.children) return shape;

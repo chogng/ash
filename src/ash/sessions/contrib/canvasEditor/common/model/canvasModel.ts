@@ -1,3 +1,4 @@
+import { resolveCanvasMode } from './canvasModes.js';
 import { NativeBoard } from './canvasNativeBoard.js';
 import { canvasBoardStart, takeNativeRoot, type NativeSnapshot } from './canvasPackage.js';
 import { bufferedPath, samePathContours } from './canvasPathBuffer.js';
@@ -21,6 +22,7 @@ import { resolveSceneCharts } from './canvasSceneChart.js';
 
 /** A stable tree only needs new records for changed nodes. Rust retains the ownership edges. */
 function changedLayers(before: readonly CanvasShape[], after: readonly CanvasShape[], result: object[]): boolean {
+	if (before === after) return true;
 	if (before.length !== after.length) return false;
 	for (let i = 0; i < before.length; i++) {
 		const previous = before[i], shape = after[i];
@@ -497,6 +499,18 @@ export class CanvasModel extends Disposable {
 		return resolveCanvasLayout(resolved, resolved, this.measureText);
 	}
 
+	/** A mode selection changes neither the variable graph nor layer ownership. */
+	public changeMode(ids: ReadonlySet<string>, collectionId: string, modeId: string): void {
+		if (!this.document.resources) return;
+		const base = this.version;
+		const index = this.shapeIndex.get(this.document.shapes);
+		if (index instanceof NativeBoard) return;
+		const next = resolveCanvasMode(this.document, index, ids, collectionId, modeId, this.measureText);
+		if (!next) return;
+		using edit = this.prepareChanges(base, next);
+		this.commitEdit(edit);
+	}
+
 	public applyEdit(shapes: readonly CanvasShape[], assets: readonly CanvasAsset[] = this.document.assets, resources: CanvasResources | undefined = this.document.resources, undoGroup?: object): void {
 		using edit = this.prepareEdit(this.version, shapes, assets, resources);
 		this.commitEdit(edit, undoGroup);
@@ -532,6 +546,11 @@ export class CanvasModel extends Disposable {
 			...(coverFrameId && resolved.some(shape => shape.kind === 'frame' && shape.id === coverFrameId) ? { coverFrameId } : {}),
 			...(resources ? { resources } : {}),
 		}, assets);
+		return this.prepareChanges(base, next);
+	}
+
+	private prepareChanges(base: string, next: CanvasDocument): CanvasWrite {
+		const { coverFrameId } = this.document;
 		const layers: object[] = [];
 		if (next.assets === this.document.assets && changedLayers(this.document.shapes, next.shapes, layers)) {
 			const delta = next.resources === this.document.resources && next.coverFrameId === coverFrameId ? layers : { header: { ...next, shapes: [] }, layers };

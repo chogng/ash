@@ -47,13 +47,14 @@ export function resolveCanvasLayout(shapes: readonly CanvasShape[], previous: re
 
 /** Only edits have a fully resolved previous tree. Opening and font refresh
  * must visit all layers even when the previous references are identical. */
-export function resolveCanvasEditLayout(shapes: readonly CanvasShape[], previous: readonly CanvasShape[], measureText?: CanvasTextMeasurer): readonly CanvasShape[] {
-	return layoutRoots(shapes, previous, { measureText, reuse: true });
+export function resolveCanvasEditLayout(shapes: readonly CanvasShape[], previous: readonly CanvasShape[], measureText?: CanvasTextMeasurer, dirty?: ReadonlySet<string>): readonly CanvasShape[] {
+	return layoutRoots(shapes, previous, { measureText, reuse: true, dirty });
 }
 
 interface LayoutContext {
 	readonly measureText?: CanvasTextMeasurer;
 	readonly reuse: boolean;
+	readonly dirty?: ReadonlySet<string>;
 }
 
 function layoutRoots(shapes: readonly CanvasShape[], previous: readonly CanvasShape[], context: LayoutContext): readonly CanvasShape[] {
@@ -104,6 +105,17 @@ function positioned(child: CanvasShape, rows: Float64Array, i: number): CanvasSh
 }
 
 function layoutShape(input: CanvasShape, previous: CanvasShape | undefined, imposed: Dimensions, context: LayoutContext): CanvasShape {
+	// A sibling's new allocation can invalidate a previously clean subtree.
+	if (context.dirty && previous && !context.dirty.has(input.id) && input.width === previous.width && input.height === previous.height
+		&& (imposed.width === undefined || imposed.width === input.width) && (imposed.height === undefined || imposed.height === input.height)) {
+		// A fixed boundary can contain dirty descendants without needing its
+		// own grid or flow solved again.
+		if ('children' in input && 'children' in previous && input.children !== previous.children) {
+			const children = layoutRoots(input.children, previous.children, context);
+			if (children !== input.children) return { ...input, children };
+		}
+		return input;
+	}
 	if (input.kind !== 'frame' && input.kind !== 'group' && input.kind !== 'text' && !input.sizeLimits &&
 		imposed.width === undefined && imposed.height === undefined && input.width >= minimumSize && input.height >= minimumSize) return input;
 	const shape = layoutContents(input, previous, imposed, context);

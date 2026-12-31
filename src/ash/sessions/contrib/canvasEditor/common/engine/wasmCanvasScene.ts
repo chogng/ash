@@ -241,7 +241,7 @@ export class WasmCanvasScene extends Disposable {
 			const prior = this.board;
 			const parents = new Array(prior.length).fill(prior.frame ? 0 : undefined);
 			parents[0] = undefined;
-			this.local = new CanvasShapeIndex({ flat: Array.from({ length: prior.length }, (_, i) => prior.shape(i)), parents }, prior.byId);
+			this.local = new CanvasShapeIndex({ flat: Array.from({ length: prior.length }, (_, i) => prior.shape(i)), parents, dependencies: [] }, prior.byId);
 			for (const image of this.board.images) this.external.add(this.board.byId.get(image.id)!);
 			this.board = undefined;
 		}

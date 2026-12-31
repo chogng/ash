@@ -71,15 +71,21 @@ export function placeCanvasShape(parent: CanvasFrame, shape: CanvasShape, scale:
 /** Model and pane queries use identical preorder slots, including sampled motion and slide scopes. */
 export function canvasSlots(shapes: readonly CanvasShape[]) {
 	const parents: (number | undefined)[] = [];
-	return { flat: preorder(shapes, parents), parents };
+	const dependencies: number[] = [];
+	return { flat: preorder(shapes, parents, dependencies), parents, dependencies };
 }
 
-function preorder(shapes: readonly CanvasShape[], parents?: (number | undefined)[]) {
+function preorder(shapes: readonly CanvasShape[], parents?: (number | undefined)[], dependencies?: number[]) {
 	const flat: CanvasShape[] = [];
 	const visit = (siblings: readonly CanvasShape[], parent?: number) => {
 		for (const shape of siblings) {
 			const slot = flat.push(shape) - 1;
 			parents?.push(parent);
+			// Retain only the subscribers needed by a mode edit. Most slots
+			// contain plain geometry with no resource or routing dependencies.
+			if (dependencies && (shape.bindings || shape.styleBindings || shape.sourceId ||
+				shape.kind === 'path' && shape.connector || shape.kind === 'frame' && shape.instance ||
+				shape.kind === 'text' && shape.textRuns?.some(run => run.styleId))) dependencies.push(slot);
 			if (shape.kind === 'frame' || shape.kind === 'group') visit(shape.children, slot);
 		}
 	};

@@ -1,3 +1,4 @@
+import { snapshots } from './canvasSnapshot.js';
 import { mapCanvasSiblings } from './canvasShapes.js';
 import { canvasRuntime } from '../engine/canvasRuntime.js';
 import { isFiniteNumber } from '../../../../../base/common/numbers.js';
@@ -198,17 +199,46 @@ export function createCanvasVariableResolver(catalog: VariableCatalog, overrides
 export function resolveCanvasVariable(resources: CanvasResources, id: string, modes?: ModeSelection, active?: Set<string>, overrides?: Readonly<Record<string, ResolvedValue>>): ResolvedValue | undefined {
 	return createCanvasVariableResolver(getCanvasResourceCatalog(resources), overrides, active)(id, modes);
 }
-export function resolveCanvasResources(shapes: readonly CanvasShape[], resources: CanvasResources = emptyCanvasResources, overrides: Readonly<Record<string, string | number | boolean>> = {}): readonly CanvasShape[] {
+export function resolveCanvasResources(shapes: readonly CanvasShape[], resources: CanvasResources = emptyCanvasResources, overrides?: Readonly<Record<string, string | number | boolean>>): readonly CanvasShape[] {
 	const catalog = getCanvasResourceCatalog(resources);
 	if (!catalog.styles.length && !catalog.variables.length) {
 		const hasLimits = (shape: CanvasShape): boolean => !!shape.sizeLimits || ((shape.kind === 'frame' || shape.kind === 'group') && shape.children.some(hasLimits));
 		if (!shapes.some(hasLimits)) return shapes;
 	}
-	const resolve = createCanvasVariableResolver(catalog, overrides);
+	const apply = canvasBindingResolver(resources, catalog, overrides);
 	const defaults = resources.modes ?? {};
 	const visit = (shape: CanvasShape, inherited: ModeSelection): CanvasShape => {
 		if (!shape.bindings && !shape.styleBindings && !shape.sizeLimits && shape.kind !== 'frame' && shape.kind !== 'group' && shape.kind !== 'text') return shape;
 		const modes = shape.variableModes ? { ...inherited, ...shape.variableModes } : inherited;
+		const next = apply(shape, modes);
+		if (next.kind !== 'frame' && next.kind !== 'group') return next;
+		const children = mapCanvasSiblings(next.children, child => visit(child, modes));
+		return children === next.children ? next : { ...next, children };
+	};
+	return mapCanvasSiblings(shapes, shape => visit(shape, defaults));
+}
+
+// A mode changes the selection, never the catalog. Hold one compiled graph
+// per immutable snapshot and isolate callers supplying temporary overrides.
+const resolvers = new WeakMap<CanvasResources, ReturnType<typeof createCanvasVariableResolver>>();
+
+/** A mode change reuses the checked catalog. Compare resolved values, since an
+ * alias can select a different collection and a local mode can mask the edit. */
+export function canvasBindingResolver(resources: CanvasResources, catalog: ReturnType<typeof getCanvasResourceCatalog>, overrides?: Readonly<Record<string, ResolvedValue>>) {
+	const reusable = !overrides && snapshots.has(resources);
+	const resolve = (reusable && resolvers.get(resources)) || createCanvasVariableResolver(catalog, overrides);
+	if (reusable) resolvers.set(resources, resolve);
+	return (shape: CanvasShape, modes: ModeSelection, before?: ModeSelection): CanvasShape => {
+		if (before) {
+			const changed = (id: string) => resolve(id, modes) !== resolve(id, before);
+			const styleChanged = (id: string) => {
+				const style = catalog.styles.find(item => item.id === id);
+				const collection = style?.modeEffects?.collectionId;
+				return (collection && modes[collection] !== before[collection]) || Object.values(style?.bindings ?? {}).some(changed);
+			};
+			if (!Object.values(shape.bindings ?? {}).some(changed) && !Object.values(shape.styleBindings ?? {}).some(styleChanged)
+				&& !(shape.kind === 'text' && shape.textRuns?.some(run => run.styleId && styleChanged(run.styleId)))) return shape;
+		}
 		let next = shape;
 		for (const [kind, id] of Object.entries(shape.styleBindings ?? {})) {
 			const style = catalog.styles.find(style => style.id === id && style.kind === kind);
@@ -227,6 +257,9 @@ export function resolveCanvasResources(shapes: readonly CanvasShape[], resources
 		}
 		for (const [property, id] of Object.entries(shape.bindings ?? {})) {
 			const value = resolve(id, modes);
+			// A fill allocation may differ from the bound width or height. A
+			// change to another property must not reset that allocation.
+			if (before && (property === 'width' || property === 'height') && value === resolve(id, before)) continue;
 			if (value !== undefined) { next = setCanvasProperty(next, property as CanvasBindableProperty, value); }
 		}
 		if (next.kind === 'text' && next.textRuns?.some(run => run.styleId)) {
@@ -256,11 +289,8 @@ export function resolveCanvasResources(shapes: readonly CanvasShape[], resources
 			if (limits.minHeight !== undefined && limits.maxHeight !== undefined) { limits.maxHeight = Math.max(limits.minHeight, limits.maxHeight); }
 			if (limits.maxWidth !== next.sizeLimits.maxWidth || limits.maxHeight !== next.sizeLimits.maxHeight) next = { ...next, sizeLimits: limits };
 		}
-		if (next.kind !== 'frame' && next.kind !== 'group') return next;
-		const children = mapCanvasSiblings(next.children, child => visit(child, modes));
-		return children === next.children ? next : { ...next, children };
+		return next;
 	};
-	return mapCanvasSiblings(shapes, shape => visit(shape, defaults));
 }
 
 // Explicitly changed bindings belong to the command. Detach inherited bindings only for literal edits.

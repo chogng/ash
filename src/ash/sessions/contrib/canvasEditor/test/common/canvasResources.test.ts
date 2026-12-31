@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { DocumentCommands } from '../../common/commands/documentCommands.js';
+import { connectorRoute } from '../../common/model/canvasConnectors.js';
+import { canvasPathGeometry } from '../../common/model/canvasVector.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
 import { flattenCanvasShapes } from '../../common/model/canvasShapes.js';
@@ -192,4 +194,126 @@ test('Bindings distinguish absent aliases, false overrides and cycles in the sel
 	assert.equal(read('removed', { theme: 'b' }), false);
 	assert.equal(createCanvasVariableResolver(catalog, { source: false })('show'), false);
 	assert.throws(() => createCanvasVariableResolver(catalog, {}, new Set(['source']))('show'));
+});
+
+test('Mode switches measure only affected branches and route through moved ancestors', () => {
+	const measured: string[] = [];
+	using model = new CanvasModel(undefined, shape => {
+		measured.push(shape.id);
+		return { width: shape.fontSize * 4, height: shape.fontSize };
+	});
+	const resources = new DocumentCommands(model).resources;
+	const row = (children: CanvasShape[]): Frame => ({
+		...frame(children), width: 600, height: 100,
+		autoLayout: { direction: 'horizontal', gap: 12, padding: { top: 0, bottom: 0, left: 0, right: 0 }, align: 'start', justify: 'start', width: 'fixed', height: 'fixed' },
+	});
+	const arrow = (from: CanvasShape, to: CanvasShape): CanvasShape => ({
+		id: generateUuid(), kind: 'path', fill: '#445566', closed: false, strokeWidth: 2,
+		connector: { from: from.id, to: to.id }, ...canvasPathGeometry(connectorRoute(from, to), undefined, 'triangle-arrow'),
+	});
+	const label: Text = { ...text(), textAutoResize: 'width' };
+	const other: Text = { ...text(), textAutoResize: 'width' };
+	const end = rectangle(), start = { ...rectangle(), x: 700 };
+	const moving = frame([end]), changing = row([label, moving]);
+	const a = rectangle(), b = { ...rectangle(), x: 300 };
+	const fixed = { ...row([other, a, b]), y: 400 };
+	const link = arrow(end, start), unrelated = arrow(a, b);
+	model.applyEdit([changing, fixed, start, link, unrelated]);
+	const collection = resources.addCollection('Density');
+	const normal = resources.value.collections[0].defaultMode, large = resources.addMode(collection, 'Large');
+	const size = resources.addVariable(collection, 'Size', 'number');
+	resources.setVariableValue(size, large, 32);
+	const semantic = resources.addCollection('Type');
+	const alias = resources.addVariable(semantic, 'Label', 'number');
+	resources.setVariableValue(alias, resources.value.collections[1].defaultMode, { alias: size });
+	resources.bind(new Set([label.id, other.id]), 'fontSize', alias);
+	resources.setMode(new Set([fixed.id]), collection, normal);
+	const saved = model.serialized;
+	const before = find(model, link.id), stable = find(model, unrelated.id), subtree = find(model, fixed.id);
+	const target = find(model, end.id);
+	measured.length = 0;
+	resources.setMode(new Set(), collection, large);
+	assert.deepEqual(measured, [label.id]);
+	assert.equal(find(model, end.id), target);
+	assert.equal(find(model, moving.id).x, 140);
+	assert.notEqual(find(model, link.id).x, before.x);
+	assert.equal(find(model, unrelated.id), stable);
+	assert.equal(find(model, fixed.id), subtree);
+	roundTrip(model);
+	const edited = model.serialized;
+	model.undo();
+	assert.equal(model.serialized, saved);
+	model.redo();
+	assert.equal(model.serialized, edited);
+	resources.setMode(new Set([fixed.id]), collection, '');
+	assert.equal(find<Text>(model, other.id).fontSize, 32);
+	assert.equal(find<Text>(model, label.id).fontSize, 32);
+	roundTrip(model);
+});
+
+test('Paint-only mode edits preserve measured geometry and instance mode overrides', () => {
+	let measures = 0;
+	using model = new CanvasModel(undefined, () => { measures++; return { width: 64, height: 20 }; });
+	const commands = new DocumentCommands(model), resources = commands.resources;
+	const label: Text = { ...text(), textAutoResize: 'width' };
+	const main: Frame = { ...frame([label]), component: { kind: 'main' } };
+	model.applyEdit([main]);
+	const collection = resources.addCollection('Theme'), day = resources.value.collections[0].defaultMode;
+	const night = resources.addMode(collection, 'Night');
+	const color = resources.addVariable(collection, 'Ink', 'color');
+	resources.setVariableValue(color, night, '#123456');
+	resources.bind(new Set([label.id]), 'fill', color);
+	const first = commands.components.createInstance(main.id)!;
+	const second = commands.components.createInstance(main.id)!;
+	resources.setMode(new Set([second]), collection, day);
+	const pinned = find<Frame>(model, second);
+	measures = 0;
+	resources.setMode(new Set([main.id]), collection, night);
+	assert.equal(measures, 0);
+	assert.equal(find<Frame>(model, first).children[0].fill, '#123456');
+	assert.equal(find<Frame>(model, second), pinned);
+	assert.equal(pinned.children[0].fill, '#808080');
+	const version = model.version;
+	resources.setMode(new Set([main.id]), collection, night);
+	resources.setMode(new Set([main.id]), collection, generateUuid());
+	assert.equal(model.version, version);
+	const expected = model.value;
+	const saved = model.serialized;
+	model.undo();
+	model.redo();
+	assert.equal(model.serialized, saved);
+	model.replace(parseCanvasDocument(saved));
+	assert.deepEqual(model.value, expected);
+});
+
+test('A changed hug size reaches its parent flow while a fixed frame keeps its outer allocation', () => {
+	using model = new CanvasModel();
+	const resources = new DocumentCommands(model).resources;
+	const row = (children: CanvasShape[], width: 'fixed' | 'hug'): Frame => ({
+		...frame(children), width: 600, height: 100,
+		autoLayout: { direction: 'horizontal', gap: 10, padding: { top: 0, bottom: 0, left: 0, right: 0 }, align: 'start', justify: 'start', width, height: 'fixed' },
+	});
+	const a = rectangle(), b = rectangle();
+	const hugging = row([a, b], 'hug');
+	const sibling = rectangle();
+	const fixed = row([hugging, sibling], 'fixed');
+	const outer = rectangle();
+	const root = row([fixed, outer], 'hug');
+	model.applyEdit([root]);
+	const collection = resources.addCollection('Spacing');
+	const large = resources.addMode(collection, 'Large');
+	const gap = resources.addVariable(collection, 'Gap', 'number');
+	resources.setVariableValue(gap, large, 60);
+	resources.bind(new Set([hugging.id]), 'gap', gap);
+	const stable = find(model, outer.id);
+	resources.setMode(new Set([root.id]), collection, large);
+	assert.equal(find(model, b.id).x, 160);
+	assert.equal(find(model, hugging.id).width, 260);
+	assert.equal(find(model, sibling.id).x, 270);
+	assert.equal(find(model, fixed.id).width, 600);
+	assert.equal(find(model, outer.id), stable);
+	assert.equal(find(model, root.id).width, 710);
+	const expected = model.value;
+	model.replace(parseCanvasDocument(model.serialized));
+	assert.deepEqual(model.value, expected);
 });

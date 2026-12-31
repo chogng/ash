@@ -143,7 +143,7 @@ def prepare(module: BrowserModule, root: Path = ROOT) -> Path:
         if module == CANVAS:
             rustc_args = [
                 "--",
-                "-Cllvm-args=-inline-threshold=20 -inlinehint-threshold=20",
+                "-Cllvm-args=-inline-threshold=12 -inlinehint-threshold=12",
             ]
         subprocess.run(
             [

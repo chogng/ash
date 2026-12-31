@@ -3,7 +3,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::store::path::PathHeader;
 use serde_json::Map;
+use serde_json::Number;
 use serde_json::Value;
 
 use super::Index;
@@ -99,7 +101,7 @@ impl Writer {
                 self.bytes.push(7);
                 self.count(path.subpaths().len())?;
                 for contour in path.subpaths() {
-                    self.value(&contour.fields, depth + 2)?;
+                    self.value(contour.fields(), depth + 2)?;
                 }
             } else {
                 self.value(v, depth + 1)?;
@@ -116,6 +118,22 @@ impl Writer {
 struct Strings {
     text: String,
     count: u32,
+}
+
+enum Row {
+    Record(Value),
+    Path(Box<PathHeader>),
+    Primitive(Arc<Layer>),
+}
+
+impl Row {
+    fn id(&self) -> Result<&str, Error> {
+        match self {
+            Self::Record(row) => row["id"].as_str().ok_or_else(invalid),
+            Self::Path(header) => Ok(&header.id),
+            Self::Primitive(layer) => Ok(layer.id()),
+        }
+    }
 }
 
 struct Reader<'a, 'p> {
@@ -230,6 +248,196 @@ impl<'a> Reader<'a, '_> {
         }
     }
 
+    fn name(&mut self) -> Result<(&'a str, u32), Error> {
+        match self.count()? {
+            0 => {
+                let key = self.text()?;
+                self.keys.push(key);
+                Ok(key)
+            }
+            i => self.keys.get(i - 1).copied().ok_or_else(invalid),
+        }
+    }
+
+    fn key(&mut self, expected: &str) -> Option<()> {
+        (self.name().ok()?.0 == expected).then_some(())
+    }
+
+    fn number(&mut self, name: &str) -> Option<Number> {
+        self.key(name)?;
+        if !matches!(self.bytes.first(), Some(3..=5)) {
+            return None;
+        }
+        let Value::Number(number) = self.value(1).ok()? else {
+            return None;
+        };
+        Some(number)
+    }
+
+    fn string(&mut self) -> Option<&'a str> {
+        if self.take::<1>().ok()? != [6] {
+            return None;
+        }
+        let (s, field) = self.text().ok()?;
+        self.fields.push(field);
+        Some(s)
+    }
+
+    fn path_closed(&mut self) -> Option<bool> {
+        self.key("closed")?;
+        match self.take::<1>().ok()? {
+            [1] => Some(false),
+            [2] => Some(true),
+            _ => None,
+        }
+    }
+
+    // Read the canonical shape order without first allocating a JSON map.
+    // The same dictionary and scalar decoder serve rich and compact rows.
+    fn compact(&mut self) -> Option<Row> {
+        if self.take::<1>().ok()? != [8] {
+            return None;
+        }
+        let len = self.count().ok()?;
+        if len != 8 && !(11..=13).contains(&len) {
+            return None;
+        }
+        let start = self.fields.len();
+        self.fields.push(11 << 28);
+        self.key("id")?;
+        let id = self.string()?;
+        let frame = [
+            self.number("x")?,
+            self.number("y")?,
+            self.number("width")?,
+            self.number("height")?,
+            self.number("rotation")?,
+        ];
+        self.key("fill")?;
+        let fill = self.string()?;
+        if !super::valid_color(fill) || frame[2].as_f64()? <= 0. || frame[3].as_f64()? <= 0. {
+            return None;
+        }
+        let mut key = self.name().ok()?.0;
+        if len == 8 {
+            if key != "kind" {
+                return None;
+            }
+            let (kind, tag) = match self.string()? {
+                "rectangle" => ("rectangle", 12),
+                "ellipse" => ("ellipse", 13),
+                _ => return None,
+            };
+            let frame = frame.map(|n| n.as_f64().unwrap());
+            if frame
+                .iter()
+                .any(|n| n.abs() > super::codec::MAX_SAFE_INTEGER)
+            {
+                return None;
+            }
+            self.fields[start] = tag << 28;
+            self.fields.truncate(start + 8);
+            return Some(Row::Primitive(Arc::new(Layer::Primitive {
+                id: id.to_owned(),
+                kind,
+                fill: fill.to_owned(),
+                frame,
+            })));
+        }
+        let rule = if key == "fillRule" {
+            let rule = match self.string()? {
+                "nonzero" => "nonzero",
+                "evenodd" => "evenodd",
+                _ => return None,
+            };
+            key = self.name().ok()?.0;
+            Some(rule)
+        } else {
+            self.fields.push(0);
+            None
+        };
+        let mut contour_closed = None;
+        let subpaths = match len - usize::from(rule.is_some()) {
+            11 => None,
+            12 => {
+                if key != "subpaths" {
+                    return None;
+                }
+                if self.take::<1>().ok()? != [7] {
+                    return None;
+                }
+                let n = self.count().ok()?;
+                if n > 1000 {
+                    return None;
+                }
+                self.fields[start] |= n as u32 + 1;
+                let mut counts = Vec::with_capacity(n);
+                for _ in 0..n {
+                    if self.take::<1>().ok()? != [8] || self.count().ok()? != 2 {
+                        return None;
+                    }
+                    counts.push(self.number("nodes")?.as_u64()?);
+                    let closed = self.path_closed()?;
+                    if *contour_closed.get_or_insert(closed) != closed {
+                        return None;
+                    }
+                }
+                key = self.name().ok()?.0;
+                Some(counts)
+            }
+            _ => return None,
+        };
+        if key != "kind" || self.string()? != "path" {
+            return None;
+        }
+        let count = self.number("nodes")?.as_u64()?;
+        let closed = self.path_closed()?;
+        if contour_closed.is_some_and(|v| v != closed) {
+            return None;
+        }
+        self.fields.truncate(start + 9);
+        self.fields.push((1 + u32::from(closed)) << 28);
+        let stroke = self.number("strokeWidth")?;
+        if stroke.as_f64()? < 0. {
+            return None;
+        }
+        self.fields.push(count as u32);
+        if let Some(counts) = &subpaths {
+            self.fields.extend(counts.iter().map(|&n| n as u32));
+        }
+        Some(Row::Path(Box::new(PathHeader {
+            id: id.to_owned(),
+            frame,
+            fill: fill.to_owned(),
+            rule,
+            stroke,
+            closed,
+            count,
+            subpaths,
+        })))
+    }
+
+    fn row(&mut self) -> Result<Row, Error> {
+        let start = self.fields.len();
+        let bytes = self.bytes;
+        let text = self.strings.text.len();
+        let count = self.strings.count;
+        let keys = self.keys.len();
+        if let Some(row) = self.compact() {
+            return Ok(row);
+        }
+        // Roll back the entire speculative read. The fallback must reject
+        // malformed records exactly as if no shape prefix had been consumed.
+        self.keys.truncate(keys);
+        self.bytes = bytes;
+        self.fields.truncate(start);
+        self.strings.text.truncate(text);
+        self.strings.count = count;
+        let row = self.value(0)?;
+        self.project_leaf(start, &row);
+        Ok(Row::Record(row))
+    }
+
     fn value(&mut self, depth: u8) -> Result<Value, Error> {
         if depth > 96 {
             return Err(invalid());
@@ -288,14 +496,7 @@ impl<'a> Reader<'a, '_> {
                 }
                 let mut o = Map::with_capacity(count.min(1024));
                 for _ in 0..count {
-                    let i = self.count()?;
-                    let (key, field) = if i == 0 {
-                        let key = self.text()?;
-                        self.keys.push(key);
-                        key
-                    } else {
-                        *self.keys.get(i - 1).ok_or_else(invalid)?
-                    };
+                    let (key, field) = self.name()?;
                     self.fields.push(field);
                     if o.insert(key.to_owned(), self.value(depth + 1)?).is_some() {
                         return Err(invalid());
@@ -421,7 +622,7 @@ impl Checkpoint {
                 match item.as_ref() {
                     Layer::Path(path) => {
                         writer.object(
-                            path.fields.as_object().ok_or_else(invalid)?,
+                            path.fields().as_object().ok_or_else(invalid)?,
                             0,
                             Some(path),
                         )?;
@@ -488,7 +689,7 @@ impl Checkpoint {
             let (radius, pad) = match layer.as_ref() {
                 Layer::Path(path) => (
                     path.control_radius(),
-                    path.fields["strokeWidth"].as_f64().ok_or_else(invalid)? * 4. + 4.,
+                    path.stroke_width().ok_or_else(invalid)? * 4. + 4.,
                 ),
                 Layer::Rich(shape) if shape["kind"] == "path" => {
                     let mut radius = [0.5_f64; 2];
@@ -578,7 +779,7 @@ impl Archive {
             .and_then(|root| root.layers.first())
             .filter(|layer| layer.kind() == "frame")
         {
-            rows.push(frame.materialize());
+            rows.push(Row::Record(frame.materialize()));
         }
         let mut strings = Strings::default();
         let mut controls = Vec::new();
@@ -623,10 +824,9 @@ impl Archive {
                 return Err(invalid());
             }
             for _ in 0..count {
-                let start = r.fields.len();
-                let row = r.value(0)?;
-                r.project_leaf(start, &row);
+                let item = r.row()?;
                 if saved.is_some()
+                    && let Row::Record(row) = &item
                     && !matches!(
                         row["kind"].as_str(),
                         Some("rectangle" | "ellipse" | "image" | "path")
@@ -634,7 +834,7 @@ impl Archive {
                 {
                     return Err(invalid());
                 }
-                rows.push(row);
+                rows.push(item);
             }
             if r.bytes.len() >= 8
                 || r.bytes.iter().any(|b| *b != 0)
@@ -663,14 +863,14 @@ impl Archive {
             .filter(|c| c.is_object() && c.get("objects").is_none())
             .ok_or_else(invalid)?;
         if partial {
-            let frame = rows.first().is_some_and(|row| row["kind"] == "frame");
+            let frame = matches!(rows.first(), Some(Row::Record(row)) if row["kind"] == "frame");
             let ids = rows
                 .iter()
                 .skip(usize::from(frame))
-                .map(|row| row["id"].clone())
-                .collect();
-            if frame {
-                rows[0]["children"] = Value::Array(ids);
+                .map(|row| row.id().map(Value::from))
+                .collect::<Result<Vec<_>, _>>()?;
+            if frame && let Row::Record(first) = &mut rows[0] {
+                first["children"] = Value::Array(ids);
             } else {
                 composition["roots"] = Value::Array(ids);
             }
@@ -684,13 +884,18 @@ impl Archive {
         let mut layers = Vec::with_capacity(rows.len());
         let mut data = controls.as_slice();
         for row in rows {
-            let id = row["id"].as_str().ok_or_else(invalid)?;
-            validate_shape(&row, assets)?;
-            index.register(id, None)?;
-            let shape = if row["kind"] == "path" && row["nodes"].is_number() {
-                Arc::new(Layer::Path(PackedPath::read(row, &mut data)?))
-            } else {
-                layer(None, row)
+            index.register(row.id()?, None)?;
+            let shape = match row {
+                Row::Path(header) => Arc::new(Layer::Path(PackedPath::indexed(header, &mut data)?)),
+                Row::Primitive(layer) => layer,
+                Row::Record(row) => {
+                    validate_shape(&row, assets)?;
+                    if row["kind"] == "path" && row["nodes"].is_number() {
+                        Arc::new(Layer::Path(PackedPath::read(row, &mut data)?))
+                    } else {
+                        layer(None, row)
+                    }
+                }
             };
             layers.push(shape);
         }
