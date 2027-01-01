@@ -2813,7 +2813,7 @@ impl TextDocumentEditor for SearchEditor {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn grep_projects_authorized_files_and_counts_without_a_content_cap() {
     let temporary = tempfile::tempdir().unwrap();
-    let root = temporary.path().canonicalize().unwrap();
+    let root = dunce::canonicalize(temporary.path()).unwrap();
     fs::write(root.join("a.rs"), "needle needle\n".repeat(125)).unwrap();
     fs::write(root.join("b.rs"), "old").unwrap();
     fs::write(root.join(".env"), "needle").unwrap();
