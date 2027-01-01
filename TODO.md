@@ -6,6 +6,12 @@
 - [ ] 开启后选择「稍后」，确认当前窗口不变。完全退出并重新启动 Ash，确认开关仍开启。对比重启前后 Agent Window、IDE 编辑器和集成终端中同一段中英文的字形边缘。
 - [ ] 关闭后选择「立即重启」，确认三处均恢复系统默认渲染。若看不出差异，记录 Windows 显示缩放比例和 ClearType 状态，保留开关前后的原尺寸截图。
 
+## Original Ash typefaces
+
+- [ ] Design Ash Sans from scratch. Preserve the visual character of the [current families](resources/README.md#fonts) while drawing original outlines and components. Record authorship and sources for each design.
+- [ ] Prototype Latin letters, digits, common symbols and 100 representative Han characters. Check mixed text, caret alignment, math symbols and tabular digits in Ash chat and spreadsheets at actual UI sizes.
+- [ ] After reviewing the samples, expand to the full character set and weights across Sans, Serif and Mono. Verify ownership and licensing before replacing the bundled fonts.
+
 ## Agent Window 组件体系
 
 [Component Explorer](test/componentFixtures/README.md) 展示真实生产组件。沿用原生 DOM、Observable 和现有控件，预览工具只进开发环境。本轮不引入 TSX。
