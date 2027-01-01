@@ -42,7 +42,3 @@ Read the leaf skill in full for any principle you apply. Each entry names when i
 ## References
 
 ../vscode, ../zed
-
-## Maintaining instructions
-
-- 每条规则和例外只维护一处，删除重复触发条件、文档索引和无约束的说明。
