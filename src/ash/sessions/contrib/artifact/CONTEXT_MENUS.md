@@ -89,7 +89,6 @@ The [artifact composer](browser/artifactChatInput.ts) appends to the document’
 | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Design](../design/browser/design.contribution.ts)             | Use the shared document and selection handling.                                                                                                                                                                |
 | [Whiteboard](../whiteboard/browser/whiteboard.contribution.ts) | Use the note label for the attachment.                                                                                                                                                                         |
-| [Motion](../motion/browser/motion.contribution.ts)             | Include the selected scene and playback time.                                                                                                                                                                  |
 | [Slides](../slides/browser/slidesActions.ts)                   | Include the page number and preserve the `slideSelection` attachment and `slideId`. The background uses the current slide. Keep the bottom toolbar button and put the selection toolbar entry in More Actions. |
 
 ### Workspace registrations
@@ -99,7 +98,6 @@ The [artifact composer](browser/artifactChatInput.ts) appends to the document’
 | [Slides](../slides/browser/slidesActions.ts)             | Add or reorder slides, copy a slide link             | Fill a placeholder or copy the current slide link                               |
 | [Design](../design/browser/designWorkspace.ts)           | Add a frame or choose a preset on a populated canvas | Create size variants, create a component, detach an instance or add auto layout |
 | [Whiteboard](../whiteboard/browser/whiteboardActions.ts) | Add a note, fit the board or import video            | Edit a label or connect an eligible pair                                        |
-| [Motion](../motion/browser/motion.contribution.ts)       | Return to the film from the scene                    | Edit keyframes for the selected artwork                                         |
 
 ### Add a command
 

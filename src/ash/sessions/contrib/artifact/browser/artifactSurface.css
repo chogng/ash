@@ -1,3 +1,12 @@
+/* Shared workspace surface for bounded artifact editors (Slides, Motion, Canvas). */
+:is(.ash-artifacts-workspace, .ash-motion-workspace, .ash-motion-editor) {
+	--ash-canvas-workspace-background: color-mix(
+		in srgb,
+		var(--ash-foreground) 7%,
+		var(--ash-editor-background)
+	);
+}
+
 /* Artifact hosts own the viewport edge treatment. Content, native scrollbars and
    floating tools retain their own painting and pointer input. */
 .ash-artifact-surface {

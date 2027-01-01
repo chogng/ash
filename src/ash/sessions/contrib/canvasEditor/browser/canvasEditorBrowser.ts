@@ -45,17 +45,8 @@ export interface CanvasRenderContext {
 	readonly blockedByAncestor: boolean;
 }
 
-/** A fixed scene exposes one editable frame and its label. */
-export interface IFixedSceneEditor {
-	readonly playbackMode: CanvasEditorMode;
-	readonly sceneLabel: string;
-	readonly currentFrame: Extract<CanvasShape, { kind: 'frame'; }> | undefined;
-	readonly sceneRoots: readonly CanvasShape[];
-}
-
 /** Optional capabilities are owned by a single editor instance and released with it. */
 export interface ICanvasEditorContribution extends IDisposable {
-	readonly fixedScene?: IFixedSceneEditor;
 	createText?(draft: CanvasTextShape): CanvasTextShape;
 	readonly layer?: HTMLElement;
 	readonly overlay?: HTMLElement;
@@ -64,17 +55,6 @@ export interface ICanvasEditorContribution extends IDisposable {
 	readonly modeProperties?: ICanvasModeProperties;
 	readonly onDidChangeScene?: Event<void>;
 	getScene?(): CanvasScene;
-	/** A presentation can anchor review to its current frame independently of the design selection. */
-	readonly presentedFrame?: {
-		/** A finite player replaces the board, including its tools, for the duration of playback. */
-		readonly view: HTMLElement;
-		readonly surface: HTMLElement;
-		readonly reviewArea?: Element;
-		pause(): void;
-		readonly id: string | undefined;
-		reveal(id: string): HTMLElement | undefined;
-		insertionPoint(event?: DragEvent): CanvasPoint | undefined;
-	};
 	setActive?(active: boolean): void;
 	setVisible?(visible: boolean): void;
 	focus?(): boolean;

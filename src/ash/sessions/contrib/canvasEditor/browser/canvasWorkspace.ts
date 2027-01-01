@@ -28,7 +28,6 @@ import { CanvasFrameNavigator } from './canvasFrameNavigator.js';
 import { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
 import { CanvasWorkingCopy } from './workingCopy/canvasWorkingCopy.js';
 import { getFocusedCanvasEditor, ICanvasEditorService } from './canvasEditorService.js';
-import { versionConflict, type ArtifactVersionTarget } from '../../artifact/browser/artifactVersionHistory.js';
 
 export function registerCanvasWorkspaceAction<T extends CanvasWorkspace>(
 	type: Constructor<T>, options: IAction2Options, run: (workspace: T, accessor: ServicesAccessor, fromShortcut: boolean) => unknown,
@@ -147,7 +146,7 @@ export class CanvasWorkspace extends Disposable {
 		this.assetPicker = this._register(scopedInstantiation.createInstance(ArtifactAssetMount, this, this.contentDomNode, {
 			get documentId() { return document.model.value.documentId; },
 			supportsImages: true,
-			dropTarget: getCanvasDocumentOptions(document.kind)?.assetDropTarget === 'editor' ? this.editor.domNode : this.editor.canvasDomNode,
+			dropTarget: this.editor.canvasDomNode,
 			canInsert: event => this.editor.canInsertAsset(event),
 			insert: (asset, event) => this.editor.insertAsset(asset, event),
 			focus: () => this.focus(),
@@ -160,7 +159,7 @@ export class CanvasWorkspace extends Disposable {
 			documentId = document.model.value.documentId;
 			this.assetPicker.restorePinnedCollection();
 		}));
-		if (document.artifactKind && !this.editor.presentedFrame) { this.initialFrame = document.model.value.shapes[0]?.id; }
+		if (document.artifactKind) { this.initialFrame = document.model.value.shapes[0]?.id; }
 		const updateModeContext = this.bindToolbarContext?.(scope);
 		const updateContext = () => scope.bufferChangeEvents(() => {
 			canEdit.set(!document.isBusy);
@@ -279,25 +278,4 @@ export class CanvasWorkspace extends Disposable {
 		super.disposeCore();
 		this.domNode?.remove();
 	}
-}
-
-export function canvasVersions(document: CanvasWorkingCopy): ArtifactVersionTarget {
-	return {
-		resource: document.resource,
-		lines: content => JSON.stringify(JSON.parse(content), undefined, 2).split('\n'),
-		capture() {
-			const expected = document.model.version;
-			const canWrite = document.captureWriteCheck(true);
-			return {
-				content: document.model.serialized,
-				check() {
-					if (!canWrite(expected)) throw versionConflict();
-				},
-				async save() {
-					if (!await document.flushAutoSave()) throw new Error(document.saveStatus);
-				},
-				restore: content => document.restoreVersion(content, expected),
-			};
-		},
-	};
 }

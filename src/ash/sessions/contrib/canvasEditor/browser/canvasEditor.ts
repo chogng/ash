@@ -1,4 +1,5 @@
-import { CanvasWorkspace, canvasVersions } from './canvasWorkspace.js';
+import { CanvasWorkspace } from './canvasWorkspace.js';
+import { canvasVersions } from './controller/canvasFileActions.js';
 import { showArtifactVersions } from '../../artifact/browser/artifactVersionDialog.js';
 import { canvasDocumentResource } from '../../canvas/common/canvasKinds.js';
 import type { CanvasWorkingCopy } from './workingCopy/canvasWorkingCopy.js';

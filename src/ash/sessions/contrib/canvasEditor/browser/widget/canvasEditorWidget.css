@@ -34,21 +34,6 @@
 	inset: 0;
 }
 
-/* A finite scene fits the space above its timeline and tools. */
-.ash-sessions-design-stage.ash-fixed-scene {
-	background: var(--ash-canvas-workspace-background);
-
-	> .ash-canvas-viewport {
-		position: relative;
-		inset: auto;
-		background: none;
-
-		&:not(.drawing-tool, .moving) {
-			cursor: default;
-		}
-	}
-}
-
 /* Keep selection and operation announcements available without a visible footer. */
 .ash-sessions-design-message {
 	position: absolute;

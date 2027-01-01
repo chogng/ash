@@ -73,19 +73,29 @@ function canvasEntry(accessor: ServicesAccessor, document: CanvasWorkingCopy | C
 			const entry = entries.get(entryId);
 			return entry?.editorLabel ?? entry?.name ?? name;
 		});
+	const editorId = getCanvasDocumentOptions(kind)?.editorId ?? CanvasEditor.ID;
 	return {
 		...artifactDetailEntry, ...artifactChatEntry(accessor, id ? { kind, resource, documentId: id } : { resource }, fromChat),
 		id: `artifacts.workspace.${entryId}`,
 		restoreCommand: id ? restoreCanvasCommand : 'sessions.restore.artifacts',
 		detailsContainerId: artifactPropertiesContainerId(kind),
 		editorInput: {
-			resource, editorId: CanvasEditor.ID, showBreadcrumbs: false,
+			resource, editorId, showBreadcrumbs: false,
 			get label() { return title.get(); },
 			getIcon: () => creationIcons[kind],
 			onDidChangeLabel: Event.map(title.onDidChange, () => undefined),
 		},
 		onDidActivateEditor: () => rememberArtifact(storage, id ? activeCanvasKey : activeModeKey, resource, entryId),
 	};
+}
+
+export async function restoreCanvasEntry(services: IInstantiationService, input: { readonly resource: URI; }): Promise<IAgentWindowEntry | undefined> {
+	const copies = services.get(ICanvasWorkingCopyService);
+	const target = parseCanvasResource(input.resource);
+	if (!target) return undefined;
+	if ('mode' in target) await loadCanvasRuntime();
+	const document = 'mode' in target ? copies.getDocument(target.mode) : await copies.resolveArtifact(input.resource);
+	return document && services.invokeFunction(canvasEntry, document);
 }
 
 export async function restoreArtifactMode(accessor: ServicesAccessor): Promise<void> {
@@ -134,7 +144,7 @@ function workspaceCards(services: IInstantiationService, mode: CanvasWorkspaceId
 
 export function registerCanvasWorkspace(id: CanvasWorkspaceId, options: CanvasDocumentOptions & { readonly workspace: CanvasWorkspaceDescriptor; }): void {
 	registerCanvasDocumentOptions(id, options);
-	if (!options.pageView) registerCanvasShapeMenu(id, options.shapes);
+	if (!options.pageView && options.shapes?.length) registerCanvasShapeMenu(id, options.shapes);
 	const detail = options.workspace.detail ?? (() => getArtifactTitle(id));
 	registerArtifactCatalogSource(accessor => {
 		const canvases = accessor.get(ICanvasWorkingCopyService);
@@ -162,7 +172,9 @@ export function registerCanvasWorkspace(id: CanvasWorkspaceId, options: CanvasDo
 }
 
 function isCanvasWorkspace(value: unknown): value is CanvasWorkspaceId {
-	return typeof value === 'string' && !!getCanvasDocumentOptions(value as CanvasWorkspaceId)?.workspace;
+	if (typeof value !== 'string') return false;
+	const options = getCanvasDocumentOptions(value as CanvasWorkspaceId);
+	return !!(options?.workspace || options?.editorId);
 }
 
 function canvasCard(services: IInstantiationService, entry: CanvasArtifact): ArtifactCard {
@@ -199,14 +211,7 @@ export function registerCanvasEditorCommands(): void {
 		};
 	}, 'canvas');
 
-	registerArtifactEditorRestorer(CanvasEditor.ID, async (services, input) => {
-		const copies = services.get(ICanvasWorkingCopyService);
-		const target = parseCanvasResource(input.resource);
-		if (!target) return undefined;
-		if ('mode' in target) await loadCanvasRuntime();
-		const document = 'mode' in target ? copies.getDocument(target.mode) : await copies.resolveArtifact(input.resource);
-		return document && services.invokeFunction(canvasEntry, document);
-	});
+	registerArtifactEditorRestorer(CanvasEditor.ID, (services, input) => restoreCanvasEntry(services, input));
 
 	CommandsRegistry.register('sessions.restore.artifacts', restoreArtifactMode);
 	CommandsRegistry.register('sessions.artifacts.openMode', (accessor, value) => {

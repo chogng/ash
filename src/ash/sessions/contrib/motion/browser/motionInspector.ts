@@ -9,7 +9,8 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import type { ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
+import type { DocumentCommands } from '../../canvas/common/commands/documentCommands.js';
+import type { CanvasWorkingCopy } from '../../canvasEditor/browser/workingCopy/canvasWorkingCopy.js';
 import { createCanvasColorPicker } from '../../canvasEditor/browser/properties/canvasPropertyFields.js';
 import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import { flattenCanvasShapes } from '../../canvas/common/model/canvasShapes.js';
@@ -19,6 +20,12 @@ import { sceneLabel, type MotionCommands } from '../common/motionCommands.js';
 import { filmPalettes } from '../common/motionPalette.js';
 
 type Tab = 'tweaks' | 'style';
+
+interface MotionInspectorHost {
+	readonly ownerDocument: Document;
+	readonly workingCopy: CanvasWorkingCopy;
+	readonly commands: DocumentCommands;
+}
 
 interface InspectorActions {
 	close(): void;
@@ -42,7 +49,7 @@ export class MotionInspector extends Disposable {
 	private refresh: (() => void)[] = [];
 
 	constructor(
-		private readonly context: ICanvasEditor,
+		private readonly context: MotionInspectorHost,
 		private readonly services: IInstantiationService,
 		private readonly commands: MotionCommands,
 		private readonly actions: InspectorActions,

@@ -38,13 +38,10 @@ export class CanvasComments extends Disposable {
 				...(workingCopy.model.value.commentPins ?? []).map(pin => this.pointTarget(pin)),
 			],
 			reveal: target => this.reveal(target.id),
-			surface: () => editor.presentedFrame?.surface ?? editor.canvasDomNode,
-			reviewArea: () => editor.presentedFrame?.reviewArea ?? (this.pages()?.selectedFrame ? this.pageOutline : undefined),
+			surface: () => editor.canvasDomNode,
+			reviewArea: () => this.pages()?.selectedFrame ? this.pageOutline : undefined,
 			onReviewChange: active => {
-				if (active) {
-					editor.finishEditing();
-					editor.presentedFrame?.pause();
-				}
+				if (active) editor.finishEditing();
 				if (this.pages() || editor.currentTool !== CanvasTool.Select) editor.renderShapes();
 			},
 			commentAt: event => this.commentAt(event),
@@ -102,35 +99,30 @@ export class CanvasComments extends Disposable {
 
 	private commentAt(event?: MouseEvent): void {
 		const { selection, workingCopy } = this.editor;
-		const presentation = this.editor.presentedFrame;
-		presentation?.pause();
 		if (workingCopy.isBusy) return;
 		const point = event ? this.editor.toDesignPoint(event) : this.editor.viewportCenter();
 		const selected = selection.ids.size === 1 ? [...selection.ids][0] : this.pages()?.selectedId;
-		const id = presentation ? presentation.id : event ? this.editor.hitTest(point)?.id : selected;
-		if (!id && (presentation || this.pages())) return;
-		if (id && !event && !presentation) {
+		const id = event ? this.editor.hitTest(point)?.id : selected;
+		if (!id && this.pages()) return;
+		if (id && !event) {
 			this.open(id, this.markers.get(id)?.element);
 			return;
 		}
-		this.openAt(id, point, event);
+		this.openAt(id, point);
 	}
 
-	private openAt(id: string | undefined, point: CanvasPoint, event?: MouseEvent): void {
+	private openAt(id: string | undefined, point: CanvasPoint): void {
 		const { canvasDomNode } = this.editor;
-		const presentation = this.editor.presentedFrame;
-		const surface = presentation?.surface ?? canvasDomNode;
 		const anchor = () => {
-			const box = surface.getBoundingClientRect();
+			const box = canvasDomNode.getBoundingClientRect();
 			const { panX, panY, scale } = this.editor.viewport;
-			if (presentation) return { left: event?.clientX ?? box.left + box.width / 2, top: event?.clientY ?? box.top + box.height / 2, width: 1, height: 1 };
 			return { left: box.left + panX + point.x * scale, top: box.top + panY + point.y * scale, width: 1, height: 1 };
 		};
 		if (id) {
-			this.open(id, surface, undefined, anchor);
+			this.open(id, canvasDomNode, undefined, anchor);
 		} else {
 			this.pending = { id: generateUuid(), point };
-			this.view.open(this.pointTarget(this.pending), surface, undefined, anchor);
+			this.view.open(this.pointTarget(this.pending), canvasDomNode, undefined, anchor);
 		}
 	}
 
@@ -146,7 +138,6 @@ export class CanvasComments extends Disposable {
 	}
 
 	private reveal(id: string): HTMLElement | undefined {
-		if (this.editor.presentedFrame) return this.editor.presentedFrame.reveal(id);
 		const pin = this.editor.workingCopy.model.value.commentPins?.find(item => 'point:' + item.id === id);
 		if (pin) {
 			this.editor.ensureVisible({ ...pin.point, width: 1, height: 1 });
@@ -174,7 +165,7 @@ export class CanvasComments extends Disposable {
 
 	update(entries: readonly ShapeEntry[], enabled: boolean): void {
 		this.view.setVisible(enabled);
-		if (!enabled || !this.editor.presentedFrame && this.view.activeId && !this.view.activeId.startsWith('point:') && !entries.some(entry => entry.shape.id === this.view.activeId)) this.view.hide();
+		if (!enabled || this.view.activeId && !this.view.activeId.startsWith('point:') && !entries.some(entry => entry.shape.id === this.view.activeId)) this.view.hide();
 		this.view.layout();
 		const { panX, panY, scale } = this.editor.viewport;
 		const frame = this.view.isReviewing && this.pages()?.selectedFrame;

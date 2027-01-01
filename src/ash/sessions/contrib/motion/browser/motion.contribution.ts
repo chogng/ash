@@ -1,35 +1,40 @@
-import { rectangle, ellipse } from '../../canvasEditor/browser/canvasShapeDefinitions.js';
-import { type ICanvasModeProperties, registerCanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
-import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
-import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { registerCanvasAction, registerCanvasTextTool } from '../../canvasEditor/browser/controller/canvasActions.js';
+import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
+import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { CanvasEditorMode, CanvasTool } from '../../canvasEditor/common/canvasEditorModes.js';
-import { registerCanvasAskActions } from '../../canvasEditor/browser/controller/canvasAskActions.js';
-import { registerCanvasSource, registerCanvasWorkspace } from '../../canvasEditor/browser/canvasEditorCommands.js';
-import { CanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
-import { CanvasWorkspaceId } from '../../canvas/common/canvasKinds.js';
-import { canvasShapeCommand, canvasToolCommands, canEditCanvas, currentTool } from '../../canvasEditor/browser/canvasEditorActions.js';
-import { MenuRegistry } from '../../../../platform/actions/common/actions.js';
-import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { CanvasPropertiesViewPane, registerCanvasProperties } from '../../canvasEditor/browser/canvasPropertiesView.js';
+import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
+import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
+import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
-import { registerCanvasObjectAction } from '../../canvasEditor/browser/controller/canvasObjectActions.js';
-import { canvasObjectType, canvasObjectWorkspace } from '../../canvasEditor/browser/widget/canvasObjectContext.js';
-import { DesignMotionWidget } from './designMotionWidget.js';
+import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
+import { registerEditorPane } from '../../../../workbench/browser/editor.js';
+import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
+import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { registerArtifactEditorRestorer } from '../../../common/artifactEditors.js';
+import { registerArtifactProperties } from '../../artifact/browser/artifactProperties.js';
 import { registerArtifactStarter } from '../../artifact/browser/artifactSessionEntry.js';
+import { CanvasWorkspaceId } from '../../canvas/common/canvasKinds.js';
+import { registerCanvasDocumentOptions } from '../../canvasEditor/browser/canvasDocumentOptions.js';
+import { registerCanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
+import { openCanvasDocument, registerCanvasSource, restoreCanvasEntry } from '../../canvasEditor/browser/canvasEditorCommands.js';
+import { CanvasEditorMode } from '../../canvasEditor/common/canvasEditorModes.js';
+import { isMotionFrame, MotionTimeline, visibleMotionLayers } from '../common/motion.js';
+import { motionToolView } from '../common/motionToolView.js';
+import { DesignMotionWidget } from './designMotionWidget.js';
 import { MotionDraft } from './motionDraft.js';
-import { MotionEditor, motionSceneMenu } from './motionEditor.js';
+import { isMotionResource, MOTION_EDITOR_ID, MotionEditorPane, MotionPropertiesViewPane } from './motionEditorPane.js';
 import { motionExports } from './motionExport.js';
 import { renderMotionCover } from './motionRenderer.js';
 import { renderMotionSvg } from './motionSvgRenderer.js';
-import { isMotionFrame, MotionTimeline, visibleMotionLayers } from '../common/motion.js';
-import { motionToolView } from '../common/motionToolView.js';
+
+export { MotionPropertiesViewPane };
 
 registerArtifactStarter('motion', (owner, services, prompt, draft) => new MotionDraft(owner, services, prompt, draft));
 
-registerCanvasEditorContribution(MotionEditor, { kind: 'motion' });
+// Design keeps its own keyframe timeline mode on the Design canvas.
 registerCanvasEditorContribution(DesignMotionWidget, {
 	kind: 'design',
 	mode: {
@@ -39,69 +44,10 @@ registerCanvasEditorContribution(DesignMotionWidget, {
 	},
 });
 
-registerCanvasAskActions('motion', {
-	context: (editor, selected) => ({
-		title: editor.getContribution(MotionEditor)?.describeSelection(selected),
-	}),
-});
-const shapes = [rectangle, ellipse];
-const sceneTools = [
-	canvasToolCommands.get(CanvasTool.Select)!,
-	...shapes.map(shape => {
-		const command = canvasShapeCommand(shape);
-		return { ...command, icon: command.icon ?? Lxicon.circleLarge, toggled: ContextKeyExpr.and(currentTool.isEqualTo(CanvasTool.Shape), command.toggled) };
-	}),
-	canvasToolCommands.get(CanvasTool.Pen)!,
-	canvasToolCommands.get(CanvasTool.Text)!,
-];
-for (const [order, command] of sceneTools.entries()) {
-	MenuRegistry.appendMenuItem(motionSceneMenu, {
-		command, group: 'navigation_1', order, when: canEditCanvas.isEqualTo(true),
-	});
-}
-registerCanvasAction({
-	id: 'sessions.motion.scene.return', title: localize2('sessions.motion.return', 'Back to film'), icon: Lxicon.motionLarge,
-	precondition: canvasObjectWorkspace.isEqualTo('motion'),
-	menu: [
-		{ id: Menus.CanvasContext, group: 'navigation', order: 0, when: canvasObjectWorkspace.isEqualTo('motion') },
-		{ id: motionSceneMenu, group: 'navigation_2', order: 0 },
-	],
-}, editor => editor.getContribution(MotionEditor)?.returnToFilm(), 'editor');
-
-registerCanvasObjectAction({
-	id: 'sessions.motion.object.keyframes', title: localize2('sessions.motion.keyframes', 'Edit keyframes'), icon: Lxicon.motionLarge,
-	group: 'navigation_1', order: 4, contextMenu: { group: 'navigation', order: 0 }, when: ContextKeyExpr.and(canvasObjectWorkspace.isEqualTo('motion'), ContextKeyExpr.notEquals(canvasObjectType.key, 'multiple')),
-}, (editor) => editor.getContribution(MotionEditor)?.editSelectedKeyframes());
-
-registerCanvasTextTool('motion', {
-	id: 'sessions.motion.text.showTimeline', title: localize2('sessions.design.motionMode', 'Motion'), icon: Lxicon.motionLarge,
-}, bar => {
-	bar.context.finishEditing();
-	bar.context.setMode(CanvasEditorMode.Motion);
-	bar.context.focus();
-});
-
-class MotionWorkspace extends CanvasWorkspace {
-	protected override createModeContent(instantiation: IInstantiationService): void {
-		const ensureToolbar = () => {
-			if (this.toolbar || this.editor.presentedFrame) return;
-			this.mountBottomToolbar(instantiation, {
-				menuId: motionSceneMenu,
-				ariaLabel: () => localize('sessions.motion.sceneEditor', 'Motion scene'),
-				useToolActions: false,
-			});
-		};
-		this._register(this.editor.onDidChangeView(ensureToolbar));
-		ensureToolbar();
-	}
-}
-
 registerCanvasSource('motion');
-registerCanvasWorkspace(CanvasWorkspaceId.Motion, {
-	shapes,
-	workspace: { ctor: MotionWorkspace, help: localize('sessions.motion.sceneHelp', 'Choose a scene in the storyboard to edit its artwork or keyframes. Back to film returns to playback.') },
+registerCanvasDocumentOptions(CanvasWorkspaceId.Motion, {
+	editorId: MOTION_EDITOR_ID,
 	publicHtmlLayout: { animate: true },
-	assetDropTarget: 'editor',
 	toolView: motionToolView,
 	sequence: {
 		frames: document => new MotionTimeline(document.shapes).shots.map(shot => shot.frame),
@@ -118,19 +64,80 @@ registerCanvasWorkspace(CanvasWorkspaceId.Motion, {
 		const separator = /\p{Script=Han}/u.test(title.text) ? '' : ' ';
 		return (second ? title.text + separator + line.text : title.text).replace(/\s+/g, ' ').trim().replace(/[.。]$/u, '').slice(0, 100);
 	},
-	toolsHelp: () => localize('sessions.motion.toolsHelp', 'Space plays or pauses the film. The left and right arrow keys step one frame at a time. Drag the playhead to scrub, drag the selected scene’s right edge to change its length, or Shift-drag a scene to reorder it. Tweaks edits the words, timing and colors. The scene menu includes keyframes, captions and export.'),
-	provideExports: (document, editor) => motionExports(document, editor?.currentMode === CanvasEditorMode.Motion ? editor.getContribution(MotionEditor) : undefined),
+	provideExports: document => motionExports(document),
 });
 
-export class MotionPropertiesViewPane extends CanvasPropertiesViewPane {
-	public static readonly properties = {
-		kind: 'motion',
-		title: 'Motion properties', localizationKey: { bundle: 'ash', key: 'sessions.artifacts.motion.properties' },
-	} as const;
+registerEditorPane({
+	id: MOTION_EDITOR_ID, name: 'Motion',
+	canOpen: input => input.editorId === MOTION_EDITOR_ID && isMotionResource(input.resource) ? EditorPaneMatch.Default : EditorPaneMatch.None,
+	create: options => options.instantiationService!.createInstance(MotionEditorPane),
+});
 
-	protected override getModeProperties(editor: CanvasEditorWidget): ICanvasModeProperties | undefined {
-		return editor.modeProperties;
+registerArtifactEditorRestorer(MOTION_EDITOR_ID, (services, input) => restoreCanvasEntry(services, input));
+
+registerAction2(class OpenMotion extends Action2 {
+	constructor() {
+		super({
+			id: `sessions.artifacts.open.${CanvasWorkspaceId.Motion}`,
+			title: localize2('sessions.artifacts.openMode', 'Open {0}', getArtifactTitle(CanvasWorkspaceId.Motion)),
+			f1: true, precondition: AgentWindowModeContext.isEqualTo('chat'),
+		});
 	}
+	override async run(accessor: ServicesAccessor): Promise<void> {
+		if (accessor.get(IContextKeyService).getValue(AgentWindowModeContext.key) !== 'chat') return;
+		await openCanvasDocument(accessor, CanvasWorkspaceId.Motion);
+	}
+});
+
+registerArtifactProperties(MotionPropertiesViewPane);
+
+function focusedMotionEditor(accessor: ServicesAccessor) {
+	const active = getActiveElement(accessor.get(ILayoutService).activeContainer.ownerDocument);
+	const pane = isHTMLElement(active) ? MotionEditorPane.getFocused(active) : undefined;
+	return pane?.isVisible() ? pane.activeEditor : undefined;
 }
 
-registerCanvasProperties(MotionPropertiesViewPane);
+const motionHistoryWhen = ContextKeyExpr.has('sessionsMotionHistoryActive');
+for (const [id, title, shiftKey, secondary] of [
+	['undo', localize2('sessions.motion.undo', 'Undo'), false, undefined],
+	['redo', localize2('sessions.motion.redo', 'Redo'), true, [Keybinding.single(logicalKey('y', { primaryKey: true }))]],
+] as const) {
+	registerAction2(class extends Action2 {
+		constructor() {
+			super({
+				id: `sessions.motion.${id}`, title, precondition: motionHistoryWhen,
+				keybinding: { primary: Keybinding.single(logicalKey('z', { primaryKey: true, shiftKey })), secondary: secondary ? [...secondary] : undefined, when: motionHistoryWhen, priority: 1000 },
+			});
+		}
+		override run(accessor: ServicesAccessor): void {
+			focusedMotionEditor(accessor)?.[id]();
+		}
+	});
+}
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: 'sessions.motion.save', title: localize2('sessions.motion.save', 'Save motion'), precondition: motionHistoryWhen,
+			keybinding: { primary: Keybinding.single(logicalKey('s', { primaryKey: true })), when: motionHistoryWhen, priority: 1000 },
+		});
+	}
+	override run(accessor: ServicesAccessor): Promise<void> | undefined {
+		return focusedMotionEditor(accessor)?.save();
+	}
+});
+
+for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
+	AccessibleViewRegistry.register({
+		type, priority: 95, name: `sessionsMotion${type}`,
+		when: ContextKeyExpr.has('sessionsMotionFocused'),
+		getProvider: (_accessor, focused) => {
+			if (!isHTMLElement(focused)) return undefined;
+			const pane = MotionEditorPane.getFocused(focused);
+			if (!pane) return undefined;
+			return new AccessibleContentProvider(AccessibleViewProviderId.Artifacts, { type },
+				() => type === AccessibleViewType.Help ? pane.getAccessibilityHelp() : pane.getAccessibleContent(),
+				() => focused.focus(), AccessibilityVerbositySettingId.Artifacts);
+		},
+	});
+}

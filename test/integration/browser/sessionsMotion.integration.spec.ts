@@ -154,87 +154,12 @@ async function openCityFilm(page: Page) {
 	return player;
 }
 
-test('Motion scene Ask Ash preserves the selected scene and follows the AI setting', async ({ page }) => {
-	const player = await openCityFilm(page);
-	await player.locator('.ash-motion-shot').nth(1).click();
-	await player.getByRole('button', { name: 'Add to film' }).click();
-	await page.getByRole('menuitem', { name: 'Edit scene', exact: true }).click();
-	const scene = page.getByRole('region', { name: 'Motion scene' });
-	const viewport = scene.locator('.ash-fixed-scene .ash-canvas-viewport');
-	const frame = viewport.locator('.ash-sessions-design-shapes > svg[data-shape-id]');
-	await expect(frame).toHaveCount(1);
-	await expect(viewport).toHaveCSS('background-image', 'none');
-	await expect(scene.getByRole('button', { name: /Move canvas|Add frame|Design|Code/ })).toHaveCount(0);
-	const world = viewport.locator('.ash-canvas-world');
-	const transform = await world.evaluate(node => node.style.transform);
-	await viewport.hover();
-	await page.mouse.wheel(120, 180);
-	await scene.press('h');
-	await scene.press('f');
-	await scene.press('ArrowRight');
-	await expect(frame).toHaveCount(1);
-	expect(await world.evaluate(node => node.style.transform)).toBe(transform);
-	const ask = page.getByRole('menuitem', { name: 'Ask Ash', exact: true });
-	await scene.press('Shift+F10');
-	await ask.click();
-	await expect(page.locator('.ash-chat-input-editor:visible')).toContainText('Scene 2 “Q3 share”');
-	await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('chat.disableAIFeatures', true));
-	await scene.press('Shift+F10');
-	await expect(ask).toBeDisabled();
-});
-
-test('Motion object toolbar opens keyframes for the selected artwork', async ({ page }) => {
-	const player = await openCityFilm(page);
-	await player.getByRole('button', { name: 'Add to film' }).click();
-	await page.getByRole('menuitem', { name: 'Edit scene', exact: true }).click();
-	const canvas = page.getByRole('region', { name: 'Motion scene' });
-	await canvas.press('Escape');
-	await canvas.press('Shift+F10');
-	await expect(page.getByRole('menuitem', { name: 'Back to film', exact: true })).toBeEnabled();
-	await page.keyboard.press('Escape');
-	await canvas.press('r');
-	await canvas.press('Shift+F10');
-	await expect(page.getByRole('menuitem', { name: 'Edit keyframes', exact: true })).toBeEnabled();
-	await expect(page.getByRole('menuitem', { name: 'Add comment', exact: true })).toBeEnabled();
-	await expect(page.getByRole('menuitem', { name: 'Copy', exact: true })).toBeEnabled();
-	await expect(page.getByRole('menuitem', { name: 'Ask Ash', exact: true })).toBeEnabled();
-	await expect(page.getByRole('menuitem', { name: 'Create component' })).toHaveCount(0);
-	await page.keyboard.press('Escape');
-	const toolbar = canvas.locator('.ash-canvas-object-toolbar');
-	await toolbar.getByRole('button', { name: 'Edit keyframes', exact: true }).click();
-	await expect(toolbar).toHaveCount(0);
-	await page.getByRole('button', { name: 'Add keyframe', exact: true }).click();
-	await page.getByRole('button', { name: 'Back to film', exact: true }).click();
-	await expect(player.locator('.ash-motion-shot')).toHaveCount(5);
-});
-
-test('Motion shows the shared text toolbar only while editing artwork', async ({ page }) => {
-	const player = await openCityFilm(page);
-	const toolbar = page.getByRole('toolbar', { name: 'Text formatting' });
-	await expect(toolbar).toHaveCount(0);
-	await player.getByRole('button', { name: 'Add to film' }).click();
-	await page.getByRole('menuitem', { name: 'Edit scene', exact: true }).click();
-	const canvas = page.getByRole('region', { name: 'Motion scene' });
-	await canvas.press('t');
-	await canvas.locator('.ash-canvas-viewport').click();
-	const editor = canvas.getByRole('textbox', { name: 'Edit text' });
-	await expect(editor).toBeFocused();
-	await page.keyboard.type('Scene title');
-	await page.keyboard.press('ControlOrMeta+a');
-	await toolbar.getByRole('button', { name: 'Italic', exact: true }).click();
-	await expect(editor.locator('span').first()).toHaveCSS('font-style', 'italic');
-	await toolbar.getByRole('button', { name: 'Motion', exact: true }).click();
-	await expect(toolbar).toHaveCount(0);
-	await expect(player.locator('.ash-motion-shot')).toHaveCount(5);
-	await expect(player.locator('.ash-motion-picture')).toContainText('Scene title');
-});
-
 test('Motion footer keeps playback available and moves editing actions into a keyboard menu', async ({ page }, testInfo) => {
 	const player = await openCityFilm(page);
 	const footer = player.locator('.ash-editor-footer-control');
 	const floating = footer.locator('.ash-floating-toolbar');
 	await expect(floating).toHaveCount(1);
-	await expect(page.locator('.ash-sessions-design-view:visible .ash-canvas-viewport')).toHaveCount(0);
+	await expect(page.locator('.ash-canvas-viewport')).toHaveCount(0);
 	const playback = floating.getByRole('toolbar', { name: 'Playback controls' });
 	const tools = floating.getByRole('toolbar', { name: 'Motion editor' });
 	const add = tools.getByRole('button', { name: 'Add to film' });
@@ -560,7 +485,7 @@ test('Motion navigates and reveals scenes in the horizontal storyboard', async (
 	await expect(player.locator('.ash-motion-time')).toHaveText('0:00 / 0:15');
 });
 
-test('Motion scrubs, retimes and moves scenes with the pointer and returns from keyframes', async ({ page }) => {
+test('Motion scrubs, retimes and moves scenes with the pointer', async ({ page }) => {
 	const player = await openCityFilm(page);
 	await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
 	const scenes = player.locator('.ash-motion-scene');
@@ -596,11 +521,6 @@ test('Motion scrubs, retimes and moves scenes with the pointer and returns from 
 	await expect(scenes).toHaveCount(6);
 	await scenes.nth(3).getByRole('button', { name: 'Scene options for Opening' }).click();
 	await page.getByRole('menuitem', { name: 'Delete scene', exact: true }).click();
-	await expect(scenes).toHaveCount(5);
-	await player.getByRole('button', { name: 'Add to film' }).click();
-	await page.getByRole('menuitem', { name: 'Edit keyframes', exact: true }).click();
-	await expect(player).toBeHidden();
-	await page.getByRole('button', { name: 'Back to film', exact: true }).click();
 	await expect(scenes).toHaveCount(5);
 	await expect(scenes.nth(2)).toContainText('4.5s');
 });
@@ -855,7 +775,7 @@ test('Motion exports a decodable frame and finite animated files from the workin
 		if (extension === 'mp4') expect(result.duration).toBeCloseTo(15, 2);
 		await expectMediaStorageReleased(page);
 	}
-	await page.getByRole('button', { name: 'Hide Canvas Properties' }).click();
+	await page.getByRole('button', { name: 'Hide Properties' }).click();
 	await player.locator('.ash-motion-stage').press('End');
 	await player.getByRole('button', { name: 'Add to film' }).click();
 	await page.getByRole('menuitem', { name: 'Add scene', exact: true }).click();

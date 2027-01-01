@@ -115,7 +115,11 @@ const { CanvasEditorWidget } = await import('../../contrib/canvasEditor/browser/
 const { CanvasWorkingCopy } = await import('../../contrib/canvasEditor/browser/workingCopy/canvasWorkingCopy.js');
 const { DesignSystemService, readDesignSystemSource } = await import('../../contrib/designSystem/browser/designSystemService.js');
 const { IDesignSystemService } = await import('../../contrib/designSystem/common/designSystem.js');
-const { CanvasWorkspace, canvasVersions } = await import('../../contrib/canvasEditor/browser/canvasWorkspace.js');
+const { CanvasWorkspace } = await import('../../contrib/canvasEditor/browser/canvasWorkspace.js');
+const { canvasVersions } = await import('../../contrib/canvasEditor/browser/controller/canvasFileActions.js');
+const { MotionEditor } = await import('../../contrib/motion/browser/motionEditor.js');
+const { MOTION_EDITOR_ID, MotionEditorPane, MotionPropertiesViewPane } = await import('../../contrib/motion/browser/motionEditorPane.js');
+const { IEditorPartsService } = await import('../../../workbench/browser/parts/editor/editorParts.js');
 const { CanvasWorkingCopyService, ICanvasWorkingCopyService } = await import('../../contrib/canvasEditor/browser/workingCopy/canvasWorkingCopyService.js');
 const { CanvasEditorService, getCanvasEditor, ICanvasEditorService } = await import('../../contrib/canvasEditor/browser/canvasEditorService.js');
 const { CanvasLayersViewPane } = await import('../../contrib/canvasEditor/browser/canvasLayersView.js');
@@ -290,7 +294,7 @@ interface ProjectedTransform { panX: number; panY: number; scale: number; }
 function createPropertiesPane(instantiation: InstantiationService, host: HTMLElement, kind: 'design' | 'slides' | 'motion') {
 	const [view] = SessionsViewRegistry.getViews(artifactPropertiesContainerId(kind));
 	const pane = instantiation.createInstance(view.ctorDescriptor.ctor, ...view.ctorDescriptor.staticArguments, host, { id: view.id, title: view.title });
-	assert.ok(pane instanceof CanvasPropertiesViewPane);
+	assert.ok(pane instanceof (kind === 'motion' ? MotionPropertiesViewPane : CanvasPropertiesViewPane));
 	pane.setVisible(true);
 	return pane;
 }
@@ -1522,53 +1526,34 @@ test('Registered properties panes only borrow their own active canvas and releas
 test('Motion shares edits, isolates playheads and inserts assets into the displayed scene', async () => {
 	using child = services.createChild();
 	using copies = registerCanvasWorkingCopies(child);
-	using editors = child.createInstance(CanvasEditorService);
-	child.registerInstance(ICanvasEditorService, editors);
 	const host = browser.window.document.createElement('section');
 	const { createMotionTemplate, motionTemplates } = await import('../../contrib/motion/common/motionTemplates.js');
 	const film = () => copies.createArtifactDocument('motion', createMotionTemplate({ template: motionTemplates()[4], seconds: 5, ratio: '16:9' }));
 	const doc = film();
-	using first = child.createInstance(CanvasWorkspace, doc);
-	using second = child.createInstance(CanvasWorkspace, doc);
-	using other = child.createInstance(CanvasWorkspace, film());
+	using first = child.createInstance(MotionEditor, browser.window.document, doc);
+	using second = child.createInstance(MotionEditor, browser.window.document, doc);
+	using other = child.createInstance(MotionEditor, browser.window.document, film());
 	for (const pane of [first, second, other]) {
-		pane.create(host);
+		host.append(pane.domNode);
 		pane.setVisible(true);
 	}
 	second.domNode.querySelectorAll<HTMLButtonElement>('.ash-motion-shot')[1].click();
-	assert.equal(first.canvasEditor.presentedFrame?.id, doc.model.value.shapes[0].id);
-	assert.equal(second.canvasEditor.presentedFrame?.id, doc.model.value.shapes[1].id);
-	await second.canvasEditor.insertAsset({ kind: 'text', text: 'Orbits' });
+	assert.equal(first.currentFrame?.id, doc.model.value.shapes[0].id);
+	assert.equal(second.currentFrame?.id, doc.model.value.shapes[1].id);
+	await second.insertAsset({ kind: 'text', text: 'Orbits' });
 	const closing = doc.model.value.shapes[1];
 	assert.equal(doc.model.value.shapes.length, 2);
 	assert.ok(closing.kind === 'frame' && closing.children.some(layer => layer.kind === 'text' && layer.text === 'Orbits'));
 	assert.doesNotMatch(first.domNode.querySelector('.ash-motion-picture')!.textContent!, /Orbits/u);
 	assert.match(second.domNode.querySelector('.ash-motion-picture')!.textContent!, /Orbits/u);
 	assert.doesNotMatch(other.domNode.querySelector('.ash-motion-strip')!.textContent!, /Orbits/u);
-	const editor = second.canvasEditor;
-	editor.setMode(CanvasEditorMode.Scene);
-	assert.equal(editor.isInfiniteCanvas, false);
-	editor.setMode(CanvasEditorMode.Design);
-	assert.equal(editor.currentMode, CanvasEditorMode.Scene);
-	assert.equal(editor.currentPage?.id, closing.id);
-	assert.deepEqual(editor.editableShapes, closing.children);
-	assert.equal(editor.canvasDomNode.querySelector('[data-shape-id="' + doc.model.value.shapes[0].id + '"]'), null);
-	const before = editor.viewport;
-	const position = [before.panX, before.panY, before.scale];
-	editor.zoomAtCenter(1);
-	editor.addFrame();
-	editor.setTool(CanvasTool.Hand);
-	assert.equal(editor.currentTool, CanvasTool.Select);
-	assert.equal(doc.model.value.shapes.length, 2);
-	assert.deepEqual([before.panX, before.panY, before.scale], position);
-	editor.setMode(CanvasEditorMode.Motion);
+	assert.equal(second.domNode.querySelector('.ash-canvas-viewport'), null);
 	first.setVisible(false);
-	assert.equal(first.canvasEditor.presentedFrame?.id, undefined);
-	second.canvasEditor.undo();
+	doc.model.undo();
 	assert.doesNotMatch(second.domNode.querySelector('.ash-motion-picture')!.textContent!, /Orbits/u);
 	first.setVisible(true);
-	assert.equal(first.canvasEditor.presentedFrame?.id, doc.model.value.shapes[0].id);
-	assert.equal(second.canvasEditor.presentedFrame?.id, closing.id);
+	assert.equal(first.currentFrame?.id, doc.model.value.shapes[0].id);
+	assert.equal(second.currentFrame?.id, closing.id);
 });
 
 test('Motion shares only visible timed scenes, resumes split animations and omits editing metadata', async () => {
@@ -1601,18 +1586,38 @@ test('Motion shares only visible timed scenes, resumes split animations and omit
 	assert.deepEqual(await output.render(), []);
 });
 
-test('Motion properties return the same keyframe controls to the timeline when changing modes or hiding the pane', async () => {
+test('Motion renders independently of CanvasEditor, follows reduced motion and updates properties exports', async () => {
 	using child = services.createChild();
 	using copies = registerCanvasWorkingCopies(child);
-	using editors = child.createInstance(CanvasEditorService);
-	child.registerInstance(ICanvasEditorService, editors);
 	const host = browser.window.document.createElement('section');
 	using preferences = new WorkbenchConfigurationService();
 	using accessibility = new AccessibilityService({ root: host, configurationService: preferences, contextKeyService: contextKeys });
 	child.registerInstance(IAccessibilityService, accessibility);
-	using pane = createPropertiesPane(child, host, 'motion');
-	using canvas = CanvasWorkspace.mount(child, host, copies.createArtifactDocument('motion', []));
-	const samples = canvas.domNode.querySelector<HTMLButtonElement>('.ash-motion-dots .ash-button')!;
+	using hover = new HoverService(preferences, child.get(IContextViewService), child.get(IContextMenuService));
+	child.registerInstance(IHoverService, hover);
+	using pins = child.createInstance(ArtifactPinService);
+	child.registerInstance(IArtifactPinService, pins);
+	child.registerInstance(IEditorPartsService, {
+		_serviceBrand: undefined,
+		openEditorsInNewWindow: unexpected,
+	} as unknown as import('../../../workbench/browser/parts/editor/editorParts.js').IEditorPartsService);
+	const onDidChangeEditors = new Emitter<void>();
+	let activePane: InstanceType<typeof MotionEditorPane> | undefined;
+	child.registerInstance(IEditorPart, {
+		onDidChangeEditors: onDidChangeEditors.event,
+		get activeGroup() { return { activePane }; },
+	} as unknown as import('../../../workbench/browser/parts/editor/editorPart.js').IEditorPart);
+	const motionPane = child.createInstance(MotionEditorPane);
+	using cleanupPane = toDisposable(() => motionPane.dispose());
+	const paneContainer = browser.window.document.createElement('div');
+	host.append(paneContainer);
+	motionPane.create(paneContainer);
+	const doc = copies.createArtifactDocument('motion', []);
+	await motionPane.setInput({ resource: doc.resource, editorId: MOTION_EDITOR_ID }, new AbortController().signal);
+	motionPane.setVisible(true);
+	activePane = motionPane;
+	using properties = createPropertiesPane(child, host, 'motion');
+	const samples = paneContainer.querySelector<HTMLButtonElement>('.ash-motion-dots .ash-button')!;
 	assert.equal(samples.getAttribute('aria-label'), 'Pause samples');
 	await preferences.updateValue(AccessibilityConfiguration.reduceMotion, 'on');
 	assert.equal(samples.getAttribute('aria-label'), 'Play samples');
@@ -1621,31 +1626,16 @@ test('Motion properties return the same keyframe controls to the timeline when c
 	samples.click();
 	await preferences.updateValue(AccessibilityConfiguration.reduceMotion, 'auto');
 	assert.equal(samples.getAttribute('aria-label'), 'Play samples');
-	assert.ok(canvas.domNode.querySelector('.ash-motion-editor .ash-floating-toolbar'));
-	assert.equal(canvas.domNode.querySelector('.ash-canvas-viewport'), null);
-	canvas.setVisible(true);
-	const editor = editors.activeEditor.get()!;
-	assert.equal(editor.canvasDomNode.querySelector('.ash-canvas-world'), null);
+	assert.ok(paneContainer.querySelector('.ash-motion-editor .ash-floating-toolbar'));
+	assert.equal(paneContainer.querySelector('.ash-canvas-viewport'), null);
+	assert.equal(paneContainer.querySelector('.ash-sessions-design-view'), null);
 	const { createMotionTemplate, motionTemplates } = await import('../../contrib/motion/common/motionTemplates.js');
-	editor.workingCopy.model.applyEdit(createMotionTemplate({ template: motionTemplates()[4], seconds: 5, ratio: '16:9' }));
-	editor.setMode(CanvasEditorMode.Scene);
-	assert.ok(editor.canvasDomNode.querySelector('.ash-canvas-world'));
-	assert.ok(canvas.toolbar?.element.querySelector('button[aria-label="Back to film"]'));
-	const keyframe = canvas.domNode.querySelector('input[aria-label="Keyframe X"]')!;
-	assert.ok(keyframe);
-	const { MotionEditor } = await import('../../contrib/motion/browser/motionEditor.js');
-	const motion = editor.getContribution(MotionEditor)!;
-	motion.editSelectedKeyframes();
-	assert.ok(pane.element.contains(keyframe));
-	assert.match(pane.getPropertiesHelp(), /add keyframes/u);
-	editor.setMode(CanvasEditorMode.Scene);
-	assert.ok(canvas.domNode.contains(keyframe));
-	assert.match(pane.getPropertiesHelp(), /^Motion properties\n/u);
-	assert.ok(pane.element.querySelector('.ash-design-page-properties'));
-	editor.setMode(CanvasEditorMode.Motion);
-	assert.ok(pane.element.contains(keyframe));
-	pane.setVisible(false);
-	assert.ok(canvas.domNode.contains(keyframe));
+	doc.model.applyEdit(createMotionTemplate({ template: motionTemplates()[4], seconds: 5, ratio: '16:9' }));
+	const options = [...properties.element.querySelectorAll<HTMLOptionElement>('select[aria-label="Export format"] option')].map(option => option.textContent);
+	assert.ok(options.includes('Export MP4'));
+	assert.ok(options.includes('Export current frame as PNG'));
+	assert.match(properties.getPropertiesHelp(), /export format/u);
+	onDidChangeEditors.dispose();
 });
 
 test('Design page instances share the window document and retain independent editing state', async () => {
@@ -1960,9 +1950,19 @@ class ArtifactFixture extends Disposable {
 			open: unexpected,
 			openEntry: async (entry, initialize) => {
 				if (entry.editorTool === 'artifacts') {
-					const reference = await this.copies.acquire(entry.editorInput!.resource);
-					assert.ok(reference);
-					this.showDocument(this._register(reference).object);
+					const input = entry.editorInput!;
+					if (input.editorId === MOTION_EDITOR_ID) {
+						const host = browser.window.document.body.appendChild(browser.window.document.createElement('div'));
+						this._register(toDisposable(() => host.remove()));
+						const pane = this._register(this.child.createInstance(MotionEditorPane));
+						pane.create(host);
+						await pane.setInput(input, new AbortController().signal);
+						pane.setVisible(true);
+					} else {
+						const reference = await this.copies.acquire(input.resource);
+						assert.ok(reference);
+						this.showDocument(this._register(reference).object);
+					}
 				}
 				initialize?.();
 			},
@@ -1979,6 +1979,10 @@ class ArtifactFixture extends Disposable {
 		child.registerInstance(IHostService, new TestHostService());
 		child.registerInstance(IAuxiliaryWindowService, this._register(child.createInstance(BrowserAuxiliaryWindowService, browser.window as unknown as Window, root)));
 		child.registerInstance(IArtifactPinService, this._register(child.createInstance(ArtifactPinService)));
+		child.registerInstance(IEditorPartsService, {
+			_serviceBrand: undefined,
+			openEditorsInNewWindow: unexpected,
+		} as unknown as import('../../../workbench/browser/parts/editor/editorParts.js').IEditorPartsService);
 		this.commands = this._register(new CommandService(child));
 		child.registerInstance(ICustomViewService, this._register(child.createInstance(CustomViewService, undefined)));
 		const homeHost = root.appendChild(root.ownerDocument.createElement('div'));
@@ -2328,8 +2332,6 @@ test('Canvas text actions stay with the selected Design document and reject stal
 	assert.equal(commands.getTextShape(id)?.textRuns?.[0].style.fontWeight, 700);
 	await fixture.runCommand('slides.text.bold', bar);
 	assert.equal(commands.getTextShape(id)?.textRuns?.[0].style.fontWeight, 700);
-	await fixture.runCommand('sessions.motion.text.showTimeline', bar);
-	assert.equal(bar.shape?.id, id);
 	editor.selectShapes([id, commands.addShape('rectangle', { x: 20, y: 30 }, '')]);
 	assert.equal(editor.domNode.querySelector('.ash-canvas-text-toolbar'), null);
 	await fixture.runCommand('sessions.design.text.bold', bar);
@@ -2384,32 +2386,15 @@ test('Whiteboard text formatting returns from a note label to the selected note'
 	assert.equal(editor.domNode.querySelector('.ash-canvas-text-toolbar'), null);
 });
 
-test('Motion offers text formatting in scene editing and hides it on return to the timeline', async () => {
-	using fixture = new ArtifactFixture();
-	const { createMotionTemplate, motionTemplates } = await import('../../contrib/motion/common/motionTemplates.js');
-	const doc = fixture.copies.createArtifactDocument('motion', createMotionTemplate({ template: motionTemplates()[4], seconds: 5, ratio: '16:9' }));
-	fixture.showDocument(doc);
-	const editor = fixture.editors.activeEditor.get()!;
-	editor.setMode(CanvasEditorMode.Scene);
-	const commands = editor.commands;
-	const id = commands.addShape('text', editor.viewportCenter(), 'Motion title');
-	editor.selectShape(id);
-	const bar = editor.getContribution(CanvasTextToolbar)!;
-	assert.equal(bar.shape?.id, id);
-	await fixture.runCommand('sessions.design.text.bold', bar);
-	assert.equal(commands.getTextShape(id)?.textRuns?.[0].style.fontWeight, 700);
-	await fixture.runCommand('sessions.motion.text.showTimeline', bar);
-	assert.equal(bar.context.currentMode, CanvasEditorMode.Motion);
-	assert.equal(editor.domNode.querySelector('.ash-canvas-text-toolbar'), null);
-	await fixture.runCommand('sessions.design.text.bold', bar);
-	assert.equal(commands.getTextShape(id)?.textRuns?.[0].style.fontWeight, 700);
-});
-
-test('Only individual canvases resolve to editor panes', () => {
+test('Only individual canvases and standalone Motion resources resolve to their editor panes', () => {
 	const home = { resource: URI.parse('ash-artifacts:/page') };
 	const canvas = { resource: DESIGN_EDITOR_RESOURCE, editorId: CanvasEditor.ID };
+	const motion = { resource: managedArtifactResource('motion', generateUuid()), editorId: MOTION_EDITOR_ID };
+	const wrongMotion = { resource: motion.resource, editorId: CanvasEditor.ID };
 	assert.equal(EditorPanes.getEditorPane(home), undefined);
 	assert.equal(EditorPanes.getEditorPane(canvas)?.id, CanvasEditor.ID);
+	assert.equal(EditorPanes.getEditorPane(motion)?.id, MOTION_EDITOR_ID);
+	assert.equal(EditorPanes.getEditorPane(wrongMotion), undefined);
 });
 
 test('switching Artifacts content leaves focus with the invoking control until the window requests it', () => {

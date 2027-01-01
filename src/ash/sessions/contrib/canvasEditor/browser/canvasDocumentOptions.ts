@@ -31,7 +31,9 @@ export interface CanvasWorkspaceDescriptor {
 
 export interface CanvasDocumentOptions {
 	/** Ordered creation presets for this document kind. The first is the initial choice. */
-	readonly shapes: readonly CanvasShapeDefinition[];
+	readonly shapes?: readonly CanvasShapeDefinition[];
+	/** Standalone editor pane ID when this document kind does not mount CanvasEditor. */
+	readonly editorId?: string;
 	readonly workspace?: CanvasWorkspaceDescriptor;
 	/** A page workspace owns its tools and edits one frame at a time. */
 	readonly pageView?: {
@@ -47,8 +49,6 @@ export interface CanvasDocumentOptions {
 	readonly designSystems?: boolean;
 	/** Object hyperlinks are optional even when the workspace supports rich text. */
 	readonly editableObjectLink?: typeof canvasObjectLink;
-	/** Include overlays outside the canvas surface when they accept dropped assets. */
-	readonly assetDropTarget?: 'canvas' | 'editor';
 	/** Return the paintable body when a compound object has a separate text label. */
 	labeledShapeBody?(shape: CanvasShape): CanvasShape | undefined;
 	readonly untitled?: ILocalizedString;
@@ -70,7 +70,8 @@ const documentOptions = new Map<CanvasKind, CanvasDocumentOptions>();
 
 export function registerCanvasDocumentOptions(kind: CanvasKind, options: CanvasDocumentOptions): void {
 	if (documentOptions.has(kind)) throw new Error(`Duplicate canvas document options: ${kind}`);
-	if (new Set(options.shapes.map(shape => shape.id)).size !== options.shapes.length) throw new Error(`Duplicate shape ID in ${kind}`);
+	const shapes = options.shapes ?? [];
+	if (new Set(shapes.map(shape => shape.id)).size !== shapes.length) throw new Error(`Duplicate shape ID in ${kind}`);
 	documentOptions.set(kind, options);
 }
 

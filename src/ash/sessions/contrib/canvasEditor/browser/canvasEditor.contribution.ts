@@ -33,7 +33,13 @@ registerCanvasEditorCommands();
 
 registerEditorPane({
 	id: CanvasEditor.ID, name: 'Artifact',
-	canOpen: input => input.editorId === CanvasEditor.ID && parseCanvasResource(input.resource) ? EditorPaneMatch.Default : EditorPaneMatch.None,
+	canOpen: input => {
+		if (input.editorId !== CanvasEditor.ID) return EditorPaneMatch.None;
+		const target = parseCanvasResource(input.resource);
+		if (!target) return EditorPaneMatch.None;
+		const kind = 'kind' in target ? target.kind : target.mode;
+		return kind !== 'sites' && getCanvasDocumentOptions(kind)?.editorId ? EditorPaneMatch.None : EditorPaneMatch.Default;
+	},
 	create: options => options.instantiationService!.createInstance(CanvasEditor),
 });
 

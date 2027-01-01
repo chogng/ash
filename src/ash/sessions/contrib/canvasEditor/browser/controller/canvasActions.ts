@@ -61,9 +61,8 @@ export function registerCanvasAction(
 	});
 }
 
-// Menu availability refers to the committed model. Keyboard undo also handles uncommitted text and presentation edits.
+// Menu availability refers to the committed model. Keyboard undo also handles uncommitted text edits.
 const editing = ContextKeyExpr.or(ContextKeyExpr.has('sessionsDesignCanvasActive'), ContextKeyExpr.has('sessionsDesignTextEditing'));
-const history = ContextKeyExpr.or(editing, ContextKeyExpr.has('sessionsCanvasPresentationFocused'));
 for (const [id, title, available, key, group, order] of [
 	['undo', localize2('sessions.design.undo', 'Undo'), canvasCanUndo, 'z', '1_state', 0],
 	['redo', localize2('sessions.design.redo', 'Redo'), canvasCanRedo, 'z', '1_state', 1],
@@ -76,7 +75,7 @@ for (const [id, title, available, key, group, order] of [
 		keybinding: {
 			primary: Keybinding.single(logicalKey(key, { primaryKey: true, shiftKey: id === 'redo' })),
 			secondary: id === 'redo' ? [Keybinding.single(logicalKey('y', { primaryKey: true }))] : undefined,
-			when: id === 'selectAll' ? editing : history, priority: 1000,
+			when: editing, priority: 1000,
 		},
 	}, editor => editor[id](), 'editor');
 }

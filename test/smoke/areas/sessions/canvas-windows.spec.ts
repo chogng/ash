@@ -18,7 +18,9 @@ function initialShapes(kind: CanvasKind): readonly CanvasShape[] {
 	return [{ kind: 'rectangle', id: randomUUID(), fill: '#45aaff', x: 80, y: 80, width: 140, height: 90, rotation: 0 }];
 }
 
-const canvas = (page: Page) => page.locator('.ash-artifacts-workspace:visible .ash-sessions-design-view');
+const surface = (page: Page, kind: CanvasKind) => kind === 'motion'
+	? page.locator('.ash-motion-editor:visible')
+	: page.locator('.ash-artifacts-workspace:visible .ash-sessions-design-view');
 const header = (page: Page) => page.locator('.ash-artifact-editor-header:visible');
 
 async function openPackage(page: Page, id: string, kind: CanvasKind) {
@@ -27,10 +29,9 @@ async function openPackage(page: Page, id: string, kind: CanvasKind) {
 	// Click waits for a stable, actionable card and resolves a replacement if detached.
 	await page.locator(`[data-artifact-workspace="canvas:${id}"]`).click();
 	if (kind === 'motion') {
-		// Motion opens in the film player. Its canvas viewport mounts only during scene editing.
-		await expect(canvas(page).locator('.ash-motion-stage')).toBeVisible();
+		await expect(surface(page, kind).locator('.ash-motion-stage')).toBeVisible();
 	} else {
-		await expect(canvas(page).locator('.ash-canvas-viewport')).toHaveAttribute('data-canvas-engine', 'rust');
+		await expect(surface(page, kind).locator('.ash-canvas-viewport')).toHaveAttribute('data-canvas-engine', 'rust');
 	}
 }
 
@@ -44,7 +45,7 @@ async function edit(page: Page, kind: CanvasKind) {
 		await player.getByRole('textbox', { name: 'Text 1' }).fill('First writer');
 		await expect(player.locator('.ash-motion-picture')).toContainText('First writer');
 	} else {
-		const shape = canvas(page).locator('rect[data-shape-id]').first();
+		const shape = surface(page, kind).locator('rect[data-shape-id]').first();
 		const x = Number(await shape.getAttribute('x'));
 		const box = (await shape.boundingBox())!;
 		await page.mouse.move(box.x + 40, box.y + 30);
@@ -64,7 +65,7 @@ async function expectSavedEdit(page: Page, kind: CanvasKind, shapes: readonly Ca
 		await player.locator('.ash-motion-shot').nth(1).click();
 		await expect(player.locator('.ash-motion-picture')).toContainText('First writer');
 	} else {
-		await expect(canvas(page).locator('rect[data-shape-id]').first()).toHaveAttribute('x', String(shapes[0].x));
+		await expect(surface(page, kind).locator('rect[data-shape-id]').first()).toHaveAttribute('x', String(shapes[0].x));
 	}
 }
 
@@ -94,11 +95,11 @@ for (const kind of ['whiteboard', 'design', 'slides', 'motion'] as const) {
 		const other = await application.browserWindow(second);
 		expect(await native.evaluate(w => w.webContents.getOSProcessId())).not.toBe(await other.evaluate(w => w.webContents.getOSProcessId()));
 		await openPackage(second, id, kind);
-		await expect(canvas(second)).toHaveJSProperty('inert', true);
+		await expect(surface(second, kind)).toHaveJSProperty('inert', true);
 		const tab = second.locator('[data-part="titlebar"]').getByRole('tab', { selected: true });
 		await expect(tab).toBeVisible();
 		await expect(tab).toHaveText('[Read-only] Shared canvas');
-		await expect(canvas(first)).toHaveJSProperty('inert', false);
+		await expect(surface(first, kind)).toHaveJSProperty('inert', false);
 		await first.bringToFront();
 		await edit(first, kind);
 		await expect.poll(async () => {
@@ -109,14 +110,14 @@ for (const kind of ['whiteboard', 'design', 'slides', 'motion'] as const) {
 		}).toBe(true);
 		const updated = await read();
 		await second.bringToFront();
-		await expect(canvas(second)).toHaveJSProperty('inert', true);
+		await expect(surface(second, kind)).toHaveJSProperty('inert', true);
 		await second.keyboard.press('r');
 		await second.keyboard.press('ControlOrMeta+s');
-		await expect(canvas(second)).toHaveJSProperty('inert', true);
+		await expect(surface(second, kind)).toHaveJSProperty('inert', true);
 		expect(await read()).toEqual(updated);
 		await Promise.all([first.waitForEvent('close'), native.evaluate(w => w.close())]);
 		await second.bringToFront();
-		await expect(canvas(second)).toHaveJSProperty('inert', false);
+		await expect(surface(second, kind)).toHaveJSProperty('inert', false);
 		await expect(tab).toHaveText('Shared canvas');
 		await expectSavedEdit(second, kind, updated.shapes);
 		await header(second).getByRole('button', { name: 'Artifact menu' }).click();
@@ -129,7 +130,7 @@ for (const kind of ['whiteboard', 'design', 'slides', 'motion'] as const) {
 		const reopened = await workbench.openAgentsWindow('electron');
 		await openPackage(reopened, id, kind);
 		await expect(header(reopened)).toContainText('Second writer');
-		await expect(canvas(reopened)).toHaveJSProperty('inert', false);
+		await expect(surface(reopened, kind)).toHaveJSProperty('inert', false);
 		await expectSavedEdit(reopened, kind, updated.shapes);
 		expect(await read()).toEqual({ ...updated, title: 'Second writer' });
 	});

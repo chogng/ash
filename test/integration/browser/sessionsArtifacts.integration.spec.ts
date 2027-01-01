@@ -908,9 +908,6 @@ for (const kind of ['docs', 'sheet', 'data', 'design', 'whiteboard', 'motion'] a
 	await panel.getByRole('button', { name: 'Insert ' + text }).click();
 	if (kind === 'motion') {
 		await expect(page.locator('.ash-motion-picture')).toContainText(text);
-		await page.getByRole('button', { name: /Scene options for/ }).click();
-		await page.getByRole('menuitem', { name: 'Edit scene', exact: true }).click();
-		await expect(page.locator('.ash-fixed-scene')).toContainText(text);
 	} else if (kind === 'sheet') {
 		await expect(page.getByRole('textbox', { name: 'Cell A1', exact: true })).toHaveValue(text);
 	} else {
@@ -926,6 +923,17 @@ for (const kind of ['docs', 'sheet', 'data', 'design', 'whiteboard', 'motion'] a
 		});
 		await panel.getByRole('button', { name: 'Copy image Coast.png' }).click();
 		await expect(page.locator('body')).toHaveAttribute('data-copied-image', 'image/png');
+	} else if (kind === 'motion') {
+		await panel.getByRole('button', { name: 'Insert Coast.png' }).click();
+		await expect.poll(() => page.locator('.ash-motion-picture > canvas').evaluate(element => {
+			const canvas = element as HTMLCanvasElement;
+			const pixels = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
+			let count = 0;
+			for (let i = 0; i < pixels.length; i += 4) {
+				if (pixels[i + 3] === 255 && pixels[i] === 0x30 && pixels[i + 1] === 0x75 && pixels[i + 2] === 0x80) count++;
+			}
+			return count;
+		})).toBeGreaterThan(100);
 	} else {
 		const images = page.locator(kind === 'docs' ? '.ash-docs-workspace:visible .stanza-arkdown-prose img' : '.ash-sessions-design-shapes image');
 		const initial = await images.count();
@@ -6843,12 +6851,6 @@ test('Artifact details share the conversation and dock their views in the editor
 			await expect(comments).toHaveAttribute('aria-pressed', 'true');
 			await page.keyboard.press('Escape');
 			await expect(comments).toBeFocused();
-			await editor.getByRole('button', { name: /Scene options for/ }).click();
-			await page.getByRole('menuitem', { name: 'Edit keyframes', exact: true }).click();
-			await expect(pane.getByRole('spinbutton', { name: 'Keyframe X' })).toBeVisible();
-			await toggle.click();
-			await expect(editor.locator('.ash-design-motion-widget:visible').getByRole('spinbutton', { name: 'Keyframe X' })).toBeVisible();
-			continue;
 		} else {
 			await expect(pane.locator('.ash-sessions-design-properties')).toBeVisible();
 			await expect(pane.locator('.ash-design-resources')).toHaveCount(kind === 'design' ? 1 : 0);
@@ -7222,6 +7224,7 @@ for (const kind of ['design', 'slides', 'whiteboard', 'docs', 'sheet', 'data', '
 		if (!await card.isVisible()) await library.click();
 		await card.click();
 		const canvasKind = ['design', 'whiteboard', 'slides', 'motion'].includes(kind);
+		const canvasProperties = ['design', 'whiteboard', 'slides'].includes(kind);
 		if (canvasKind) await expect(action('Share')).toHaveCount(0);
 		else await expect(action('Share')).toBeVisible();
 		for (const name of ['Publish', 'Publish update', 'Manage website']) await expect(action(name)).toHaveCount(0);
@@ -7234,7 +7237,7 @@ for (const kind of ['design', 'slides', 'whiteboard', 'docs', 'sheet', 'data', '
 		const label = kind === 'docs' ? 'Word document (.docx)' : kind === 'sheet' || kind === 'data' ? 'Export CSV'
 			: kind === 'slides' ? 'PPTX' : kind === 'whiteboard' ? 'PNG' : 'SVG';
 		await expect(section.locator('option')).toContainText([label]);
-		await action('Hide ' + (canvasKind ? 'Canvas ' : '') + 'Properties').click();
+		await action('Hide ' + (canvasProperties ? 'Canvas ' : '') + 'Properties').click();
 		const openShare = async () => {
 			if (!canvasKind) return action('Share').click();
 			if (!await card.isVisible()) await library.click();

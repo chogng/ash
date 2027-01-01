@@ -3,6 +3,7 @@ import { addDisposableListener, getWindow, h } from '../../../../base/browser/do
 import { Button, setButtonPressed } from '../../../../base/browser/ui/button/button.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { SubmenuAction, type IAction } from '../../../../base/common/actions.js';
+import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
@@ -10,6 +11,7 @@ import { IAccessibilityService } from '../../../../platform/accessibility/common
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { ArtifactContextMenu } from '../../artifact/browser/artifactContextMenu.js';
+import { loadCanvasRuntime } from '../../canvas/common/engine/canvasRuntime.js';
 import { motionSizes, type MotionRatio } from '../common/motion.js';
 import { createMotionCover, motionTemplates, type MotionBrief, type MotionSound } from '../common/motionTemplates.js';
 import { MotionRenderer } from './motionRenderer.js';
@@ -24,7 +26,7 @@ interface StarterOptions {
 export class MotionStarter extends Disposable {
 	readonly element: HTMLElement;
 	private readonly templates = motionTemplates();
-	private readonly cards: { button: HTMLButtonElement; label: HTMLElement; dot: HTMLButtonElement; art: MotionRenderer; }[];
+	private readonly cards: { button: HTMLButtonElement; label: HTMLElement; dot: HTMLButtonElement; placeholder: HTMLCanvasElement; art?: MotionRenderer; }[];
 	private readonly pause: Button;
 	private readonly settings: Button;
 	private readonly useTemplate?: Button;
@@ -50,21 +52,34 @@ export class MotionStarter extends Disposable {
 		const dots = h(doc, 'div', { className: 'ash-motion-dots' });
 		this.element.append(heading, fan, dots);
 		this.cards = this.templates.map((template, index) => {
-			const frame = createMotionCover(template);
-			const art = this._register(new MotionRenderer(doc, frame, frame, new Map(), 480));
+			const placeholder = doc.createElement('canvas');
+			placeholder.width = 480;
+			placeholder.height = 270;
 			const label = h(doc, 'span');
 			const badge = h(doc, 'b', { attributes: { 'aria-hidden': 'true' } });
 			appendIcon(Lxicon.check, badge);
 			const button = h(doc, 'button', {
 				className: 'ash-motion-template', attributes: { type: 'button', 'aria-label': template.label },
-			}, art.element, label, badge);
+			}, placeholder, label, badge);
 			const dot = h(doc, 'button', { attributes: { type: 'button', 'aria-label': localize('sessions.motion.previewTemplate', 'Preview {0}', template.label) } });
 			this._register(addDisposableListener(button, 'click', () => this.choose(index, true)));
 			this._register(addDisposableListener(dot, 'click', () => this.choose(index, false)));
 			fan.append(button);
 			dots.append(dot);
-			return { button, label, dot, art };
+			return { button, label, dot, placeholder };
 		});
+		void loadCanvasRuntime().then(() => {
+			if (this.isDisposed) return;
+			for (let i = 0; i < this.templates.length; i++) {
+				const frame = createMotionCover(this.templates[i]);
+				const art = this._register(new MotionRenderer(doc, frame, frame, new Map(), 480));
+				const card = this.cards[i];
+				card.placeholder.replaceWith(art.element);
+				card.art = art;
+				art.sample(0);
+			}
+			this.updateAnimation();
+		}, error => { if (!this.isDisposed) onUnexpectedError(error); });
 		this._register(addDisposableListener(fan, 'keydown', event => {
 			if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
 			event.preventDefault();
@@ -145,7 +160,7 @@ export class MotionStarter extends Disposable {
 			setButtonPressed(button, i === this.chosen && !!this.options.prompt);
 			label.textContent = offset === 0 ? this.templates[i].label : this.templates[i].short;
 			dot.setAttribute('aria-current', String(i === this.front));
-			art.sample(0);
+			art?.sample(0);
 		});
 		this.updateSettings();
 		this.updateAnimation();
@@ -162,7 +177,7 @@ export class MotionStarter extends Disposable {
 		const start = win.performance.now();
 		const tick = (now: number): void => {
 			if (this.isDisposed) return;
-			this.cards[this.front].art.sample(now - start);
+			this.cards[this.front].art?.sample(now - start);
 			this.animation = win.requestAnimationFrame(tick);
 		};
 		this.animation = win.requestAnimationFrame(tick);
