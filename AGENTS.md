@@ -8,10 +8,9 @@ When the user challenges your work, evaluate the feedback on its merits. If your
 - Agent Window 的界面设计、实现和评审先读 [Agent Window 设计](.agents/skills/agent-window-design/SKILL.md)。
 
 - 测试和临时调试数据放在系统临时目录中。创建目录的脚本或 Agent 负责在成功、失败和中断后清理；需要保留的报告写到指定产物目录。
-- write docs in English.
+- write docs and source code in English.
 - when you find the bug or other problems, try to find the root cause then fix it from here, rather than simply applying a patch or a symptom fix.
 - you should prioritize composing existing, mature high-level abstractions rather than re-implementing low-level interactions within each individual business module.
-- source code would not use the chinese.
 
 ## References
 
