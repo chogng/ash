@@ -12,6 +12,15 @@ When the user challenges your work, evaluate the feedback on its merits. If your
 - when you find the bug or other problems, try to find the root cause then fix it from here, rather than simply applying a patch or a symptom fix.
 - you should prioritize composing existing, mature high-level abstractions rather than re-implementing low-level interactions within each individual business module.
 
+## core
+
+- **Experience First.** Product, UX, or feature-scope tradeoffs. Choose user delight over implementation convenience.
+
+## Verification
+
+- **Make Operations Idempotent.** Designing commands, lifecycle steps, or loops that run amid crashes and retries. Converge to the same end state.
+- **Migrate Callers Then Delete Legacy APIs.** Introducing a new internal API while old callers exist. Migrate and delete in one wave.
+
 ## References
 
 ../vscode, ../zed
