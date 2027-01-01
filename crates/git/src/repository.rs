@@ -45,6 +45,8 @@ impl GitClient {
     /// Opens the working tree containing `start` and resolves its Git metadata paths.
     pub async fn open_repository(&self, start: &Path) -> GitResult<GitRepository> {
         let cwd = existing_directory(start)?;
+        #[cfg(windows)]
+        let cwd = discovery_directory(&cwd)?;
         let output = self.discover_repository(cwd).await?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
@@ -87,6 +89,39 @@ impl GitClient {
             kind,
         })
     }
+}
+
+// CreateProcessW rejects a working directory of MAX_PATH or more, even
+// with a verbatim prefix. Git for Windows also rejects such paths with -C.
+// Only discovery can start higher up, and only across non-repository folders.
+#[cfg(windows)]
+fn discovery_directory(directory: &Path) -> GitResult<PathBuf> {
+    use std::os::windows::ffi::OsStrExt;
+
+    for candidate in directory.ancestors() {
+        let cwd = dunce::simplified(candidate);
+        if cwd.as_os_str().encode_wide().count() < 260 {
+            return Ok(cwd.to_owned());
+        }
+        let exists = |name: &str| {
+            candidate
+                .join(name)
+                .try_exists()
+                .map_err(|error| GitError::io("inspect Git discovery boundary", error))
+        };
+        // A .git file can point at a linked worktree. Never select an outer
+        // repository when the inner checkout itself cannot be launched.
+        if exists(".git")? || (exists("HEAD")? && exists("objects")? && exists("refs")?) {
+            break;
+        }
+    }
+    Err(GitError::io(
+        "Git working directory exceeds the Windows process path limit",
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            directory.display().to_string(),
+        ),
+    ))
 }
 
 fn existing_directory(start: &Path) -> GitResult<PathBuf> {

@@ -21,6 +21,27 @@ async fn opens_repository_from_nested_file() {
     assert_eq!(opened.common_dir(), &repository.path(".git"));
 }
 
+#[cfg(windows)]
+#[tokio::test]
+async fn discovers_from_a_long_child_without_crossing_a_nested_checkout() {
+    let repository = TestRepository::init();
+    let nested = repository
+        .root()
+        .join("directory-".repeat(14))
+        .join("nested-".repeat(20));
+    let child = nested.join("child");
+    std::fs::create_dir_all(&child).unwrap();
+    let git = GitClient::system();
+    let opened = git.open_repository(&child).await.unwrap();
+    assert_eq!(opened.worktree_root(), repository.root());
+
+    std::fs::write(nested.join(".git"), "gitdir: missing").unwrap();
+    assert!(matches!(
+        git.open_repository(&child).await,
+        Err(GitError::Io { .. })
+    ));
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn reports_non_repository_directory() {
     let directory = TestRepository::init();
