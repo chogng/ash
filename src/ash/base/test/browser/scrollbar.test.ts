@@ -776,6 +776,68 @@ test('Scrollbar can always consume wheel input', () => {
 	dom.window.close();
 });
 
+test('ScrollableElement trackInset offsets both tracks and keeps thumb travel and input aligned', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		using scrollable = new ScrollableElement(dom.window.document.body, {
+			direction: 'both',
+			scrollbarSize: 10,
+			minimumThumbSize: 20,
+			trackInset: { top: 28, left: 48 },
+		});
+		const viewport = scrollable.scrollableElement;
+		const metrics = { width: 258, height: 238, scrollWidth: 516, scrollHeight: 476 };
+		installMetrics(viewport, metrics);
+		scrollable.layout();
+
+		const vertical = requireElement(scrollable.element, '.ash-scrollbar-track-vertical');
+		const horizontal = requireElement(scrollable.element, '.ash-scrollbar-track-horizontal');
+		const vThumb = requireElement(vertical, '.ash-scrollbar-thumb');
+		const hThumb = requireElement(horizontal, '.ash-scrollbar-thumb');
+		assert.equal(vertical.style.top, '28px');
+		assert.equal(vertical.style.bottom, '10px');
+		assert.equal(horizontal.style.left, '48px');
+		assert.equal(horizontal.style.right, '10px');
+		// Effective track lengths: 238 - 28 - 10 = 200 (vertical), 258 - 48 - 10 = 200 (horizontal).
+		// With 2x scroll size, each thumb is 100px and max travel is 100px.
+		assert.equal(vThumb.style.height, '100px');
+		assert.equal(hThumb.style.width, '100px');
+
+		scrollable.scrollTo(258, 238);
+		assert.equal(vThumb.style.transform, 'translate3d(0, 100px, 0)');
+		assert.equal(hThumb.style.transform, 'translate3d(100px, 0, 0)');
+
+		// Track click maps against the inset track bounds.
+		vertical.getBoundingClientRect = () => rect(248, 28, 258, 228);
+		horizontal.getBoundingClientRect = () => rect(48, 228, 248, 238);
+		vertical.dispatchEvent(pointerEvent(dom.window, 'pointerdown', 28 + 50));
+		assert.equal(scrollable.state.top, 0);
+		horizontal.dispatchEvent(horizontalPointerEvent(dom.window, 'pointerdown', 48 + 100));
+		assert.equal(scrollable.state.left, 129);
+
+		// Dragging across the full inset travel reaches the scroll end.
+		scrollable.scrollTo(0, 0);
+		vThumb.dispatchEvent(pointerEvent(dom.window, 'pointerdown', 28 + 10));
+		dom.window.dispatchEvent(pointerEvent(dom.window, 'pointermove', 28 + 110));
+		dom.window.dispatchEvent(pointerEvent(dom.window, 'pointerup', 28 + 110));
+		assert.equal(scrollable.state.top, 238);
+
+		// Partial updateOptions preserves the other axis inset and clamps when the viewport shrinks.
+		scrollable.updateOptions({ trackInset: { top: 40 } });
+		assert.equal(vertical.style.top, '40px');
+		assert.equal(horizontal.style.left, '48px');
+		metrics.width = 30;
+		metrics.height = 30;
+		scrollable.layout();
+		assert.equal(vertical.style.top, '20px');
+		assert.equal(horizontal.style.left, '20px');
+		assert.equal(vThumb.style.height, '0px');
+		assert.equal(hThumb.style.width, '0px');
+	} finally {
+		dom.window.close();
+	}
+});
+
 function requireElement(
 	parent: ParentNode,
 	selector: string,

@@ -80,7 +80,7 @@
 	display: none;
 }
 
-.ash-sheets-editor.viewing > .ash-sheet-grid:not(.ash-sheet-view-grid) {
+.ash-sheets-editor.viewing > .ash-sheet-grid-host:not(.ash-sheet-view-grid) {
 	visibility: hidden;
 }
 
@@ -300,13 +300,17 @@
 	-webkit-text-fill-color: transparent;
 }
 
-.ash-sheet-grid {
+.ash-sheet-grid-host {
 	grid-area: 1 / 1;
-	position: relative;
 	isolation: isolate;
-	overflow: auto;
+}
+
+.ash-sheet-grid-host > .ash-scrollbar-track {
+	z-index: 5;
+}
+
+.ash-sheet-grid-host > .ash-sheet-grid {
 	overscroll-behavior: contain;
-	scrollbar-width: thin;
 }
 
 .ash-sheet-canvas {

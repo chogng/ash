@@ -6,6 +6,13 @@ export type ScrollDirection = 'horizontal' | 'vertical' | 'both';
 
 export const DEFAULT_SCROLLBAR_SIZE = 10;
 
+export interface ScrollbarTrackInset {
+	/** Leading offset for the vertical track, such as a sticky column header. */
+	readonly top?: number;
+	/** Leading offset for the horizontal track, such as a sticky row gutter. */
+	readonly left?: number;
+}
+
 export interface ScrollbarWheelOptions {
 	/** Multiplier applied after wheel deltas are normalized to CSS pixels. */
 	readonly sensitivity?: number;
@@ -29,6 +36,7 @@ interface ScrollableElementBaseOptions {
 	readonly scrollbarTabStop?: boolean;
 	readonly scrollbarSize?: number;
 	readonly minimumThumbSize?: number;
+	readonly trackInset?: ScrollbarTrackInset;
 	readonly trackClickBehavior?: 'jump' | 'page';
 	readonly wheel?: ScrollbarWheelOptions;
 	/** Let the native viewport handle wheel input when false. */
@@ -67,6 +75,10 @@ export interface ResolvedScrollableElementOptions {
 	readonly vertical: ScrollbarVisibility;
 	readonly scrollbarSize: number;
 	readonly minimumThumbSize: number;
+	readonly trackInset: {
+		readonly top: number;
+		readonly left: number;
+	};
 	readonly trackClickBehavior: 'jump' | 'page';
 	readonly wheel: {
 		readonly sensitivity: number;
@@ -84,6 +96,7 @@ export interface ScrollableElementUpdateOptions {
 	readonly horizontal?: ScrollbarVisibility;
 	readonly vertical?: ScrollbarVisibility;
 	readonly scrollbarSize?: number;
+	readonly trackInset?: ScrollbarTrackInset;
 }
 
 export function resolveScrollableElementOptions(
@@ -101,6 +114,10 @@ export function resolveScrollableElementOptions(
 			: options.vertical ?? 'auto',
 		scrollbarSize: positiveFinite(options.scrollbarSize, DEFAULT_SCROLLBAR_SIZE),
 		minimumThumbSize: positiveFinite(options.minimumThumbSize, 20),
+		trackInset: {
+			top: nonNegativeFinite(options.trackInset?.top, 0),
+			left: nonNegativeFinite(options.trackInset?.left, 0),
+		},
 		trackClickBehavior: options.trackClickBehavior ?? 'jump',
 		wheel: {
 			sensitivity: nonNegativeFinite(options.wheel?.sensitivity, 1),

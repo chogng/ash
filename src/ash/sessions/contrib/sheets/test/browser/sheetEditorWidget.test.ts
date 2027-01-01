@@ -299,4 +299,101 @@ suite('Sheet editor', () => {
 		await expect(tabs.getByRole('tab', { name: 'Sales', exact: true })).toBeFocused();
 		await expect(activeTab).toHaveAccessibleName('Expenses');
 	});
+
+	test('Sheet grid reuses ScrollableElement overlay scrollbars without reserving viewport layout space', async () => {
+		const { page } = browserTests;
+		await openSessionsPage(page, 'artifacts&artifactExamples');
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
+		await page.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Sheets example' }).click();
+		const sheet = page.locator('.ash-sheets-editor:visible');
+		const host = sheet.locator('.ash-sheet-grid-host');
+		const grid = sheet.getByRole('grid');
+		const vertical = host.locator('> .ash-scrollbar-track-vertical');
+		const horizontal = host.locator('> .ash-scrollbar-track-horizontal');
+
+		await expect(host).toHaveClass(/ash-scrollable-element/);
+		await expect(grid).toHaveClass(/ash-scrollbar-viewport/);
+		await expect(grid).toHaveCSS('scrollbar-width', 'none');
+		await expect(grid).toHaveCSS('overscroll-behavior', 'contain');
+		await expect(vertical).toHaveAttribute('role', 'scrollbar');
+		await expect(horizontal).toHaveAttribute('role', 'scrollbar');
+		await expect(vertical).toHaveJSProperty('tabIndex', -1);
+		await expect(horizontal).toHaveJSProperty('tabIndex', -1);
+		await expect(host).toHaveJSProperty('tabIndex', -1);
+
+		const metrics = await host.evaluate(node => {
+			const viewport = node.querySelector<HTMLElement>('.ash-sheet-grid')!;
+			const header = node.querySelector<HTMLElement>('.ash-sheet-header')!;
+			const corner = node.querySelector<HTMLElement>('.ash-sheet-corner')!;
+			const vTrack = node.querySelector<HTMLElement>('.ash-scrollbar-track-vertical')!;
+			const hTrack = node.querySelector<HTMLElement>('.ash-scrollbar-track-horizontal')!;
+			const hostRect = node.getBoundingClientRect();
+			const headerRect = header.getBoundingClientRect();
+			const cornerRect = corner.getBoundingClientRect();
+			const vRect = vTrack.getBoundingClientRect();
+			const hRect = hTrack.getBoundingClientRect();
+			return {
+				hostWidth: node.clientWidth,
+				hostHeight: node.clientHeight,
+				viewportWidth: viewport.clientWidth,
+				viewportHeight: viewport.clientHeight,
+				headerHeight: Math.round(headerRect.height),
+				gutterWidth: Math.round(cornerRect.width),
+				vTopOffset: Math.round(vRect.top - hostRect.top),
+				hLeftOffset: Math.round(hRect.left - hostRect.left),
+				vHidden: vTrack.hidden,
+				hHidden: hTrack.hidden,
+			};
+		});
+		expect(metrics.viewportWidth).toBe(metrics.hostWidth);
+		expect(metrics.viewportHeight).toBe(metrics.hostHeight);
+		expect(metrics.vHidden).toBe(false);
+		expect(metrics.hHidden).toBe(false);
+		expect(metrics.vTopOffset).toBe(metrics.headerHeight);
+		expect(metrics.hLeftOffset).toBe(metrics.gutterWidth);
+
+		// Hover reveals overlay tracks and clicking them scrolls both axes without stealing focus from cells.
+		await host.hover();
+		await expect(vertical).toHaveAttribute('data-visibility', 'visible');
+		await expect(horizontal).toHaveAttribute('data-visibility', 'visible');
+		const vBox = (await vertical.boundingBox())!;
+		await page.mouse.click(vBox.x + vBox.width / 2, vBox.y + vBox.height * 0.5);
+		await expect.poll(() => grid.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+		const hBox = (await horizontal.boundingBox())!;
+		await page.mouse.click(hBox.x + hBox.width * 0.5, hBox.y + hBox.height / 2);
+		await expect.poll(() => grid.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+
+		// Scrolling to both ends keeps each thumb inside its inset track bounds.
+		await grid.evaluate(el => {
+			el.scrollTop = el.scrollHeight;
+			el.scrollLeft = el.scrollWidth;
+		});
+		await expect.poll(() => host.evaluate(node => {
+			const vTrack = node.querySelector<HTMLElement>('.ash-scrollbar-track-vertical')!.getBoundingClientRect();
+			const vThumb = node.querySelector<HTMLElement>('.ash-scrollbar-track-vertical > .ash-scrollbar-thumb')!.getBoundingClientRect();
+			const hTrack = node.querySelector<HTMLElement>('.ash-scrollbar-track-horizontal')!.getBoundingClientRect();
+			const hThumb = node.querySelector<HTMLElement>('.ash-scrollbar-track-horizontal > .ash-scrollbar-thumb')!.getBoundingClientRect();
+			return vThumb.top >= vTrack.top - 0.5 && vThumb.bottom <= vTrack.bottom + 0.5
+				&& hThumb.left >= hTrack.left - 0.5 && hThumb.right <= hTrack.right + 0.5
+				&& Math.abs(vThumb.bottom - vTrack.bottom) <= 1 && Math.abs(hThumb.right - hTrack.right) <= 1;
+		})).toBe(true);
+
+		// Comment review mode targets the viewport, leaving overlay scrollbars draggable.
+		await grid.evaluate(el => { el.scrollTop = 0; el.scrollLeft = 0; });
+		const comment = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Comment', exact: true });
+		await comment.click();
+		await expect(grid).toHaveClass(/ash-comment-review/);
+		await host.hover();
+		await page.mouse.click(vBox.x + vBox.width / 2, vBox.y + vBox.height * 0.4);
+		await expect.poll(() => grid.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+		await expect(page.getByRole('dialog', { name: 'Comments', exact: true })).toHaveCount(0);
+		await comment.click();
+		await expect(grid).not.toHaveClass(/ash-comment-review/);
+
+		// Shift+Tab from Cell A1 moves to the formula bar without stopping on the scrollbar host or tracks.
+		await grid.evaluate(el => { el.scrollTop = 0; el.scrollLeft = 0; });
+		await grid.getByRole('textbox', { name: 'Cell A1', exact: true }).click();
+		await page.keyboard.press('Shift+Tab');
+		await expect(page.getByRole('textbox', { name: 'Formula bar' })).toBeFocused();
+	});
 });

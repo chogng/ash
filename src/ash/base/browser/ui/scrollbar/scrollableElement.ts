@@ -26,12 +26,14 @@ import {
 	type ScrollableElementUpdateOptions,
 	type ResolvedScrollableElementOptions,
 	type ScrollableElementOptions,
+	type ScrollbarTrackInset,
 	type ScrollbarVisibility,
 } from './scrollableElementOptions.js';
 import { VerticalScrollbar } from './verticalScrollbar.js';
 
 export type {
 	ScrollableElementOptions,
+	ScrollbarTrackInset,
 	ScrollbarVisibility,
 	ScrollbarWheelOptions,
 	ScrollDirection,
@@ -272,7 +274,12 @@ export class ScrollableElement extends Disposable {
 	public updateOptions(options: ScrollableElementUpdateOptions): void {
 		if (options.scrollbarSize !== undefined) this.explicitScrollbarSize = true;
 		const direction = this.options.direction;
-		const resolved = resolveScrollableElementOptions({ ...this.options, ...options, direction: 'both' });
+		const resolved = resolveScrollableElementOptions({
+			...this.options,
+			...options,
+			trackInset: options.trackInset ? { ...this.options.trackInset, ...options.trackInset } : this.options.trackInset,
+			direction: 'both',
+		});
 		// Axis ownership is fixed at creation; changing presentation must not enable another axis.
 		this.options = {
 			...resolved,
@@ -621,27 +628,21 @@ export class ScrollableElement extends Disposable {
 			this.options.vertical,
 			verticalNeeded,
 		);
+		const horizontalTrack = this.axisTrackInsets('horizontal', verticalRendered);
+		const verticalTrack = this.axisTrackInsets('vertical', horizontalRendered);
 		this.element.classList.toggle('has-horizontal-scrollbar', horizontalRendered);
-		this.horizontal.trackNode.setRight(verticalRendered ? this.options.scrollbarSize : 0);
-		this.vertical.trackNode.setBottom(horizontalRendered ? this.options.scrollbarSize : 0);
+		this.horizontal.trackNode.setLeft(horizontalTrack.start);
+		this.horizontal.trackNode.setRight(horizontalTrack.end);
+		this.vertical.trackNode.setTop(verticalTrack.start);
+		this.vertical.trackNode.setBottom(verticalTrack.end);
 		const cornerHidden = !(horizontalRendered && verticalRendered);
 		if (this.corner.hidden !== cornerHidden) this.corner.hidden = cornerHidden;
-		const horizontalTrackSize = Math.max(
-			0,
-			this._state.width -
-			(verticalRendered ? this.options.scrollbarSize : 0),
-		);
-		const verticalTrackSize = Math.max(
-			0,
-			this._state.height -
-			(horizontalRendered ? this.options.scrollbarSize : 0),
-		);
 		this.horizontal.render(
 			createScrollbarAxisMetrics(
 				this._state.width,
 				this._state.scrollWidth,
 				this._state.left,
-				horizontalTrackSize,
+				horizontalTrack.size,
 				this.options.minimumThumbSize,
 			),
 			horizontalRendered,
@@ -651,11 +652,19 @@ export class ScrollableElement extends Disposable {
 				this._state.height,
 				this._state.scrollHeight,
 				this._state.top,
-				verticalTrackSize,
+				verticalTrack.size,
 				this.options.minimumThumbSize,
 			),
 			verticalRendered,
 		);
+	}
+
+	private axisTrackInsets(axis: ScrollbarAxis, oppositeRendered: boolean): { readonly start: number; readonly end: number; readonly size: number; } {
+		const viewportSize = axis === 'horizontal' ? this._state.width : this._state.height;
+		const end = oppositeRendered ? this.options.scrollbarSize : 0;
+		const rawStart = axis === 'horizontal' ? this.options.trackInset.left : this.options.trackInset.top;
+		const start = Math.min(rawStart, Math.max(0, viewportSize - end));
+		return { start, end, size: Math.max(0, viewportSize - start - end) };
 	}
 
 	private axisInputMetrics(axis: ScrollbarAxis): ScrollbarAxisMetrics {
@@ -664,9 +673,7 @@ export class ScrollableElement extends Disposable {
 		const oppositeRendered = axis === 'horizontal'
 			? this.vertical.rendered
 			: this.horizontal.rendered;
-		const trackSize = (
-			axis === 'horizontal' ? this._state.width : this._state.height
-		) - (oppositeRendered ? this.options.scrollbarSize : 0);
+		const trackSize = this.axisTrackInsets(axis, oppositeRendered).size;
 		return axis === 'horizontal'
 			? createScrollbarAxisMetrics(
 				this._state.width,

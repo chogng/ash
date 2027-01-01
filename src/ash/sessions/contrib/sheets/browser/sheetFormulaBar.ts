@@ -331,7 +331,7 @@ export class SheetFormulaBar extends Disposable {
 		input.setAttribute('aria-describedby', this.hint.id);
 		this.popup.show({
 			anchor: input, content: this.hint, gap: 3, blockOutsidePointer: false,
-			isTargetWithin: node => this.editor.grid.element.contains(node) || node === input,
+			isTargetWithin: node => this.editor.grid.host.contains(node) || node === input,
 			onEscape: () => {
 				this.popup.hide();
 				this.editor.cancelEdit();

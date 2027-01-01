@@ -18,6 +18,7 @@ export type {
 	ScrollDirection,
 	ScrollPosition,
 	ScrollPosition as ScrollbarPosition,
+	ScrollbarTrackInset,
 	ScrollbarVisibility,
 	ScrollbarWheelOptions,
 } from './scrollableElement.js';

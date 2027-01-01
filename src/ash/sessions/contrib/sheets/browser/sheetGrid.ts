@@ -5,6 +5,7 @@ import { selectionText, type CellAddress, isNumeric, parseDisplayNumber, SheetMe
 import { observeElementSize } from '../../../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../../../base/browser/scheduler.js';
 import { appendDropdownIndicator } from '../../../../base/browser/ui/dropdown/dropdown.js';
+import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { Orientation, SplitView } from '../../../../base/browser/ui/splitview/splitview.js';
 import { findFirstIdxMonotonousOrArrLen } from '../../../../base/common/arraysFind.js';
 import { Event } from '../../../../base/common/event.js';
@@ -78,8 +79,10 @@ function limitOverflow(labels: OverflowText[], gaps: [OverflowText, OverflowText
 /** The scroll extent includes blank cells. List also keeps focused rows and offscreen merge owners mounted. */
 export class SheetGrid extends Disposable {
 	private readonly pins = this._register(new DisposableMap<HTMLElement, ArtifactCommentPin>());
+	readonly host: HTMLDivElement;
 	readonly element: HTMLDivElement;
 	readonly handle: HTMLElement;
+	private readonly scrollable: ScrollableElement;
 	private readonly canvas: HTMLElement;
 	private readonly columnHeaders: SplitView<number>;
 	private readonly rowHeaders: SplitView<number>;
@@ -176,7 +179,20 @@ export class SheetGrid extends Disposable {
 		this.chartLayer = h(document, 'div', { className: 'ash-sheet-charts' });
 		const body = h(document, 'div', { className: 'ash-sheet-rows', attributes: { role: 'rowgroup' } });
 		this.canvas = h(document, 'div', { className: 'ash-sheet-canvas', attributes: { role: 'presentation' } }, header, body, this.chartLayer);
-		this.element = h(document, 'div', { className: 'ash-sheet-grid', attributes: { role: 'grid', 'aria-multiselectable': 'true' } }, this.canvas);
+		this.scrollable = this._register(new ScrollableElement(editor.domNode, {
+			direction: 'both',
+			tabIndex: -1,
+			scrollbarTabStop: false,
+			handleMouseWheel: false,
+			trackInset: { top: rowHeight.default, left: gutter },
+		}));
+		this.host = this.scrollable.element;
+		this.host.classList.add('ash-sheet-grid-host');
+		this.element = this.scrollable.scrollableElement;
+		this.element.classList.add('ash-sheet-grid');
+		this.element.setAttribute('role', 'grid');
+		this.element.setAttribute('aria-multiselectable', 'true');
+		this.scrollable.setContent(this.canvas);
 		this.list = this._register(new WorkbenchList<number>('SheetRows', body, {
 			configurationService: editor.config,
 			supportDynamicHeights: true, viewport: this.element, getHeight: () => rowHeight.default,
@@ -557,7 +573,15 @@ export class SheetGrid extends Disposable {
 		const unusedPins = new Set(this.pins.keys());
 		const readOnly = !!this.order || !!this.source.sheet.protected;
 		const selectionLocked = readOnly || isProtected(this.source.sheet, this.range);
-		const { scrollLeft, scrollTop, clientWidth, clientHeight } = this.element;
+		const { scrollLeft, scrollTop, clientWidth, clientHeight, scrollWidth, scrollHeight } = this.element;
+		const scrollState = this.scrollable.state;
+		if (
+			clientWidth !== scrollState.width || clientHeight !== scrollState.height
+			|| scrollWidth !== scrollState.scrollWidth || scrollHeight !== scrollState.scrollHeight
+			|| scrollLeft !== scrollState.left || scrollTop !== scrollState.top
+		) {
+			this.scrollable.layout();
+		}
 		this.renderedWidth = clientWidth;
 		this.renderedHeight = clientHeight;
 		this.scrollX = scrollLeft;

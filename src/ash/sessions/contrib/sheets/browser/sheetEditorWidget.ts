@@ -116,7 +116,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 				chatInput.hide();
 				this.typing = this.editing = false;
 			}
-			this.grid.element.inert = active;
+			this.grid.host.inert = active;
 			this.formulaBar.setVisible(!active);
 			this.comments.setVisible(!active);
 			filtering.set(active);
@@ -135,7 +135,6 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		this.setTitle(title);
 		const tabRow = h(document, 'div', { className: 'ash-sheet-footer' });
 		const tabs = this._register(instantiation.createInstance(SheetTabs, tabRow, this));
-		this.domNode.append(this.grid.element);
 		this.toolbar = this._register(scoped.createInstance(SheetToolbar, this.domNode, this));
 		const chatInput = this._register(scoped.createInstance(ArtifactChatInput, {
 			toolbar: this.toolbar.element, owner: this, scope, focus: () => this.focus(),

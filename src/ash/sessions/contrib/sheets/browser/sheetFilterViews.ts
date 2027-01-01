@@ -364,11 +364,10 @@ export class SheetFilterViews extends Disposable {
 	/** Selection in a filtered view stays in display coordinates until inspection or copy. */
 	private createGrid(order: readonly number[], label: string): SheetGrid {
 		const grid = this.content.add(new SheetGrid(this.editor, order));
-		const { element } = grid;
-		element.classList.add('ash-sheet-view-grid');
+		const { element, host } = grid;
+		host.classList.add('ash-sheet-view-grid');
 		element.setAttribute('aria-label', label);
-		this.editor.domNode.prepend(element);
-		this.content.add(toDisposable(() => element.remove()));
+		this.editor.domNode.prepend(host);
 		grid.refresh(true);
 		const all = { bottom: order.length - 1, right: this.editor.source.columnCount - 1 };
 		let start = { row: 0, column: 0 };
