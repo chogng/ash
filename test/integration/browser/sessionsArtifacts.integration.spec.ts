@@ -3614,6 +3614,12 @@ test('Sheet named ranges navigate across tabs and keep formulas intact on rename
 	await rename.fill('Annual Budget');
 	await rename.press('Enter');
 	await expect(panel.getByRole('button', { name: /Sales.*Annual Budget!C2:C4/u })).toBeVisible();
+	await cell('C5').click();
+	await page.keyboard.type('@');
+	await page.getByRole('listbox', { name: 'Insert into cell' }).getByRole('option', { name: 'Sales', exact: true }).click();
+	await expect(cell('C5')).toHaveValue('=Sales');
+	await cell('C5').press('Escape');
+	await expect(cell('C5')).toHaveValue('');
 	await cell('C5').fill('=SUM(sa');
 	const choices = page.getByRole('listbox', { name: 'Functions' });
 	await expect(choices.getByRole('option', { name: 'Sales', exact: true })).toContainText('C2:C4');
@@ -4920,9 +4926,12 @@ for (const chinese of [false, true]) {
 		await cell('A2').press('Shift+ArrowDown');
 		await align.click();
 		await expect(choice(chinese ? '自动' : 'Automatic')).toHaveAttribute('aria-checked', 'true');
-		await expect(choice(chinese ? '顶端对齐' : 'Top')).toHaveAttribute('aria-checked', 'true');
+		await expect(choice(chinese ? '居中对齐' : 'Middle')).toHaveAttribute('aria-checked', 'true');
 		await choice(chinese ? '水平居中' : 'Center').click();
 		await expect(cell('B3')).toHaveCSS('text-align', 'center');
+		await align.click();
+		await choice(chinese ? '顶端对齐' : 'Top').click();
+		await expect(cell('B3').locator('..')).toHaveCSS('align-items', 'start');
 		await align.click();
 		await choice(chinese ? '居中对齐' : 'Middle').click();
 		await openMerge();

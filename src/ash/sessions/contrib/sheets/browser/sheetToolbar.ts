@@ -25,7 +25,7 @@ import { colorLabels, cellAlignments, cellFormatLabels, sheetMarkFlags, dropdown
 import { updateTextMarks } from '../../artifact/browser/artifactTextActions.js';
 import { artifactDropdownProvider } from '../../artifact/browser/artifactContextMenu.js';
 import type { ConditionalFormat } from '../common/sheetConditions.js';
-import { innerBorders, CellFormat, type CellColors, decimalFormat } from '../common/sheetFormats.js';
+import { innerBorders, CellFormat, type CellColors, cellVerticalAlignment, decimalFormat } from '../common/sheetFormats.js';
 import { cellName } from '../common/sheetCells.js';
 import { askAvailable, editable, hasDropdown, type formatItems } from './sheetActions.js';
 import { dropdownCommands } from './sheetDropdownActions.js';
@@ -129,7 +129,7 @@ export class SheetToolbar extends FloatingToolbar {
 			return;
 		}
 		const horizontal = flags & CellFormat.Alignment;
-		const vertical = (flags & CellFormat.VerticalAlignment) || CellFormat.Top;
+		const vertical = cellVerticalAlignment(flags);
 		const align = (id: string, icon: Icon, flag: CellFormat): IToolBarAction => {
 			const isVertical = !!(flag & CellFormat.VerticalAlignment);
 			const axis = isVertical ? CellFormat.VerticalAlignment : CellFormat.Alignment;

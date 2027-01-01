@@ -16,13 +16,16 @@ import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import type { SheetEditorWidget } from './sheetEditorWidget.js';
 import { SheetNamedRanges } from './sheetNamedRanges.js';
+import { numberLabels } from './sheetLabels.js';
 import { observeElementSize } from '../../../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../../../base/browser/scheduler.js';
 
 type Editor = HTMLInputElement | HTMLTextAreaElement;
-interface FunctionRow extends Omit<SheetFunction, 'parameters'> { readonly heading?: string; readonly address?: string; }
-const allFunctions: FunctionRow[] = functionGroups.flatMap(({ label, items }) =>
+type SheetSuggestion = (Omit<SheetFunction, 'parameters'> & { readonly heading?: string; })
+	| { readonly name: string; readonly detail: string; readonly insertText: string; };
+const allFunctions: SheetSuggestion[] = functionGroups.flatMap(({ label, items }) =>
 	items.map((item, index) => index ? item : { ...item, heading: label }));
+const insertLabel = localize({ bundle: 'ash.artifacts', key: 'sheetCellInsert' }, 'Insert into cell');
 
 const palette = ['blue', 'orange', 'green', 'purple', 'red', 'yellow'].map(name => 'var(--ash-charts-' + name + ')');
 
@@ -42,9 +45,9 @@ export class SheetFormulaBar extends Disposable {
 	readonly names: SheetNamedRanges;
 	private readonly functionButton: Button;
 	private readonly functionMenu: HTMLElement;
-	private readonly suggestions: SimpleSuggestList<FunctionRow>;
+	private readonly suggestions: SimpleSuggestList<SheetSuggestion>;
 	private readonly functionHints = this._register(new DisposableMap<HTMLElement, IManagedHover>());
-	private functionStart = 0;
+	private suggestionStart = 0;
 	private previousFormula?: string;
 
 	private readonly listeners = this._register(new DisposableStore());
@@ -82,17 +85,17 @@ export class SheetFormulaBar extends Disposable {
 		this.functionButton.element.setAttribute('aria-expanded', 'false');
 		this._register(addDisposableListener(this.functionButton.element, 'mousedown', event => event.preventDefault()));
 		this.functionMenu = h(document, 'div', { className: 'ash-sheet-functions' });
-		this.suggestions = this._register(new SimpleSuggestList<FunctionRow>(this.functionMenu, {
+		this.suggestions = this._register(new SimpleSuggestList<SheetSuggestion>(this.functionMenu, {
 			role: 'listbox', ariaLabel: functionsLabel, domFocusable: false, scrollbarTabStop: false, focusOnMouseMove: false,
 			isInteractiveTarget: target => (target as HTMLElement | null)?.classList?.contains('ash-sheet-function-heading') ?? false,
-			getHeight: item => item.heading ? 52 : 28,
+			getHeight: item => 'heading' in item && item.heading ? 52 : 28,
 			accessibilityProvider: { getAriaLabel: item => item.name },
 			renderItem: (item, _, row) => {
 				const option = h(document, 'div', { className: 'ash-sheet-function' }, item.name);
-				if (item.address) {
+				if ('detail' in item) {
 					option.classList.add('named');
-					option.append(h(document, 'span', {}, item.address));
-					row.setAttribute('aria-description', item.address);
+					option.append(h(document, 'span', {}, item.detail));
+					row.setAttribute('aria-description', item.detail);
 					return option;
 				}
 				const description = canCalculate(item.name) ? item.description : item.description + ' · '
@@ -166,16 +169,36 @@ export class SheetFormulaBar extends Disposable {
 		}
 		const matches = /^[A-Z]$|^[A-Z]{1,4}\d+$/u.test(query) ? [] : names
 			.filter(entry => entry.name.toUpperCase().startsWith(query))
-			.map(({ name, range }) => ({ name, address: rangeLabel(range), signature: '', description: '' }));
-		const items: FunctionRow[] = explicit ? allFunctions : [...matches, ...suggestFunctions(query)];
+			.map(({ name, range }) => ({ name, detail: rangeLabel(range), insertText: name }));
+		const items: SheetSuggestion[] = explicit ? allFunctions : [...matches, ...suggestFunctions(query)];
+		const exact = matches.length && query.length > 1 ? items.findIndex(item => item.name === query && 'priority' in item && item.priority !== undefined) : -1;
+		this.showSuggestions(input, items, 'formula', end - (prefix?.length ?? 0), Math.max(0, exact));
+	}
+
+	private suggestInsert(input: Editor): void {
+		const { numbers, sheet } = this.editor.source;
+		const now = new Date().toISOString();
+		const items: SheetSuggestion[] = [];
+		for (const kind of ['date', 'time'] as const) {
+			const value = numbers.display(now, { kind });
+			if (value) items.push({ name: numberLabels[kind], detail: value, insertText: value });
+		}
+		for (const { name, range } of sheet.namedRanges ?? []) {
+			items.push({ name, detail: rangeLabel(range), insertText: '=' + name });
+		}
+		this.showSuggestions(input, items, 'insert', 0, 0);
+	}
+
+	private showSuggestions(input: Editor, items: SheetSuggestion[], kind: 'formula' | 'insert', start: number, index: number): void {
 		if (!items.length || input.readOnly) { this.hideSuggestions(); return; }
-		this.functionStart = end - (prefix?.length ?? 0);
+		this.suggestionStart = start;
 		this.suggestions.layout(Math.min(388, getWindow(input).innerHeight * 0.5, items.length * 28 + (items === allFunctions ? 24 : 0)));
 		this.suggestions.scrollTop = 0;
-		const exact = matches.length && query.length > 1 ? items.findIndex(item => item.name === query && item.priority !== undefined) : -1;
 		const opening = !this.suggestions.input;
-		this.suggestions.show(input, items, Math.max(0, exact));
+		this.suggestions.show(input, items, index);
 		if (opening) {
+			const trigger = kind === 'formula' ? this.functionButton.element : undefined;
+			this.suggestions.element.setAttribute('aria-label', trigger ? functionsLabel : insertLabel);
 			this.views.show({
 				anchor: input, content: this.functionMenu, presentation: 'menu', gap: 6,
 				// Anchor below the formula text even when the bar spans the whole editor.
@@ -183,8 +206,8 @@ export class SheetFormulaBar extends Disposable {
 					const { left, top, width, height } = input.getBoundingClientRect();
 					return { left, top, height, width: Math.min(width, this.functionMenu.getBoundingClientRect().width) };
 				},
-				dropdownTrigger: this.functionButton.element, blockOutsidePointer: false, dismissOnFocusOut: true,
-				focusRestore: ContextViewFocusRestore.None, isTargetWithin: node => node === this.functionButton.element || this.functionButton.element.contains(node),
+				dropdownTrigger: trigger, blockOutsidePointer: false, dismissOnFocusOut: true,
+				focusRestore: ContextViewFocusRestore.None, isTargetWithin: node => !!trigger?.contains(node),
 				onHide: () => {
 					this.suggestions.hide();
 					if (this.previousFormula !== undefined) input.value = this.previousFormula;
@@ -194,19 +217,20 @@ export class SheetFormulaBar extends Disposable {
 		} else this.views.layout();
 	}
 
-	private acceptSuggestion(item: FunctionRow): void {
+	private acceptSuggestion(item: SheetSuggestion): void {
 		const input = this.suggestions.input;
 		if (!input || input.readOnly) return;
 		const end = input.selectionEnd ?? input.value.length;
-		if (end < this.functionStart) { this.hideSuggestions(); return; }
+		if (end < this.suggestionStart) { this.hideSuggestions(); return; }
 		const open = /^\s*\(/u.exec(input.value.slice(end));
-		const suffix = item.address || open || item.name === 'TRUE' || item.name === 'FALSE' ? '' : item.signature.endsWith('()') ? '()' : '(';
+		let text = 'insertText' in item ? item.insertText : item.name;
+		if ('signature' in item && !open && item.name !== 'TRUE' && item.name !== 'FALSE') text += item.signature.endsWith('()') ? '()' : '(';
 		this.previousFormula = undefined;
 		this.hideSuggestions();
 		input.focus();
-		input.setRangeText(item.name + suffix, this.functionStart, end, 'end');
+		input.setRangeText(text, this.suggestionStart, end, 'end');
 		if (open) {
-			const caret = this.functionStart + item.name.length + open[0].length;
+			const caret = this.suggestionStart + item.name.length + open[0].length;
 			input.setSelectionRange(caret, caret);
 		}
 		input.dispatchEvent(new (getWindow(input).Event)('input', { bubbles: true }));
@@ -253,8 +277,13 @@ export class SheetFormulaBar extends Disposable {
 	}
 
 	updateReferences(input: Editor, typed = false): void {
-		if (input.readOnly || !input.value.startsWith('=') || input.value.length > 4097 || input.ownerDocument.activeElement !== input) {
+		if (input.readOnly || input.value.length > 4097 || input.ownerDocument.activeElement !== input) {
 			this.clearReferences();
+			return;
+		}
+		if (!input.value.startsWith('=')) {
+			this.clearReferences();
+			if (typed && input.value === '@' && input.selectionStart === 1 && input === this.editor.grid.activeInput) this.suggestInsert(input);
 			return;
 		}
 		if (this.activeInput !== input) {

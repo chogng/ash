@@ -83,6 +83,77 @@ suite('Sheet editor', () => {
 		}
 	});
 
+	test('Cell text and the empty editor stay centered inside a single focus border', async () => {
+		const { page } = browserTests;
+		await openSessionsPage(page, 'artifacts&artifactExamples');
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
+		await page.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Sheets example' }).click();
+		const input = page.locator('.ash-sheets-editor:visible').getByRole('textbox', { name: 'Cell B7', exact: true });
+		const cell = input.locator('..');
+		const original = (await cell.boundingBox())!;
+		const expectCentered = async (content: Locator) => {
+			const box = (await content.boundingBox())!;
+			expect(Math.abs(box.y + box.height / 2 - original.y - original.height / 2)).toBeLessThan(1);
+		};
+		await input.click();
+		await expect(input).not.toHaveAttribute('aria-placeholder');
+		await input.dblclick();
+		await expect(input).toBeFocused();
+		await expect(input).toHaveAttribute('aria-placeholder', '@ to insert, = for a formula');
+		await expectCentered(input);
+		const hint = cell.getByText('@ to insert, = for a formula', { exact: true });
+		await expectCentered(hint);
+		const family = await page.locator('.ash-sheets-editor:visible').evaluate(node => getComputedStyle(node).fontFamily);
+		await expect(input).toHaveCSS('font-family', family);
+		await expect(hint).toHaveCSS('font-family', family);
+		expect((await hint.boundingBox())!.width).toBeGreaterThan(original.width);
+		expect(await cell.evaluate(node => getComputedStyle(node, '::after').borderBottomStyle)).toBe('solid');
+		await expect(input).toHaveCSS('outline-style', 'none');
+		const neighbor = page.locator('.ash-sheets-editor:visible').getByRole('textbox', { name: 'Cell C7', exact: true });
+		await neighbor.click({ position: { x: 8, y: 12 } });
+		await expect(neighbor).toBeFocused();
+		await expect(hint).toBeHidden();
+		await input.press('F2');
+		await page.keyboard.type('Sales');
+		await expect(input).not.toHaveAttribute('aria-placeholder');
+		expect(await cell.boundingBox()).toEqual(original);
+		await expectCentered(input);
+		await input.press('Enter');
+		await expectCentered(cell.getByText('Sales', { exact: true }));
+		await input.press('F2');
+		await expectCentered(input);
+		await expect(input).not.toHaveAttribute('aria-placeholder');
+	});
+
+	test('Typing @ offers cell values without consuming literal text or formula suggestions', async () => {
+		const { page } = browserTests;
+		await openSessionsPage(page, 'artifacts&artifactExamples');
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
+		await page.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Sheets example' }).click();
+		const input = page.locator('.ash-sheets-editor:visible').getByRole('textbox', { name: 'Cell B7', exact: true });
+		const insert = page.getByRole('listbox', { name: 'Insert into cell' });
+		await input.click();
+		await page.keyboard.type('@');
+		await expect(input).toBeFocused();
+		const time = insert.getByRole('option', { name: 'Time', exact: true });
+		await expect(time).toBeVisible();
+		const value = await time.getAttribute('aria-description');
+		await input.press('ArrowDown');
+		await input.press('Enter');
+		await expect(insert).toBeHidden();
+		await expect(input).toHaveValue(value!);
+		await input.press('Enter');
+		await page.keyboard.press('ControlOrMeta+z');
+		await expect(input).toHaveValue('');
+		await input.dblclick();
+		await page.keyboard.type('@name');
+		await expect(insert).toBeHidden();
+		await expect(input).toHaveValue('@name');
+		await input.press('Escape');
+		await page.keyboard.type('=su');
+		await expect(page.getByRole('listbox', { name: 'Functions' }).getByRole('option', { name: 'SUM', exact: true })).toBeVisible();
+	});
+
 	test('Sheet commands focus the current formula bar and preserve the cell while browsing functions', async () => {
 		const { page } = browserTests;
 		await openSessionsPage(page, 'artifacts&artifactExamples');

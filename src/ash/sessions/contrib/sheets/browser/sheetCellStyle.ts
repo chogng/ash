@@ -1,7 +1,7 @@
 import { Color } from '../../../../base/common/color.js';
 import { cellName, type SheetRange } from '../common/sheetCells.js';
 import type { SheetRules } from '../common/sheetConditions.js';
-import { borderFlags, borderSides, CellFormat, cellFontSize, type CellBorders } from '../common/sheetFormats.js';
+import { borderFlags, borderSides, CellFormat, cellFontSize, cellVerticalAlignment, type CellBorders } from '../common/sheetFormats.js';
 import type { Worksheet } from '../common/worksheet.js';
 
 function renderBorders(cell: HTMLElement, flags: number, near?: CellBorders, far?: CellBorders): void {
@@ -61,8 +61,9 @@ export function styleSheetCell(cell: HTMLElement, sheet: Worksheet, key: string,
 	cell.classList.toggle('italic', !!(flags & CellFormat.Italic));
 	cell.classList.toggle('underline', !!(flags & CellFormat.Underline));
 	cell.classList.toggle('strikethrough', !!(flags & CellFormat.Strikethrough));
-	cell.classList.toggle('align-top', !(flags & (CellFormat.Middle | CellFormat.Bottom)));
-	cell.classList.toggle('align-bottom', !!(flags & CellFormat.Bottom));
+	const vertical = cellVerticalAlignment(flags);
+	cell.classList.toggle('align-top', vertical === CellFormat.Top);
+	cell.classList.toggle('align-bottom', vertical === CellFormat.Bottom);
 	const points = cellFontSize(flags);
 	cell.style.fontSize = points + 'pt';
 	cell.style.textAlign = align;

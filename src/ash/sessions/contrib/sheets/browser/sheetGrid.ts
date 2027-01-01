@@ -32,6 +32,7 @@ const gutter = 48;
 const minRows = 1000;
 const minColumns = 26;
 const rowHeaderIds = new IdGenerator('ash-sheet-row-');
+const cellPlaceholder = localize({ bundle: 'ash.artifacts', key: 'sheetCellPlaceholder' }, '@ to insert, = for a formula');
 
 export function cellAddress(target: EventTarget | null): CellAddress | undefined {
 	if (!isHTMLElement(target) || target.dataset.row === undefined) return undefined;
@@ -684,14 +685,14 @@ export class SheetGrid extends Disposable {
 				const merge = merges.at(r, c);
 				cell.classList.toggle('merged', !!merge);
 				cell.classList.toggle('fixed-height', this.layout.manualHeight(merge?.bottom ?? r) !== undefined);
+				const x = this.columnLayout.columnOffset(c);
+				const cellWidth = merge ? this.columnLayout.columnOffset(merge.right + 1) - x : this.columnLayout.columnWidth(c);
+				cell.style.left = (gutter + x) + 'px';
+				cell.style.width = cellWidth + 'px';
 				if (merge) {
-					cell.style.left = (gutter + this.columnLayout.columnOffset(c)) + 'px';
-					cell.style.width = (this.columnLayout.columnOffset(merge.right + 1) - this.columnLayout.columnOffset(c)) + 'px';
 					cell.setAttribute('aria-rowspan', String(merge.bottom - r + 1));
 					cell.setAttribute('aria-colspan', String(merge.right - c + 1));
 				} else {
-					cell.style.left = (gutter + this.columnLayout.columnOffset(c)) + 'px';
-					cell.style.width = this.columnLayout.columnWidth(c) + 'px';
 					cell.style.removeProperty('--ash-sheet-row');
 					cell.removeAttribute('aria-rowspan');
 					cell.removeAttribute('aria-colspan');
@@ -705,6 +706,12 @@ export class SheetGrid extends Disposable {
 					if (this.handle.parentElement !== cell) cell.append(this.handle);
 				} else if (this.handle.parentElement === cell) this.handle.remove();
 				cell.classList.toggle('editing', editing);
+				const placeholder = editing && !value && !locked && !dropdown;
+				if (placeholder || input.ariaPlaceholder) {
+					cell.classList.toggle('show-placeholder', placeholder);
+					input.ariaPlaceholder = placeholder ? cellPlaceholder : null;
+					input.style.width = placeholder ? (cellWidth - 1) + 'px' : '';
+				}
 				const points = styleSheetCell(cell, this.source.sheet, key, flags, align, merge, this.rules.value?.style(sourceRow, c));
 				const wrap = !!(flags & CellFormat.Wrap);
 				if (dropdown) {
@@ -719,8 +726,16 @@ export class SheetGrid extends Disposable {
 					input.removeAttribute('aria-expanded');
 					input.previousElementSibling?.remove();
 				}
-				const text = this.renderText(input, value, flags, align);
-				if (text && value && !merge && !(flags & CellFormat.Wrapping)) {
+				const text = this.renderText(input, placeholder ? cellPlaceholder : value, flags, align);
+				if (text && placeholder) {
+					// Use the label for ellipsis since a focused textarea clips its native placeholder.
+					const occupied = this.occupiedColumns(r);
+					const next = occupied[findFirstIdxMonotonousOrArrLen(occupied, column => column > (merge?.right ?? c))];
+					const edge = clientWidth - gutter + (c < this.frozenColumns ? 0 : scrollLeft);
+					const limit = Math.min(edge, this.columnLayout.columnOffset(next ?? this.columnCount));
+					text.style.maxWidth = (Math.max(cellWidth, limit - x) - 1) + 'px';
+					text.style.clipPath = '';
+				} else if (text && value && !merge && !(flags & CellFormat.Wrapping)) {
 					const label = this.overflowText(text, r, c, align);
 					if (label.left && previous?.right) gaps.push([previous, label]);
 					labels.push(label);

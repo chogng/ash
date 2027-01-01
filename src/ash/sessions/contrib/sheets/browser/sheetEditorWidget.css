@@ -70,6 +70,8 @@
 	padding: 0 var(--ash-spacing-size80);
 	color: inherit;
 	border: 0;
+	/* The active cell draws the focus border around the full cell, even for short edits. */
+	outline: none;
 	background: transparent;
 	font: inherit;
 }
@@ -555,8 +557,26 @@
 	background: transparent;
 }
 
-.ash-sheet-cell.editing .ash-sheet-text {
+.ash-sheet-cell.editing:not(.show-placeholder) .ash-sheet-text {
 	visibility: hidden;
+}
+
+.ash-sheet-cell.show-placeholder {
+	grid-template-columns: max-content;
+	background-color: var(--ash-sheet-surface);
+}
+
+/* Only the hint and border extend into blank space. Adjacent cells keep their hit targets. */
+.ash-sheet-cell.active.show-placeholder::after {
+	grid-column: 1 / 2;
+	z-index: -1;
+	background-color: inherit;
+}
+
+.ash-sheet-cell.show-placeholder .ash-sheet-text {
+	color: var(--ash-input-placeholderForeground);
+	white-space: nowrap;
+	text-overflow: ellipsis;
 }
 
 .ash-sheet-cell.editing textarea {
@@ -671,8 +691,7 @@
 }
 
 .ash-sheet-number:focus-visible,
-.ash-sheet-column:focus-visible,
-.ash-sheet-cell textarea:focus-visible {
+.ash-sheet-column:focus-visible {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: -1px;
 }

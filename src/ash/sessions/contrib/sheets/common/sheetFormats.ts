@@ -46,6 +46,10 @@ export function cellFontSize(flags: number): number {
 	return ((flags & CellFormat.FontSize) >>> 12) || defaultFontSize;
 }
 
+export function cellVerticalAlignment(flags: number): CellFormat {
+	return (flags & CellFormat.VerticalAlignment) || CellFormat.Middle;
+}
+
 export function isCellFormat(flags: unknown): boolean {
 	return typeof flags === 'number' && Number.isInteger(flags) && flags > 0 && flags <= CellFormat.All
 		&& (flags & CellFormat.Wrapping) !== CellFormat.Wrapping && cellFontSizes.includes(cellFontSize(flags));
