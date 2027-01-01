@@ -42,7 +42,9 @@ class CloudDevicePackageTests(unittest.TestCase):
                     metadata["components"]["cloudDevice"]["binarySha256"],
                     file_sha256(helper),
                 )
-                self.assertEqual(system_signing_artifacts(output, spec)["cloudDevice"], staged)
+                self.assertEqual(
+                    system_signing_artifacts(output, spec)["cloudDevice"], staged
+                )
                 staged.write_bytes(b"replaced")
                 with self.assertRaises(RuntimeError):
                     validate_package_directory(output, spec)

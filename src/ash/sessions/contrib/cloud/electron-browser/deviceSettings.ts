@@ -40,7 +40,7 @@ export class DeviceSettings extends Disposable implements ManagementFormModel {
 	private error = '';
 	private state?: CloudDeviceState;
 	private jobs: CloudJob[] = [];
-	private log?: { id: string; target: string; cursor: number; text: string; decoder: TextDecoder; done: boolean };
+	private log?: { id: string; target: string; cursor: number; text: string; decoder: TextDecoder; done: boolean; };
 	private timer?: ReturnType<typeof setTimeout>;
 
 	constructor(
@@ -69,7 +69,7 @@ export class DeviceSettings extends Disposable implements ManagementFormModel {
 					this.address = addresses[0];
 					this.changed.fire();
 				}
-			}).catch(() => {});
+			}).catch(() => { });
 		}
 	}
 
@@ -166,14 +166,20 @@ export class DeviceSettings extends Disposable implements ManagementFormModel {
 		fields.push(
 			{ id: 'deviceError', kind: 'status', text: this.error, error: !!this.error },
 			{ id: 'enrollment', kind: 'group', hidden: !!state },
-			{ id: 'deviceOrigin', parent: 'enrollment', kind: 'text', enabled, label: localize('cloudDevice.address', 'Execution device server'),
-				value: this.address, placeholder: 'https://192.168.1.10:8876', setValue: value => { this.address = value; } },
-			{ id: 'deviceCode', parent: 'enrollment', kind: 'secret', draft: true, enabled,
+			{
+				id: 'deviceOrigin', parent: 'enrollment', kind: 'text', enabled, label: localize('cloudDevice.address', 'Execution device server'),
+				value: this.address, placeholder: 'https://192.168.1.10:8876', setValue: value => { this.address = value; }
+			},
+			{
+				id: 'deviceCode', parent: 'enrollment', kind: 'secret', draft: true, enabled,
 				label: localize('cloudDevice.code', 'Device code'), ariaLabel: localize('cloudDevice.code', 'Device code'),
-				placeholder: 'XXXXX-XXXXX-XXXXX-XXXXX', onEdit: value => { this.code = value; } },
-			{ id: 'deviceConnect', parent: 'enrollment', kind: 'action', presentation: 'setting', enabled,
+				placeholder: 'XXXXX-XXXXX-XXXXX-XXXXX', onEdit: value => { this.code = value; }
+			},
+			{
+				id: 'deviceConnect', parent: 'enrollment', kind: 'action', presentation: 'setting', enabled,
 				label: localize('cloudDevice.registration', 'This computer'), description: localize('cloudDevice.invite', 'Use the one-time code from Devices → Add execution device in the Cloud console.'),
-				actionLabel: localize('cloudDevice.join', 'Add device'), run: () => this.refresh(() => this.pair()) },
+				actionLabel: localize('cloudDevice.join', 'Add device'), run: () => this.refresh(() => this.pair())
+			},
 			{ id: 'devices', kind: 'group', hidden: !state },
 		);
 		if (!state) return fields;
@@ -184,7 +190,7 @@ export class DeviceSettings extends Disposable implements ManagementFormModel {
 		const online = peers.filter(p => p.os);
 		fields.push({
 			id: 'deviceIdentity', parent: 'devices', kind: 'action', presentation: 'setting', enabled, label: me ? me.account + ' / ' + me.name : localize('cloudDevice.offline', 'Cloud unavailable'),
-			description: state.origin, actionLabel: localize('cloudDevice.refresh', 'Refresh'), run: () => this.refresh(async () => {}),
+			description: state.origin, actionLabel: localize('cloudDevice.refresh', 'Refresh'), run: () => this.refresh(async () => { }),
 		}, {
 			id: 'controllerOptions', parent: 'devices', kind: 'group', hidden: !!allowed || !peers.length,
 		}, {

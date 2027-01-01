@@ -24,7 +24,7 @@ export class CloudDeviceProcess {
 		return child;
 	}
 
-	call<T>(connection: DeviceCredential | undefined, action: { op: string; [key: string]: unknown }): Promise<T> {
+	call<T>(connection: DeviceCredential | undefined, action: { op: string;[key: string]: unknown; }): Promise<T> {
 		return new Promise((resolve, reject) => {
 			const child = this.spawn();
 			const timer = setTimeout(() => child.kill(), action.op === 'run' ? 3600000 : 90000);

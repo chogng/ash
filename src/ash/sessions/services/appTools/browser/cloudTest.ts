@@ -5,7 +5,7 @@ import { throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import type { CloudOutcome, DeviceClient } from '../../../../platform/cloud/common/cloudDevices.js';
 
-type TestOperation = Extract<AppHostOperation, { type: 'cloudTest' | 'cloudTestResult' }>;
+type TestOperation = Extract<AppHostOperation, { type: 'cloudTest' | 'cloudTestResult'; }>;
 const logLimit = 16384;
 
 function outcome(value: CloudOutcome) {
@@ -40,7 +40,7 @@ export async function executeCloudTest(client: DeviceClient, operation: TestOper
 	const deadline = Date.now() + (operation.type === 'cloudTest' ? 1800 : 90000);
 	let cursor = 0, log = '', truncated = false;
 	let decoder = new TextDecoder();
-	for (;;) {
+	for (; ;) {
 		throwIfCancelled(signal);
 		try {
 			const page = await client({ op: 'agentLog', target: job.device_id, id: job.job_id, cursor });

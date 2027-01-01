@@ -7,7 +7,7 @@ export class CloudChannel implements IServerChannel<string> {
 	constructor(
 		private readonly service: ICloudHostService,
 		private readonly authorized: (context: string) => boolean,
-		private readonly devices?: { request(input: unknown): Promise<unknown> },
+		private readonly devices?: { request(input: unknown): Promise<unknown>; },
 	) { }
 
 	listen(): never { throw new Error('Unsupported Ash Cloud event'); }

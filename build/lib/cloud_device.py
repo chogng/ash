@@ -21,8 +21,18 @@ def cloud_device_binary(root: Path, spec: TargetSpec) -> Path | None:
     output = source / "target"
     subprocess.run(
         [
-            "cargo", "build", "--locked", "--release", "--target", spec.target,
-            "--target-dir", str(output), "-p", "ash-cloud", "--bin", "ash-cloud",
+            "cargo",
+            "build",
+            "--locked",
+            "--release",
+            "--target",
+            spec.target,
+            "--target-dir",
+            str(output),
+            "-p",
+            "ash-cloud",
+            "--bin",
+            "ash-cloud",
         ],
         cwd=source,
         check=True,

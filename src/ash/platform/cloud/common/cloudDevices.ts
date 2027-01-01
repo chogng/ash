@@ -19,7 +19,7 @@ export interface CloudDeviceState {
 	readonly target?: CloudPeer;
 	readonly ready: boolean;
 }
-export type CloudOutcome = { exit: number } | { error: string } | 'cancelled' | 'timedOut';
+export type CloudOutcome = { exit: number; } | { error: string; } | 'cancelled' | 'timedOut';
 export interface CloudJob {
 	readonly id: string;
 	readonly kind: 'test' | 'exec';
@@ -47,21 +47,21 @@ export interface CloudTestStart {
 }
 
 export type DeviceRequest =
-	| { op: 'agentTest'; ticket: string }
-	| { op: 'agentLog'; target: string; id: string; cursor: number }
-	| { op: 'status' | 'revoke' | 'disconnect' | 'forget' }
-	| { op: 'pair'; origin: string; code: string }
-	| { op: 'allow' | 'select'; id: string }
-	| { op: 'run'; target: string; command: string[]; test: boolean }
-	| { op: 'jobs'; target: string }
-	| { op: 'read'; target: string; id: string; cursor: number }
-	| { op: 'cancel'; target: string; id: string };
+	| { op: 'agentTest'; ticket: string; }
+	| { op: 'agentLog'; target: string; id: string; cursor: number; }
+	| { op: 'status' | 'revoke' | 'disconnect' | 'forget'; }
+	| { op: 'pair'; origin: string; code: string; }
+	| { op: 'allow' | 'select'; id: string; }
+	| { op: 'run'; target: string; command: string[]; test: boolean; }
+	| { op: 'jobs'; target: string; }
+	| { op: 'read'; target: string; id: string; cursor: number; }
+	| { op: 'cancel'; target: string; id: string; };
 
 export type DeviceReply<T extends DeviceRequest> =
-	T extends { op: 'agentTest' } ? CloudTestStart :
-	T extends { op: 'status' } ? CloudDeviceState | undefined :
-	T extends { op: 'run' } ? { id: string } | undefined :
-	T extends { op: 'jobs' } ? CloudJob[] :
-	T extends { op: 'read' | 'agentLog' } ? CloudPage : void;
+	T extends { op: 'agentTest'; } ? CloudTestStart :
+	T extends { op: 'status'; } ? CloudDeviceState | undefined :
+	T extends { op: 'run'; } ? { id: string; } | undefined :
+	T extends { op: 'jobs'; } ? CloudJob[] :
+	T extends { op: 'read' | 'agentLog'; } ? CloudPage : void;
 
 export type DeviceClient = <T extends DeviceRequest>(request: T) => Promise<DeviceReply<T>>;
