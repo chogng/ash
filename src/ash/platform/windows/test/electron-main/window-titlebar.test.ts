@@ -6,7 +6,7 @@ import {
 import {
 	defaultWindowState,
 } from '../../../../platform/window/electron-main/window.js';
-import { resolveContextMenuStyle, SessionsWindowTitlebarHeight } from '../../../../platform/window/common/window.js';
+import { DEFAULT_CUSTOM_TITLEBAR_HEIGHT, getMacOSWindowControlsPosition, resolveContextMenuStyle } from '../../../../platform/window/common/window.js';
 import {
 	resolveBrowserWindowOptions,
 	WindowControlsOverlay,
@@ -31,7 +31,7 @@ test('window options apply the custom titlebar host policy', () => {
 	assert.deepEqual(customWindows.titleBarOverlay, {
 		color: '#ffffff',
 		symbolColor: '#000000',
-		height: 35,
+		height: DEFAULT_CUSTOM_TITLEBAR_HEIGHT - 1,
 	});
 
 	const customMac = resolveBrowserWindowOptions({
@@ -39,7 +39,7 @@ test('window options apply the custom titlebar host policy', () => {
 		webPreferences,
 		platform: 'darwin',
 	});
-	assert.equal(customMac.titleBarStyle, 'hiddenInset');
+	assert.equal(customMac.titleBarStyle, 'hidden');
 	assert.equal(customMac.frame, undefined);
 	assert.equal(customMac.titleBarOverlay, true);
 
@@ -53,7 +53,7 @@ test('window options apply the custom titlebar host policy', () => {
 	assert.deepEqual(customLinux.titleBarOverlay, {
 		color: '#ffffff',
 		symbolColor: '#000000',
-		height: 35,
+		height: DEFAULT_CUSTOM_TITLEBAR_HEIGHT - 1,
 	});
 	for (const platform of ['win32', 'linux', 'darwin'] as const) {
 		const systemTitleBar = resolveBrowserWindowOptions({ state, webPreferences, platform, titleBarStyle: 'system' });
@@ -70,27 +70,36 @@ test('window controls use the startup background and contrasting symbols before 
 		for (const [backgroundColor, symbolColor] of [['#ffffff', '#000000'], ['#123456', '#ffffff'], ['#000000', '#ffffff']] as const) {
 			const options = resolveBrowserWindowOptions({ state, webPreferences, platform, backgroundColor });
 			assert.equal(options.backgroundColor, backgroundColor);
-			assert.deepEqual(options.titleBarOverlay, { color: backgroundColor, symbolColor, height: 35 });
+			assert.deepEqual(options.titleBarOverlay, { color: backgroundColor, symbolColor, height: DEFAULT_CUSTOM_TITLEBAR_HEIGHT - 1 });
 		}
 	}
 });
 
-test('Agents window captions leave room for the titlebar separator across theme changes', () => {
-	const state = defaultWindowState(WorkbenchState.FOLDER);
-	const webPreferences = { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: '', additionalArguments: [] };
-	const base = { state, webPreferences, isSessionsWindow: true };
-	assert.deepEqual(resolveBrowserWindowOptions({ ...base, platform: 'darwin' }).trafficLightPosition, { x: 12, y: 15 });
-	assert.equal(resolveBrowserWindowOptions({ ...base, platform: 'darwin', titleBarStyle: 'system' }).trafficLightPosition, undefined);
-	for (const platform of ['win32', 'linux'] as const) {
-		const overlay = resolveBrowserWindowOptions({ ...base, platform }).titleBarOverlay;
-		assert.ok(typeof overlay === 'object');
-		assert.equal(overlay.height, SessionsWindowTitlebarHeight - 1);
-		const heights: number[] = [];
-		const controls = new WindowControlsOverlay(({ height }) => heights.push(height), overlay.height);
-		controls.setTheme({ backgroundColor: '#ffffff' });
-		controls.setDimmed(true);
-		assert.deepEqual(heights, [overlay.height, overlay.height]);
-	}
+test('macOS window controls center traffic lights across OS versions, heights, and fixed horizontal insets', () => {
+	assert.deepEqual({
+		beforeTahoe: [35, 44, 16].map(height => getMacOSWindowControlsPosition(height, '24.0.0')),
+		tahoe: [35, 44, 14].map(height => getMacOSWindowControlsPosition(height, '25.0.0')),
+		fixedBeforeTahoe: [35, 44, 35].map(height => getMacOSWindowControlsPosition(height, '24.0.0', 10)),
+		fixedTahoe: [35, 44, 35].map(height => getMacOSWindowControlsPosition(height, '25.0.0', 11)),
+		zoomedTahoe: [44, 55, 44].map(height => getMacOSWindowControlsPosition(height, '25.0.0', 16)),
+	}, {
+		beforeTahoe: [{ x: 10, y: 9 }, { x: 15, y: 14 }, null],
+		tahoe: [{ x: 11, y: 10 }, { x: 16, y: 15 }, null],
+		fixedBeforeTahoe: [{ x: 10, y: 9 }, { x: 10, y: 14 }, { x: 10, y: 9 }],
+		fixedTahoe: [{ x: 11, y: 10 }, { x: 11, y: 15 }, { x: 11, y: 10 }],
+		zoomedTahoe: [{ x: 16, y: 15 }, { x: 16, y: 20 }, { x: 16, y: 15 }],
+	});
+});
+
+test('window controls overlay tracks dynamic titlebar height changes across theme updates', () => {
+	const heights: number[] = [];
+	const controls = new WindowControlsOverlay(({ height }) => heights.push(height));
+	controls.setTheme({ backgroundColor: '#ffffff' });
+	controls.setHeight(44);
+	controls.setHeight(44);
+	controls.setDimmed(true);
+	controls.setHeight(35);
+	assert.deepEqual(heights, [34, 43, 43, 34]);
 });
 
 test('system context menus follow the window frame on Windows and Linux', () => {
@@ -113,10 +122,10 @@ test('window controls follow the modal backdrop and restore the latest theme', (
 	controls.setTheme({ backgroundColor: '#202020', symbolColor: '#eeeeee', backdropColor: '#ffffff40' });
 	controls.setDimmed(false);
 	assert.deepEqual(updates, [
-		{ color: '#ffffff', symbolColor: '#424242', height: 35 },
-		{ color: '#7e7e7e', symbolColor: '#202020', height: 35 },
-		{ color: '#575757', symbolColor: '#f2f2f2', height: 35 },
-		{ color: '#202020', symbolColor: '#eeeeee', height: 35 },
+		{ color: '#ffffff', symbolColor: '#424242', height: 34 },
+		{ color: '#7e7e7e', symbolColor: '#202020', height: 34 },
+		{ color: '#575757', symbolColor: '#f2f2f2', height: 34 },
+		{ color: '#202020', symbolColor: '#eeeeee', height: 34 },
 	]);
 });
 
@@ -125,7 +134,7 @@ test('opaque high-contrast backdrop keeps window control symbols visible', () =>
 	const controls = new WindowControlsOverlay(colors => updates.push(colors));
 	controls.setTheme({ backgroundColor: '#000000', symbolColor: '#ffffff', backdropColor: '#000000' });
 	controls.setDimmed(true);
-	assert.deepEqual(updates.at(-1), { color: '#000000', symbolColor: '#ffffff', height: 35 });
+	assert.deepEqual(updates.at(-1), { color: '#000000', symbolColor: '#ffffff', height: 34 });
 });
 
 test('partial window control colors retain the current theme and modal backdrop', () => {
@@ -136,7 +145,7 @@ test('partial window control colors retain the current theme and modal backdrop'
 	assert.deepEqual(controls.setTheme({ symbolColor: '#ffffff' }), {
 		backgroundColor: '#ffffff', symbolColor: '#ffffff', backdropColor: '#00000080',
 	});
-	assert.deepEqual(updates.at(-1), { color: '#7e7e7e', symbolColor: '#7e7e7e', height: 35 });
+	assert.deepEqual(updates.at(-1), { color: '#7e7e7e', symbolColor: '#7e7e7e', height: 34 });
 	controls.setDimmed(false);
-	assert.deepEqual(updates.at(-1), { color: '#ffffff', symbolColor: '#ffffff', height: 35 });
+	assert.deepEqual(updates.at(-1), { color: '#ffffff', symbolColor: '#ffffff', height: 34 });
 });

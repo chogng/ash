@@ -88,7 +88,7 @@ resources.add(bindTestColorTheme(theme, root));
 const dialogs = resources.add(new DialogService());
 const dialogHandler = new URLSearchParams(location.search).has('native')
 	? new NativeDialogHandler({
-		setWindowDimmed: async () => { },
+		updateWindowControls: async () => { },
 		showMessageBox: async () => { throw new Error('Workspace Trust must use a workbench dialog'); },
 	}, root)
 	: new BrowserDialogHandler(root);

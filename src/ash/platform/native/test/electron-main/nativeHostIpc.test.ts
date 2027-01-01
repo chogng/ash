@@ -550,11 +550,16 @@ test('NativeHostMainService restores and persists invitation history and wires p
 	host.revealFile(tmpdir());
 	assert.deepEqual(revealed, [tmpdir()]);
 	assert.equal(host.isAccessibilitySupportEnabled(), true);
-	host.setWindowTheme({ backgroundColor: '#111111', symbolColor: '#eeeeee', backdropColor: '#222222' });
-	host.setWindowDimmed(true);
+	host.updateWindowControls({ backgroundColor: '#111111', foregroundColor: '#eeeeee', backdropColor: '#222222' });
+	host.updateWindowControls({ dimmed: true });
+	host.updateWindowControls({ height: 44, horizontalInset: 11 });
 	assert.equal(host.setWindowMaterial({ sidebarWidth: 240, dark: true }), 'appkit-sidebar');
 	host.toggleDeveloperTools();
-	assert.deepEqual(controlUpdates, [{ backgroundColor: '#111111', foregroundColor: '#eeeeee', backdropColor: '#222222' }, { dimmed: true }]);
+	assert.deepEqual(controlUpdates, [
+		{ backgroundColor: '#111111', foregroundColor: '#eeeeee', backdropColor: '#222222' },
+		{ dimmed: true },
+		{ height: 44, horizontalInset: 11 },
+	]);
 	assert.deepEqual(materials, [{ sidebarWidth: 240, dark: true }]);
 	assert.equal(devToolsToggles, 1);
 

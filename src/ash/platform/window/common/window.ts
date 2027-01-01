@@ -1,4 +1,4 @@
-import { isMacintosh, isWeb } from '../../../base/common/platform.js';
+import { isMacintosh, isTahoeOrNewer, isWeb } from '../../../base/common/platform.js';
 import type { IConfigurationService } from '../../configuration/common/configuration.js';
 import { createSshRemoteAuthority, getProviderRemoteWorkspace } from '../../remote/common/remote.js';
 import { isRecord } from '../../../base/common/types.js';
@@ -162,8 +162,19 @@ export type MenuStyleConfiguration = 'custom' | 'system' | 'inherit';
 export type TitleBarStyleConfiguration = 'custom' | 'system';
 export const DEFAULT_MENU_STYLE: MenuStyleConfiguration = isMacintosh ? 'system' : 'inherit';
 export const DEFAULT_TITLE_BAR_STYLE: TitleBarStyleConfiguration = 'custom';
-/** Height of the Agents Window titlebar including its bottom separator. */
-export const SessionsWindowTitlebarHeight = 44;
+/** Default height of the custom titlebar in CSS pixels. */
+export const DEFAULT_CUSTOM_TITLEBAR_HEIGHT = 35;
+
+/** Centers macOS traffic lights vertically, optionally keeping their horizontal inset independent of height. */
+export function getMacOSWindowControlsPosition(
+	height: number,
+	osVersion: string,
+	horizontalInset?: number,
+): { readonly x: number; readonly y: number; } | null {
+	const buttonHeight = isTahoeOrNewer(osVersion) ? 14 : 16;
+	const offset = Math.floor((height - buttonHeight) / 2);
+	return !offset && horizontalInset === undefined ? null : { x: horizontalInset ?? offset + 1, y: offset };
+}
 export type RestoreWindowsSetting = 'preserve' | 'all' | 'folders' | 'one' | 'none';
 export const RESTORE_WINDOWS_SETTING = 'window.restoreWindows';
 export const RUN_ON_STARTUP_SETTING = 'window.runOnStartup';

@@ -4,7 +4,7 @@ import type { CancellationToken } from '../../../base/common/cancellation.js';
 import { Emitter, type Event } from '../../../base/common/event.js';
 import { Lazy } from '../../../base/common/lazy.js';
 import { AbstractDisposable, Disposable, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
-import type { IWindowMaterialOptions, WindowMaterial } from '../../native/common/nativeHost.js';
+import type { IWindowControlsOptions, IWindowMaterialOptions, WindowMaterial } from '../../native/common/nativeHost.js';
 import { type IAnyWorkspaceIdentifier, type IWorkspace, type IWorkspaceIdentifier, type ISingleFolderWorkspaceIdentifier, workspaceFromIdentifier } from '../../workspace/common/workspace.js';
 import {
 	DEFAULT_EMPTY_WINDOW_SIZE,
@@ -72,7 +72,7 @@ export interface ICodeWindow<TWindow = Electron.BrowserWindow> extends IDisposab
 	reportWindowError(gone: boolean, shutdownSignal?: AbortSignal): Promise<void>;
 	setBackgroundColor(color: string): void;
 	setWindowMaterial(options: IWindowMaterialOptions | null): WindowMaterial;
-	updateWindowControls(options: { backgroundColor?: string; foregroundColor?: string; backdropColor?: string; dimmed?: boolean; }): void;
+	updateWindowControls(options: IWindowControlsOptions): void;
 }
 
 type NativeWindow = Pick<Electron.BrowserWindow, 'getNativeWindowHandle'>;
@@ -183,6 +183,7 @@ const macSidebar = new Lazy(() => {
 	const rect = koffi.struct({ x: 'double', y: 'double', width: 'double', height: 'double' });
 	return {
 		view: getClass('NSView'),
+		visualEffectView: getClass('NSVisualEffectView'),
 		viewController: getClass('NSViewController'),
 		splitController: getClass('NSSplitViewController'),
 		splitItem: getClass('NSSplitViewItem'),
@@ -195,6 +196,7 @@ const macSidebar = new Lazy(() => {
 		send: library.func('void objc_msgSend(void *receiver, void *selector)'),
 		setObject: library.func('void objc_msgSend(void *receiver, void *selector, void *object)'),
 		setBool: library.func('void objc_msgSend(void *receiver, void *selector, bool value)'),
+		setLong: library.func('void objc_msgSend(void *receiver, void *selector, long value)'),
 		setMask: library.func('void objc_msgSend(void *receiver, void *selector, uintptr_t mask)'),
 		setThickness: library.func('void objc_msgSend(void *receiver, void *selector, double thickness)'),
 		setFrame: library.func('objc_msgSend', 'void', ['void *', 'void *', rect]),
@@ -210,18 +212,22 @@ export interface IMacWindowSidebar extends IDisposable {
 export function createMacWindowSidebar(window: NativeWindow): IMacWindowSidebar | undefined {
 	if (process.platform !== 'darwin') return undefined;
 	const kit = macSidebar.value;
-	if (!kit.splitController || !kit.splitItem) return undefined;
+	if (!kit.visualEffectView || !kit.splitController || !kit.splitItem) return undefined;
 	const content = readNativeWindowHandle(window);
 	const { selector, object } = objc.value;
-	// Chromium reorders its subviews when docking DevTools. Keep the backdrop
-	// below the entire content view so it can never cover the workbench.
-	const frame = object(content, selector('superview'));
-	if (!frame) return undefined;
+	// Insert inside contentView (BridgedContentView), never its NSThemeFrame superview;
+	// adding a subview to NSThemeFrame tears down NSTitlebarContainerView and strands
+	// the traffic lights. Electron keeps NSVisualEffectView subviews below Chromium's
+	// views even when DevTools docks or child WebContentsViews are attached.
+	const host = object(kit.visualEffectView, selector('new'));
 	const controller = object(kit.splitController, selector('new'));
 	const child = object(kit.viewController, selector('new'));
 	const view = object(kit.view, selector('new'));
 	try {
-		if (!controller || !child || !view) throw new Error('Could not create AppKit sidebar');
+		if (!host || !controller || !child || !view) throw new Error('Could not create AppKit sidebar');
+		kit.setLong(host, selector('setBlendingMode:'), 1); // NSVisualEffectBlendingModeWithinWindow
+		kit.setLong(host, selector('setState:'), 2); // NSVisualEffectStateInactive
+		kit.setMask(host, selector('setAutoresizingMask:'), 16); // NSViewHeightSizable
 		kit.setObject(child, selector('setView:'), view);
 		const item = kit.objectWithArgument(kit.splitItem, selector('sidebarWithViewController:'), child);
 		const backing = object(controller, selector('view'));
@@ -233,16 +239,18 @@ export function createMacWindowSidebar(window: NativeWindow): IMacWindowSidebar 
 		kit.setThickness(item, selector('setMaximumThickness:'), unspecifiedDimension);
 		kit.setObject(controller, selector('addSplitViewItem:'), item);
 		kit.setBool(backing, selector('setWantsLayer:'), true);
-		kit.setMask(backing, selector('setAutoresizingMask:'), 16); // NSViewHeightSizable
-		kit.insert(frame, selector('addSubview:positioned:relativeTo:'), backing, -1, content);
-		return new MacWindowSidebar(controller, backing);
+		kit.setMask(backing, selector('setAutoresizingMask:'), 18); // NSViewWidthSizable | NSViewHeightSizable
+		kit.setObject(host, selector('addSubview:'), backing);
+		kit.insert(content, selector('addSubview:positioned:relativeTo:'), host, -1, null);
+		return new MacWindowSidebar(host, controller, backing);
 	} catch (error) {
-		kit.send(controller, selector('release'));
+		if (host) kit.send(host, selector('release'));
+		if (controller) kit.send(controller, selector('release'));
 		throw error;
 	} finally {
 		// The split controller retains the item and its child controller and view.
-		kit.send(view, selector('release'));
-		kit.send(child, selector('release'));
+		if (view) kit.send(view, selector('release'));
+		if (child) kit.send(child, selector('release'));
 	}
 }
 
@@ -250,7 +258,7 @@ class MacWindowSidebar extends AbstractDisposable implements IMacWindowSidebar {
 	private darkMode: boolean | undefined;
 	private backgroundGray: number | undefined;
 
-	constructor(private readonly controller: bigint, private readonly backing: bigint) { super(); }
+	constructor(private readonly host: bigint, private readonly controller: bigint, private readonly backing: bigint) { super(); }
 
 	layout(width: number, height: number, dark: boolean, backgroundGray: number): void {
 		this.assertNotDisposed();
@@ -267,12 +275,15 @@ class MacWindowSidebar extends AbstractDisposable implements IMacWindowSidebar {
 			kit.setObject(object(this.backing, selector('layer')), selector('setBackgroundColor:'), object(color, selector('CGColor')));
 			this.backgroundGray = backgroundGray;
 		}
-		kit.setFrame(this.backing, selector('setFrame:'), { x: 0, y: 0, width, height });
+		const frame = { x: 0, y: 0, width, height };
+		kit.setFrame(this.host, selector('setFrame:'), frame);
+		kit.setFrame(this.backing, selector('setFrame:'), frame);
 	}
 
 	protected disposeCore(): void {
 		const { selector } = objc.value;
-		macSidebar.value.send(this.backing, selector('removeFromSuperview'));
+		macSidebar.value.send(this.host, selector('removeFromSuperview'));
+		macSidebar.value.send(this.host, selector('release'));
 		macSidebar.value.send(this.controller, selector('release'));
 	}
 }

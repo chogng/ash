@@ -41,7 +41,8 @@ suite('EnvironmentMainService', () => {
 		const sessions = service.resolveRendererEntry('sessions');
 		assert.equal(sessions.url, 'http://127.0.0.1:5183/sessions/electron-browser/sessions.html');
 		const preferences = service.createSandboxWebPreferences();
-		assert.deepEqual(preferences.additionalArguments, []);
+		assert.equal(preferences.additionalArguments.length, 1);
+		assert.match(preferences.additionalArguments[0]!, /^--ash-os-release=.+/u);
 		assert.match(preferences.preload, /preload\.cjs$/);
 	});
 
@@ -68,7 +69,9 @@ suite('EnvironmentMainService', () => {
 			useDevelopmentUrl: false,
 		});
 		const preferences = service.createSandboxWebPreferences();
-		assert.deepEqual(preferences.additionalArguments, ['--ash-is-built']);
+		assert.equal(preferences.additionalArguments.length, 2);
+		assert.match(preferences.additionalArguments[0]!, /^--ash-os-release=.+/u);
+		assert.equal(preferences.additionalArguments[1], '--ash-is-built');
 		assert.equal(preferences.preload, join('/Applications/Ash.app/Contents/Resources/app', 'dist/preload/src/ash/base/parts/sandbox/electron-browser/preload.cjs'));
 	});
 });

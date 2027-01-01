@@ -24,6 +24,10 @@
 		});
 	}
 
+	const osReleasePrefix = '--ash-os-release=';
+	const osReleaseArg = process.argv.find(arg => arg.startsWith(osReleasePrefix));
+	const osRelease = osReleaseArg?.slice(osReleasePrefix.length) || undefined;
+
 	const globals: ISandboxGlobals = {
 		ipcRenderer: {
 			send: (channel, ...args) => ipcRenderer.send(validateChannel(channel), ...args),
@@ -64,6 +68,7 @@
 			platform: process.platform,
 			arch: process.arch,
 			isBuilt: process.argv.includes('--ash-is-built'),
+			...(osRelease ? { osRelease } : {}),
 			isOffscreen,
 		},
 		webUtils: {

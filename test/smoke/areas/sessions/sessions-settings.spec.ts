@@ -1,3 +1,4 @@
+import { release } from 'node:os';
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
 import { sessionsSettingsCloseButton, sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { expect, test } from '../../../automation/test.js';
@@ -12,43 +13,66 @@ import { EditorGroup } from '../../../automation/editors.js';
 import { Editor } from '../../../automation/editor.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 import { DEVELOPMENT_DIR_PERMISSIONS } from '../../../../src/ash/platform/workspace/common/workspaceTrust.js';
+import { DEFAULT_CUSTOM_TITLEBAR_HEIGHT, getMacOSWindowControlsPosition } from '../../../../src/ash/platform/window/common/window.js';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
 
 async function verifyMacSidebar(application: ElectronApplication, page: Page, otherPage: Page): Promise<void> {
 	const agent = await application.browserWindow(page);
 	const other = await application.browserWindow(otherPage);
+	const expectedButton = getMacOSWindowControlsPosition(
+		44,
+		release(),
+		getMacOSWindowControlsPosition(DEFAULT_CUSTOM_TITLEBAR_HEIGHT, release())?.x,
+	)!;
 	try {
-		// Check the actual AppKit item. Chromium focus and CSS alone cannot distinguish a generic glass view.
+		// Check the actual AppKit item and traffic light frames. Chromium focus and Electron's
+		// cached getWindowButtonPosition() cannot detect NSThemeFrame titlebar teardown.
 		const nativeState = () => agent.evaluate(window => {
 			const require = process.getBuiltinModule('module')!.createRequire(process.cwd() + '/package.json');
 			const koffi = require('koffi') as typeof import('koffi');
 			const library = koffi.load('/usr/lib/libobjc.A.dylib');
 			const selector = library.func('void *sel_registerName(const char *)');
 			const getClass = library.func('void *objc_getClass(const char *)');
+			const className = library.func('const char *object_getClassName(void *)');
 			const object = library.func('void *objc_msgSend(void *, void *)');
+			const objectAtIndex = library.func('void *objc_msgSend(void *, void *, long)');
 			const isKindOf = library.func('bool objc_msgSend(void *, void *, void *)');
 			const boolean = library.func('bool objc_msgSend(void *, void *)');
 			const integer = library.func('long objc_msgSend(void *, void *)');
 			const point = koffi.struct({ x: 'double', y: 'double' });
+			const rect = koffi.struct({ x: 'double', y: 'double', width: 'double', height: 'double' });
 			const hitTest = library.func('objc_msgSend', 'void *', ['void *', 'void *', point]);
+			const readRect = library.func('objc_msgSend', rect, ['void *', 'void *']);
+			const convertRect = library.func('objc_msgSend', rect, ['void *', 'void *', rect, 'void *']);
 			const content = window.getNativeWindowHandle().readBigUInt64LE();
 			const native = object(content, selector('window'));
 			const frame = object(content, selector('superview'));
-			const backing = object(object(frame, selector('subviews')), selector('firstObject'));
-			const controller = object(backing, selector('nextResponder'));
-			const split = isKindOf(controller, selector('isKindOfClass:'), getClass('NSSplitViewController'));
+			const host = object(object(content, selector('subviews')), selector('firstObject'));
+			const backing = host && object(object(host, selector('subviews')), selector('firstObject'));
+			const controller = backing && object(backing, selector('nextResponder'));
+			const split = controller && isKindOf(controller, selector('isKindOfClass:'), getClass('NSSplitViewController'));
 			const item = split && object(object(controller, selector('splitViewItems')), selector('firstObject'));
+			const windowFrame = readRect(native, selector('frame'));
+			const closeButton = objectAtIndex(native, selector('standardWindowButton:'), 0);
+			const buttonSuperview = closeButton && object(closeButton, selector('superview'));
+			const buttonInWindow = buttonSuperview && convertRect(buttonSuperview, selector('convertRect:toView:'), readRect(closeButton, selector('frame')), null);
 			return {
 				main: boolean(native, selector('isMainWindow')),
 				key: boolean(native, selector('isKeyWindow')),
 				sidebar: !!item && integer(item, selector('behavior')) === 1, // NSSplitViewItemBehaviorSidebar
 				sidebarTarget: hitTest(frame, selector('hitTest:'), { x: 80, y: 120 }),
+				titlebarSuperview: buttonSuperview ? className(buttonSuperview) : undefined,
+				closeButton: buttonInWindow ? {
+					x: Math.round(buttonInWindow.x),
+					y: Math.round(windowFrame.height - (buttonInWindow.y + buttonInWindow.height)),
+				} : undefined,
 			};
 		});
+		const expectedChrome = { sidebar: true, titlebarSuperview: 'NSTitlebarView', closeButton: expectedButton };
 		for (const active of [true, false, true]) {
 			await application.evaluate(({ app }) => app.focus({ steal: true }));
 			await (active ? agent : other).evaluate(window => { window.show(); window.focus(); });
-			await expect.poll(nativeState).toMatchObject({ main: active, key: active, sidebar: true });
+			await expect.poll(nativeState).toMatchObject({ main: active, key: active, ...expectedChrome });
 		}
 		// DOM visibility cannot detect an AppKit view covering the renderer.
 		const { sidebarTarget } = await nativeState();
@@ -57,12 +81,12 @@ async function verifyMacSidebar(application: ElectronApplication, page: Page, ot
 		try {
 			await agent.evaluate(window => window.webContents.openDevTools({ mode: 'right', activate: false }));
 			await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThan(width);
-			await expect.poll(nativeState).toMatchObject({ sidebar: true, sidebarTarget });
+			await expect.poll(nativeState).toMatchObject({ ...expectedChrome, sidebarTarget });
 		} finally {
 			await agent.evaluate(window => window.webContents.closeDevTools());
 		}
 		await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width);
-		await expect.poll(nativeState).toMatchObject({ sidebar: true, sidebarTarget });
+		await expect.poll(nativeState).toMatchObject({ ...expectedChrome, sidebarTarget });
 	} finally {
 		await agent.dispose();
 		await other.dispose();

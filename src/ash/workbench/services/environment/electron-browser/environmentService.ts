@@ -11,7 +11,7 @@ export class ElectronWorkbenchEnvironmentService implements IWorkbenchEnvironmen
 	readonly initialLogLevel?: LogLevel;
 	readonly extensionLogLevel?: readonly (readonly [string, string])[];
 	public readonly webviewExternalEndpoint = `${Schemas.vscodeWebview}://{{uuid}}`;
-	constructor(value?: unknown, readonly expectsTerminalTransfer = false, public readonly isBuilt = true) {
+	constructor(value?: unknown, readonly expectsTerminalTransfer = false, public readonly isBuilt = true, public readonly osRelease?: string) {
 		if (value === undefined) return;
 		if (!isRecord(value) ||
 			(value.logLevel !== undefined && (typeof value.logLevel !== 'string' || parseLogLevel(value.logLevel) === undefined)) ||

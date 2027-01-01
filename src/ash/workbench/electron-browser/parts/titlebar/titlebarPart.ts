@@ -23,7 +23,8 @@ import { INativeHostService } from '../../../common/services.js';
 import type { INativeHostApi } from '../../../../platform/native/common/nativeHost.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IEditorGroupsContainer } from '../../../services/editor/common/editorGroupsService.js';
-import { addDisposableListener, getWindow } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, type IDimension } from '../../../../base/browser/dom.js';
+import { getWindowScreenInfo } from '../../../../base/browser/window.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IsWindowAlwaysOnTopContext } from '../../../common/contextkeys.js';
@@ -32,9 +33,11 @@ import './titlebarpart.css';
 /**
  * Desktop titlebar integration for Electron's native window controls overlay.
  *
- * Owns the draggable region, host control space, and window control colors.
+ * Owns the draggable region, host control space, and window control appearance and geometry.
  */
 export class NativeTitlebarPart extends BrowserTitlebarPart {
+	private readonly windowControlLayout: WindowControlLayoutController;
+
 	constructor(
 		container: HTMLElement,
 		options: ITitlebarPartFactoryOptions,
@@ -57,8 +60,14 @@ export class NativeTitlebarPart extends BrowserTitlebarPart {
 			localizationService, themeService, storageService, contextKeyService
 		);
 		this.domNode.classList.add('ash-electron-titlebar');
-		this._register(bindWindowsTitlebarZoom(this.domNode, hostService));
+		this.windowControlLayout = this._register(new WindowControlLayoutController(this.domNode, hostService));
 		this._register(bindWindowControlTheme(themeService, hostService));
+	}
+
+	public override layout(dimension: IDimension | number, height?: number): void {
+		super.layout(dimension, height);
+		const resolvedHeight = typeof dimension === 'number' ? height : dimension.height;
+		if (resolvedHeight !== undefined) this.windowControlLayout.layout(resolvedHeight);
 	}
 }
 
@@ -71,6 +80,7 @@ export class ElectronTitleService extends BrowserTitleService {
 
 /** Retains each editor window's title model while integrating Electron's drag and controls regions. */
 class AuxiliaryElectronTitlebarPart extends AuxiliaryBrowserTitlebarPart {
+	private readonly windowControlLayout: WindowControlLayoutController;
 
 	constructor(
 		container: HTMLElement,
@@ -89,7 +99,7 @@ class AuxiliaryElectronTitlebarPart extends AuxiliaryBrowserTitlebarPart {
 		super(container, productName, editorGroupsContainer, onDispose, isMacintosh ? 'actions-only' : 'application-menu',
 			instantiationService, menuService, contextMenuService, localizationService, themeService, storageService, contextKeyService);
 		const targetWindow = getWindow(container);
-		this._register(bindWindowsTitlebarZoom(this.domNode, hostService, targetWindow.name));
+		this.windowControlLayout = this._register(new WindowControlLayoutController(this.domNode, hostService, { windowName: targetWindow.name }));
 		const alwaysOnTop = IsWindowAlwaysOnTopContext.bindTo(this.contextKeyService);
 		let revision = 0;
 		const refresh = async (): Promise<void> => {
@@ -109,52 +119,111 @@ class AuxiliaryElectronTitlebarPart extends AuxiliaryBrowserTitlebarPart {
 		void hostService.getTitleBarStyle().then(style => {
 			if (!this.isDisposed) this.domNode.classList.toggle('ash-electron-titlebar', style === 'custom');
 		}).catch(error => console.error('Failed to read auxiliary window titlebar style', error));
-		// The opener's appearance host also updates its registered auxiliary window controls.
-		this._register(bindWindowControlTheme(themeService, hostService));
+		this._register(bindWindowControlTheme(themeService, hostService, undefined, Event.None, targetWindow.name));
+		this.windowControlLayout.layout(this.height);
+	}
+
+	public override layout(dimension: IDimension | number, height?: number): void {
+		super.layout(dimension, height);
+		const resolvedHeight = typeof dimension === 'number' ? height : dimension.height;
+		if (resolvedHeight !== undefined) this.windowControlLayout.layout(resolvedHeight);
 	}
 
 }
 
-/** Native Windows caption buttons stay the same size when the renderer zooms. */
-function bindWindowsTitlebarZoom(titlebar: HTMLElement, host: INativeHostApi, windowName?: string): IDisposable {
-	if (!isWindows) return Disposable.None;
-	let level: number | undefined;
-	const update = (value: number): void => {
-		if (level === value) return;
-		level = value;
-		titlebar.style.setProperty('--ash-inverse-zoom-factor', String(1.2 ** -value));
-	};
-	const subscription = windowName === undefined
-		? host.onDidChangeZoomLevel(update)
-		: host.onDidChangeAuxiliaryWindowState(event => {
-			if (event.windowName === windowName) update(event.state.zoomLevel);
-		});
-	let disposed = false;
-	void host.getZoomLevel(windowName).then(initial => {
-		if (!disposed && level === undefined) update(initial);
-	}).catch(onUnexpectedError);
-	return toDisposable(() => {
-		disposed = true;
-		subscription.dispose();
-	});
+export interface IWindowControlLayoutOptions {
+	readonly windowName?: string;
+	readonly getHorizontalInset?: (zoomFactor: number) => number | undefined;
+}
+
+/** Keeps native window control height and horizontal inset aligned with titlebar layout and zoom. */
+export class WindowControlLayoutController extends Disposable {
+	private zoomFactor: number;
+	private zoomLevelKnown = false;
+	private titlebarHeight: number | undefined;
+	private cachedHeight: number | undefined;
+	private cachedHorizontalInset: number | undefined;
+	private readonly windowName: string | undefined;
+	private readonly getHorizontalInset: ((zoomFactor: number) => number | undefined) | undefined;
+
+	constructor(
+		private readonly titlebar: HTMLElement,
+		private readonly host: Pick<INativeHostApi, 'getZoomLevel' | 'onDidChangeZoomLevel' | 'onDidChangeAuxiliaryWindowState' | 'updateWindowControls'>,
+		options: IWindowControlLayoutOptions = {},
+	) {
+		super();
+		this.windowName = options.windowName;
+		this.getHorizontalInset = options.getHorizontalInset;
+		const targetWindow = getWindow(titlebar);
+		const screenInfo = getWindowScreenInfo(targetWindow);
+		this.zoomFactor = screenInfo?.zoomFactor ?? 1;
+		const applyZoomLevel = (level: number): void => {
+			this.zoomLevelKnown = true;
+			const factor = 1.2 ** level;
+			if (isWindows) {
+				// Native Windows caption buttons stay the same size when the renderer zooms.
+				this.titlebar.style.setProperty('--ash-inverse-zoom-factor', String(1 / factor));
+			}
+			if (this.zoomFactor !== factor) {
+				this.zoomFactor = factor;
+				this.sync();
+			}
+		};
+		const subscription = this.windowName === undefined
+			? host.onDidChangeZoomLevel(applyZoomLevel)
+			: host.onDidChangeAuxiliaryWindowState(event => {
+				if (event.windowName === this.windowName) applyZoomLevel(event.state.zoomLevel);
+			});
+		this._register(toDisposable(() => subscription.dispose()));
+		void host.getZoomLevel(this.windowName).then(initial => {
+			if (!this.isDisposed && !this.zoomLevelKnown) applyZoomLevel(initial);
+		}).catch(onUnexpectedError);
+	}
+
+	public layout(height: number): void {
+		if (!Number.isFinite(height) || height <= 0) return;
+		this.titlebarHeight = height;
+		this.sync();
+	}
+
+	private sync(): void {
+		if (this.isDisposed || this.titlebarHeight === undefined) return;
+		const scaledHeight = Math.round(this.titlebarHeight * this.zoomFactor);
+		if (scaledHeight <= 0) return;
+		const horizontalInset = this.getHorizontalInset?.(this.zoomFactor);
+		if (scaledHeight === this.cachedHeight && horizontalInset === this.cachedHorizontalInset) return;
+		this.cachedHeight = scaledHeight;
+		this.cachedHorizontalInset = horizontalInset;
+		void this.host.updateWindowControls({
+			height: scaledHeight,
+			...(horizontalInset !== undefined ? { horizontalInset } : {}),
+			...(this.windowName !== undefined ? { windowName: this.windowName } : {}),
+		}).catch(onUnexpectedError);
+	}
 }
 
 /** Applies titlebar colors to the operating-system window controls for one renderer. */
 export function bindWindowControlTheme(
 	themeService: IThemeService,
-	hostService: INativeHostApi,
+	hostService: Pick<INativeHostApi, 'updateWindowControls'>,
 	getBackgroundColor: (theme: IColorTheme) => string | undefined = theme => theme.getColorCss(titleBarBackground),
 	onDidChangeBackgroundSurface: Event<void> = Event.None,
+	windowName?: string,
 ): IDisposable {
 	const update = (): void => {
 		const theme = themeService.getColorTheme();
 		const backgroundColor = getBackgroundColor(theme);
-		const symbolColor = theme.getColorCss(titleBarActionForeground);
+		const foregroundColor = theme.getColorCss(titleBarActionForeground);
 		const backdropColor = theme.getColorCss(dialogBackdropBackground);
-		if (!backgroundColor || !symbolColor || !backdropColor) {
+		if (!backgroundColor || !foregroundColor || !backdropColor) {
 			throw new Error(`Theme '${theme.id}' does not define window control colors`);
 		}
-		void hostService.setWindowTheme({ backgroundColor, symbolColor, backdropColor }).catch((error: unknown) => {
+		void hostService.updateWindowControls({
+			backgroundColor,
+			foregroundColor,
+			backdropColor,
+			...(windowName !== undefined ? { windowName } : {}),
+		}).catch((error: unknown) => {
 			console.error('Failed to apply window control colors', error);
 		});
 	};

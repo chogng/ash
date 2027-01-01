@@ -16,8 +16,7 @@ import {
 	NATIVE_HOST_PICK_FOLDER_CHANNEL,
 	NATIVE_HOST_PICK_FILE_CHANNEL,
 	NATIVE_HOST_SAVE_FILE_CHANNEL,
-	NATIVE_HOST_SET_WINDOW_THEME_CHANNEL,
-	NATIVE_HOST_SET_WINDOW_DIMMED_CHANNEL,
+	NATIVE_HOST_UPDATE_WINDOW_CONTROLS_CHANNEL,
 	NATIVE_HOST_TOGGLE_DEVELOPER_TOOLS_CHANNEL,
 	NATIVE_HOST_SYNC_SYSTEM_WIDE_KEYBINDINGS_CHANNEL,
 } from '../../../../platform/native/common/nativeHost.js';
@@ -61,8 +60,7 @@ test('native host routes validate folder picking and developer tools', async () 
 	let pickedFolder: string | undefined;
 	let toggles = 0;
 	let savedFileOptions: unknown;
-	const windowThemes: unknown[] = [];
-	const windowDimmed: boolean[] = [];
+	const windowControlUpdates: unknown[] = [];
 	const routes = nativeHostIpcRoutes({
 		moveTerminalToWindow: async () => { throw new Error('Unexpected terminal transfer'); },
 		takeTerminalTransfer: () => undefined,
@@ -91,11 +89,8 @@ test('native host routes validate folder picking and developer tools', async () 
 			return { canceled: false, filePath: 'C:\\project\\draft.txt' };
 		},
 		isAccessibilitySupportEnabled: () => false,
-		setWindowTheme: (theme) => {
-			windowThemes.push(theme);
-		},
+		updateWindowControls: options => { windowControlUpdates.push(options); },
 		setWindowMaterial: () => 'none',
-		setWindowDimmed: dimmed => { windowDimmed.push(dimmed); },
 		toggleDeveloperTools: () => {
 			toggles += 1;
 		},
@@ -112,10 +107,9 @@ test('native host routes validate folder picking and developer tools', async () 
 		({ channel }) =>
 			channel === NATIVE_HOST_TOGGLE_DEVELOPER_TOOLS_CHANNEL,
 	);
-	const setWindowTheme = routes.find(
-		({ channel }) => channel === NATIVE_HOST_SET_WINDOW_THEME_CHANNEL,
+	const updateWindowControls = routes.find(
+		({ channel }) => channel === NATIVE_HOST_UPDATE_WINDOW_CONTROLS_CHANNEL,
 	);
-	const setWindowDimmed = routes.find(({ channel }) => channel === NATIVE_HOST_SET_WINDOW_DIMMED_CHANNEL);
 	const syncSystemWideKeybindings = routes.find(
 		({ channel }) => channel === NATIVE_HOST_SYNC_SYSTEM_WIDE_KEYBINDINGS_CHANNEL,
 	);
@@ -125,8 +119,7 @@ test('native host routes validate folder picking and developer tools', async () 
 	assert.ok(accessibilitySupport);
 	assert.ok(pickFolder);
 	assert.ok(pickFile);
-	assert.ok(setWindowTheme);
-	assert.ok(setWindowDimmed);
+	assert.ok(updateWindowControls);
 	assert.ok(toggleDeveloperTools);
 	assert.ok(saveFile);
 	assert.ok(syncSystemWideKeybindings);
@@ -168,23 +161,26 @@ test('native host routes validate folder picking and developer tools', async () 
 	);
 	assert.equal(accessibilitySupport.invoke(accessibilitySupport.validate(undefined)), false);
 	assert.throws(
-		() => setWindowTheme.validate({ backgroundColor: 'white', symbolColor: '#000000', backdropColor: '#00000073' }),
+		() => updateWindowControls.validate({ backgroundColor: 'white', foregroundColor: '#000000', backdropColor: '#00000073' }),
 		/backgroundColor must be an opaque hexadecimal color/,
 	);
-	const validatedTheme = setWindowTheme.validate({
+	assert.throws(() => updateWindowControls.validate({}), /unknown fields/);
+	assert.throws(() => updateWindowControls.validate({ height: 0 }), /positive integer/);
+	assert.throws(() => updateWindowControls.validate({ horizontalInset: -1 }), /non-negative integer/);
+	const validatedTheme = updateWindowControls.validate({
 		backgroundColor: '#F3F3F3',
-		symbolColor: '#424242',
+		foregroundColor: '#424242',
 		backdropColor: '#00000073',
 	});
-	setWindowTheme.invoke(validatedTheme);
-	assert.deepEqual(windowThemes, [{
-		backgroundColor: '#f3f3f3',
-		symbolColor: '#424242',
-		backdropColor: '#00000073',
-	}]);
-	assert.throws(() => setWindowDimmed.validate('true'), /boolean/);
-	setWindowDimmed.invoke(setWindowDimmed.validate(true));
-	assert.deepEqual(windowDimmed, [true]);
+	updateWindowControls.invoke(validatedTheme);
+	assert.throws(() => updateWindowControls.validate({ dimmed: 'true' }), /boolean/);
+	updateWindowControls.invoke(updateWindowControls.validate({ dimmed: true }));
+	updateWindowControls.invoke(updateWindowControls.validate({ height: 44, horizontalInset: 11 }));
+	assert.deepEqual(windowControlUpdates, [
+		{ backgroundColor: '#f3f3f3', foregroundColor: '#424242', backdropColor: '#00000073' },
+		{ dimmed: true },
+		{ height: 44, horizontalInset: 11 },
+	]);
 	assert.throws(
 		() => toggleDeveloperTools.validate(null),
 		/does not accept parameters/,
@@ -257,9 +253,8 @@ test('desktop commands are available from the command palette', async () => {
 		onDidChangeColorScheme: () => ({ dispose() { } }),
 		isAccessibilitySupportEnabled: async () => false,
 		onDidChangeAccessibilitySupport: () => ({ dispose() { } }),
-		setWindowTheme: async () => { },
+		updateWindowControls: async () => { },
 		setWindowMaterial: async () => 'none',
-		setWindowDimmed: async () => { },
 		async toggleDeveloperTools() {
 			toggles += 1;
 		},

@@ -8,6 +8,8 @@ export const IWorkbenchEnvironmentService = createServiceIdentifier<IWorkbenchEn
 export interface IWorkbenchEnvironmentService {
 	readonly _serviceBrand: undefined;
 	readonly isBuilt: boolean;
+	/** Darwin kernel release (from `os.release()`) when running in Electron. */
+	readonly osRelease?: string;
 	/** Actual local host paths; browser-only windows do not have these resources. */
 	readonly userHome?: URI;
 	readonly userRoamingDataHome?: URI;

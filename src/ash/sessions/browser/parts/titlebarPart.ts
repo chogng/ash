@@ -28,7 +28,8 @@ import { IContextMenuService } from '../../../platform/contextview/browser/conte
 import { OPEN_AGENT_WINDOW_CHAT_MODE_COMMAND, OPEN_AGENT_WINDOW_CODE_MODE_COMMAND, OPEN_AGENT_WINDOW_MODE_COMMAND, type AgentWindowMode } from '../../../workbench/services/sessions/common/agentWindowService.js';
 import { WorkbenchConfiguration } from '../../../workbench/common/configuration.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
-import { SessionsWindowTitlebarHeight } from '../../../platform/window/common/window.js';
+
+export const DEFAULT_SESSIONS_TITLEBAR_HEIGHT = 44;
 
 export function getSessionsTitlebarPart(titleService: ITitleService, container: HTMLElement): SessionsTitlebarPart {
 	const part = titleService.getPart(container);
@@ -108,7 +109,7 @@ export class TitlebarPart extends SessionsTitlebarPart {
 	private compactLayout = false;
 
 	public override get minimumHeight(): number {
-		return this.compactLayout ? super.minimumHeight : Math.max(super.minimumHeight, SessionsWindowTitlebarHeight);
+		return this.compactLayout ? super.minimumHeight : Math.max(super.minimumHeight, DEFAULT_SESSIONS_TITLEBAR_HEIGHT);
 	}
 
 	constructor(

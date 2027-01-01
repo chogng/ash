@@ -1,4 +1,5 @@
 import { languagePackCatalog as chineseCatalog } from '../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
+import { release } from 'node:os';
 import assert from 'node:assert/strict';
 import { CancellationToken, CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { setup, teardown, test } from 'mocha';
@@ -17,7 +18,7 @@ import { DialogMainService, IDialogMainService } from '../../../dialogs/electron
 import { LifecycleMainService, ILifecycleMainService } from '../../../lifecycle/electron-main/lifecycleMainService.js';
 import { resetNlsResolver, setNlsMessages } from '../../../../nls.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
-import { WINDOW_PREPARE_RELOAD_CHANNEL } from '../../../window/common/window.js';
+import { DEFAULT_CUSTOM_TITLEBAR_HEIGHT, getMacOSWindowControlsPosition, WINDOW_PREPARE_RELOAD_CHANNEL } from '../../../window/common/window.js';
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { WindowMode, LoadReason, type IWindowBounds } from '../../../window/electron-main/window.js';
 import { CodeWindow, type ICodeWindowHandle, type IWindowConstructorOptions } from '../../electron-main/windowImpl.js';
@@ -108,7 +109,9 @@ class TestWindow extends EventEmitter implements ICodeWindowHandle<TestWindow> {
 	public setBackgroundMaterial(_material: string): void { }
 	public readonly vibrancyChanges: (string | null)[] = [];
 	public setVibrancy(type: string | null): void { this.vibrancyChanges.push(type); }
+	public readonly buttonPositions: (Electron.Point | null)[] = [];
 	public setTitleBarOverlay(_colors: { color: string; symbolColor: string; height: number; }): void { }
+	public setWindowButtonPosition(position: Electron.Point | null): void { this.buttonPositions.push(position); }
 	public setBounds(bounds: IWindowBounds): void { this.bounds = { ...bounds, width: bounds.width + this.frameRounding.width, height: bounds.height + this.frameRounding.height }; }
 	public maximize(): void { this.maximized++; }
 	public setFullScreen(fullscreen: boolean): void { this.fullscreen = fullscreen; }
@@ -140,7 +143,10 @@ test('CodeWindow supplies startup theme colors before showing workbench and Agen
 		}, new DisposableStore());
 		assert.equal(received?.backgroundColor, '#ffffff');
 		if (process.platform === 'win32' || process.platform === 'linux') {
-			assert.deepEqual(received?.titleBarOverlay, { color: '#ffffff', symbolColor: '#000000', height: 35 });
+			assert.deepEqual(received?.titleBarOverlay, { color: '#ffffff', symbolColor: '#000000', height: DEFAULT_CUSTOM_TITLEBAR_HEIGHT - 1 });
+		}
+		if (process.platform === 'darwin') {
+			assert.deepEqual(window.buttonPositions, [getMacOSWindowControlsPosition(DEFAULT_CUSTOM_TITLEBAR_HEIGHT, release())]);
 		}
 		assert.equal(window.shown, 0);
 		host.win.emit('ready-to-show');
@@ -623,6 +629,20 @@ test('CodeWindow keeps buffered messages for the next document when a ready subs
 	assert.deepEqual(host.win.messages, [{ channel: 'files', token: 1 }]);
 });
 
+
+test('CodeWindow updates macOS traffic light positions with fixed horizontal inset', function () {
+	if (process.platform !== 'darwin') this.skip();
+	using host = createHost();
+	host.win.buttonPositions.length = 0;
+	const horizontalInset = getMacOSWindowControlsPosition(DEFAULT_CUSTOM_TITLEBAR_HEIGHT, release())!.x;
+	for (const height of [35, 44, 35]) {
+		host.updateWindowControls({ height, horizontalInset });
+	}
+	assert.deepEqual(host.win.buttonPositions, [35, 44, 35].map(height => ({
+		x: horizontalInset,
+		y: getMacOSWindowControlsPosition(height, release())!.y,
+	})));
+});
 
 test('CodeWindow clears dialog dimming only when replacing the main document', async function () {
 	if (process.platform !== 'win32' && process.platform !== 'linux') this.skip();

@@ -1,6 +1,6 @@
 import { mainWindow, registerWindowScreenInfo } from '../../base/browser/window.js';
 import { AGENT_WINDOW_CONTRIBUTION_ID } from '../../workbench/services/sessions/common/agentWindowService.js';
-import { isAgentWindowMode, NATIVE_HOST_SET_WINDOW_DIMMED_CHANNEL, type AgentWindowMode } from '../../platform/native/common/nativeHost.js';
+import { isAgentWindowMode, NATIVE_HOST_UPDATE_WINDOW_CONTROLS_CHANNEL, type AgentWindowMode } from '../../platform/native/common/nativeHost.js';
 import { IBrowserDownloadService, BrowserDownloadsChannel } from '../../platform/browserView/common/browserDownloads.js';
 import '../../workbench/services/imageResize/electron-browser/imageResizeService.js';
 import { CancellationError, isCancellationError } from '../../base/common/errors.js';
@@ -148,11 +148,11 @@ export async function main(
 			return prompt;
 		}, handler, signal), {
 		setWindowDimmed: (targetWindow, dimmed) =>
-			targetWindow === mainWindow ? invoke<void>(NATIVE_HOST_SET_WINDOW_DIMMED_CHANNEL, dimmed) : Promise.resolve(),
+			targetWindow === mainWindow ? invoke<void>(NATIVE_HOST_UPDATE_WINDOW_CONTROLS_CHANNEL, { dimmed }) : Promise.resolve(),
 	});
 	const transcriptionServices = sessions.add(new InstantiationService());
 	const profileServices = sessions.add(new InstantiationService());
-	const serviceCollection = new ServiceCollection([IWorkbenchEnvironmentService, new ElectronWorkbenchEnvironmentService()]);
+	const serviceCollection = new ServiceCollection([IWorkbenchEnvironmentService, new ElectronWorkbenchEnvironmentService(undefined, false, sandboxProcess.isBuilt, sandboxProcess.osRelease)]);
 	let logger: NativeLogService;
 	let api: Awaited<ReturnType<typeof createElectronRendererApi>>;
 	let documentClient: AppServerProtocolClient | undefined;
@@ -262,7 +262,7 @@ export async function main(
 			themesReady,
 		]);
 		api = resolvedApi;
-		const environment = new ElectronWorkbenchEnvironmentService(defaultLogLevels, false, sandboxProcess.isBuilt);
+		const environment = new ElectronWorkbenchEnvironmentService(defaultLogLevels, false, sandboxProcess.isBuilt, sandboxProcess.osRelease);
 		profileServices.registerInstance(IWorkbenchEnvironmentService, environment);
 		profileServices.registerCollection(new ServiceCollection(
 			...getSingletonServiceDescriptors().filter(([id]) => id === IPlaywrightService),

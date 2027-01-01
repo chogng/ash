@@ -15,9 +15,9 @@ export class NativeDialogHandler implements IDialogHandler {
 	declare readonly _serviceBrand: undefined;
 	private readonly browser: BrowserDialogHandler;
 
-	constructor(private readonly host: Pick<INativeHostApi, 'showMessageBox' | 'setWindowDimmed'>, container: HTMLElement) {
+	constructor(private readonly host: Pick<INativeHostApi, 'showMessageBox' | 'updateWindowControls'>, container: HTMLElement) {
 		this.browser = new BrowserDialogHandler(container, undefined, {
-			setWindowDimmed: (targetWindow, dimmed) => targetWindow === mainWindow ? host.setWindowDimmed(dimmed) : Promise.resolve(),
+			setWindowDimmed: (targetWindow, dimmed) => targetWindow === mainWindow ? host.updateWindowControls({ dimmed }) : Promise.resolve(),
 		});
 	}
 

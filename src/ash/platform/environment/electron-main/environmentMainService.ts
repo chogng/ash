@@ -1,3 +1,4 @@
+import { release } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { URI } from '../../../base/common/uri.js';
@@ -164,13 +165,15 @@ export class EnvironmentMainService implements IEnvironmentMainService {
 	}
 
 	public createSandboxWebPreferences(): ISandboxWebPreferences {
+		const additionalArguments = [`--ash-os-release=${release()}`];
+		if (this.isBuilt) additionalArguments.push('--ash-is-built');
 		return {
 			contextIsolation: true,
 			nodeIntegration: false,
 			sandbox: true,
 			v8CacheOptions: 'bypassHeatCheck',
 			preload: this.resolvePreloadPath('src/ash/base/parts/sandbox/electron-browser/preload.cjs'),
-			additionalArguments: this.isBuilt ? ['--ash-is-built'] : [],
+			additionalArguments,
 		};
 	}
 }

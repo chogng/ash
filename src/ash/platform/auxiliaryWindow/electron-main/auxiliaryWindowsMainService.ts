@@ -1,5 +1,6 @@
+import { release as osRelease } from 'node:os';
 import { Emitter } from '../../../base/common/event.js';
-import type { IAuxiliaryWindowStateEvent, IWindowClientSizeEvent } from '../../window/common/window.js';
+import { DEFAULT_CUSTOM_TITLEBAR_HEIGHT, getMacOSWindowControlsPosition, type IAuxiliaryWindowStateEvent, type IWindowClientSizeEvent } from '../../window/common/window.js';
 import type { BrowserWindow, BrowserWindowConstructorOptions, HandlerDetails, WebContents } from 'electron';
 import { Disposable, DisposableMap, DisposableStore, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import { AuxiliaryWindow, type IAuxiliaryWindow } from './auxiliaryWindow.js';
@@ -94,6 +95,9 @@ export class AuxiliaryWindowsMainService extends Disposable implements IAuxiliar
 		if (process.platform === 'win32' && x !== undefined && y !== undefined && width !== undefined && height !== undefined) {
 			// Constructor frame conversion can otherwise grow restored popups at fractional DPI.
 			restoreWindowBounds(window, { x, y, width, height });
+		}
+		if (process.platform === 'darwin' && options.titleBarOverlay) {
+			window.setWindowButtonPosition(getMacOSWindowControlsPosition(DEFAULT_CUSTOM_TITLEBAR_HEIGHT, osRelease()));
 		}
 		const parent = this.windows.get(parentId);
 		const auxiliary = this.windows.set(window.id, new AuxiliaryWindow(window, parent?.parentId ?? parentId, options.frame === false && !options.titleBarOverlay));

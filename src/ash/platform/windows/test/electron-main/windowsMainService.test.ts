@@ -201,6 +201,7 @@ class TestWindow implements IWorkbenchWindow<TestWindow> {
 	public setBackgroundMaterial(_material: string): void { }
 	public setVibrancy(_type: string | null): void { }
 	public setTitleBarOverlay(_colors: { color: string; symbolColor: string; height: number; }): void { }
+	public setWindowButtonPosition(_position: Electron.Point | null): void { }
 	public setBounds(bounds: IWindowBounds): void { this.bounds = bounds; }
 	public maximize(): void { this.maximized++; }
 	public setFullScreen(fullscreen: boolean): void { this.fullscreen = fullscreen; }
@@ -420,7 +421,7 @@ test('auxiliary creation validates popup bounds independently of whether a posit
 	assert.deepEqual(service.createWindow(request('left=120,top=90'), 'system'), { x: 120, y: 90, alwaysOnTop: false, fullscreen: false, webPreferences: { zoomFactor: 1 } });
 	const custom = service.createWindow(request('width=700,height=530'), 'custom');
 	assert.deepEqual({ width: custom.width, height: custom.height }, { width: 700, height: 530 });
-	assert.equal(custom.titleBarStyle, process.platform === 'darwin' ? 'hiddenInset' : 'hidden');
+	assert.equal(custom.titleBarStyle, 'hidden');
 	assert.ok(custom.titleBarOverlay);
 	const popup = service.createWindow(request('window-frame=no,window-transparent=yes'), 'custom');
 	assert.equal(popup.frame, false);
@@ -576,7 +577,7 @@ test('managed Agents windows receive startup theme colors before initialization'
 	await service.openManagedWindow('agents', options => {
 		assert.equal(options.backgroundColor, '#ffffff');
 		if (process.platform === 'win32' || process.platform === 'linux') {
-			assert.deepEqual(options.titleBarOverlay, { color: '#ffffff', symbolColor: '#000000', height: 35 });
+			assert.deepEqual(options.titleBarOverlay, { color: '#ffffff', symbolColor: '#000000', height: 34 });
 		}
 		constructed = true;
 		return new TestWindow(1, options.title);

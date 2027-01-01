@@ -44,7 +44,7 @@ export class NativeHostService extends BrowserHostService {
 
 	public override async setWindowDimmed(targetWindow: Window, dimmed: boolean): Promise<void> {
 		if (targetWindow !== mainWindow) return;
-		await this.host.setWindowDimmed(dimmed);
+		await this.host.updateWindowControls({ dimmed });
 	}
 
 	public setDisplayLanguage(catalog: LanguagePackCatalog): Promise<void> { return invoke<void>(NLS_ACTIVATE_CHANNEL, languagePackActivation(catalog)); }

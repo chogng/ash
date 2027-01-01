@@ -19,9 +19,8 @@ import {
 	NATIVE_HOST_PICK_FOLDER_CHANNEL,
 	NATIVE_HOST_PICK_FILE_CHANNEL,
 	NATIVE_HOST_SAVE_FILE_CHANNEL,
-	NATIVE_HOST_SET_WINDOW_THEME_CHANNEL,
+	NATIVE_HOST_UPDATE_WINDOW_CONTROLS_CHANNEL,
 	NATIVE_HOST_SET_WINDOW_MATERIAL_CHANNEL,
-	NATIVE_HOST_SET_WINDOW_DIMMED_CHANNEL,
 	NATIVE_HOST_TOGGLE_DEVELOPER_TOOLS_CHANNEL,
 	NATIVE_HOST_PREVIEW_FILE_CHANNEL,
 	NATIVE_HOST_REVEAL_FILE_CHANNEL,
@@ -185,13 +184,12 @@ export function createNativeHostApi(mainProcessService: IMainProcessService): IN
 		}),
 		previewFile: path => invoke<void>(NATIVE_HOST_PREVIEW_FILE_CHANNEL, path),
 		revealFile: path => invoke<void>(NATIVE_HOST_REVEAL_FILE_CHANNEL, path),
-		setWindowTheme: (theme) => invoke<void>(NATIVE_HOST_SET_WINDOW_THEME_CHANNEL, theme),
+		updateWindowControls: options => invoke<void>(NATIVE_HOST_UPDATE_WINDOW_CONTROLS_CHANNEL, options),
 		async setWindowMaterial(options) {
 			const result = await invoke<unknown>(NATIVE_HOST_SET_WINDOW_MATERIAL_CHANNEL, options);
 			if (result !== 'none' && result !== 'mica' && result !== 'appkit-sidebar' && result !== 'sidebar-vibrancy') throw new TypeError('Invalid window material');
 			return result;
 		},
-		setWindowDimmed: dimmed => invoke<void>(NATIVE_HOST_SET_WINDOW_DIMMED_CHANNEL, dimmed),
 		toggleDeveloperTools: () => invoke<void>(NATIVE_HOST_TOGGLE_DEVELOPER_TOOLS_CHANNEL),
 		showSaveDialog: async options => validateSaveDialogResult(await invoke<unknown>(NATIVE_HOST_SAVE_FILE_CHANNEL, options)),
 		async isAccessibilitySupportEnabled(): Promise<boolean> {

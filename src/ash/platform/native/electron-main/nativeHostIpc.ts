@@ -23,12 +23,13 @@ import {
 	type ITerminalWindowTransfer, type ITerminalWindowTransferResult,
 	NATIVE_HOST_GET_ACCESSIBILITY_SUPPORT_CHANNEL,
 	NATIVE_HOST_SAVE_FILE_CHANNEL,
-	NATIVE_HOST_SET_WINDOW_THEME_CHANNEL,
+	NATIVE_HOST_UPDATE_WINDOW_CONTROLS_CHANNEL,
 	NATIVE_HOST_SET_WINDOW_MATERIAL_CHANNEL,
+	type IWindowControlsOptions,
 	type IWindowMaterialOptions,
 	type WindowMaterial,
+	validateWindowControlsOptions,
 	validateWindowMaterialOptions,
-	NATIVE_HOST_SET_WINDOW_DIMMED_CHANNEL,
 	NATIVE_HOST_TOGGLE_DEVELOPER_TOOLS_CHANNEL,
 	NATIVE_HOST_SYNC_SYSTEM_WIDE_KEYBINDINGS_CHANNEL,
 	NATIVE_HOST_DIALOG_CHANNEL,
@@ -36,12 +37,9 @@ import {
 	NATIVE_HOST_REVEAL_FILE_CHANNEL,
 	type INativeSystemWideKeybinding,
 	type INativeSystemWideKeybindingResult,
-	type INativeWindowTheme,
 	type IOpenAgentsWindowOptions,
 	type NativeDialogOperation,
 	validateAccessibilitySupportRead,
-	validateNativeWindowTheme,
-	validateWindowDimmed,
 	validatePickFolder,
 	validateOpenDialogOptions,
 	validateOpenWorkspace,
@@ -84,9 +82,8 @@ export interface INativeHostMainService extends IShellCommandService {
 	revealFile(path: string): void;
 	showSaveDialog(options: SaveDialogOptions): Promise<SaveDialogReturnValue>;
 	isAccessibilitySupportEnabled(): boolean;
-	setWindowTheme(theme: INativeWindowTheme): void;
+	updateWindowControls(options: IWindowControlsOptions): void;
 	setWindowMaterial(options: IWindowMaterialOptions | null): WindowMaterial;
-	setWindowDimmed(dimmed: boolean): void;
 	toggleDeveloperTools(): void;
 	syncSystemWideKeybindings(bindings: readonly INativeSystemWideKeybinding[]): INativeSystemWideKeybindingResult;
 }
@@ -220,7 +217,7 @@ export function fileDialogIpcRoutes(service: Pick<INativeHostMainService, 'showO
 }
 
 /** Window appearance is available to every Electron renderer, including Sessions. */
-export function windowAppearanceIpcRoutes(service: Pick<INativeHostMainService, 'setWindowTheme' | 'setWindowMaterial' | 'setWindowDimmed'>): readonly IpcRoute<unknown, unknown>[] {
+export function windowAppearanceIpcRoutes(service: Pick<INativeHostMainService, 'updateWindowControls' | 'setWindowMaterial'>): readonly IpcRoute<unknown, unknown>[] {
 	return [
 		{
 			channel: NATIVE_HOST_SET_WINDOW_MATERIAL_CHANNEL,
@@ -228,14 +225,9 @@ export function windowAppearanceIpcRoutes(service: Pick<INativeHostMainService, 
 			invoke: options => service.setWindowMaterial(options as IWindowMaterialOptions | null),
 		},
 		{
-			channel: NATIVE_HOST_SET_WINDOW_THEME_CHANNEL,
-			validate: validateNativeWindowTheme,
-			invoke: theme => service.setWindowTheme(theme as INativeWindowTheme),
-		},
-		{
-			channel: NATIVE_HOST_SET_WINDOW_DIMMED_CHANNEL,
-			validate: validateWindowDimmed,
-			invoke: dimmed => service.setWindowDimmed(dimmed as boolean),
+			channel: NATIVE_HOST_UPDATE_WINDOW_CONTROLS_CHANNEL,
+			validate: validateWindowControlsOptions,
+			invoke: options => service.updateWindowControls(options as IWindowControlsOptions),
 		},
 	];
 }

@@ -110,3 +110,8 @@ export const operatingSystem = isMacintosh
 	: isWindows
 		? OperatingSystem.Windows
 		: OperatingSystem.Linux;
+
+/** Reports whether a Darwin kernel release string (from `os.release()`) is macOS 26 (Tahoe) or newer. */
+export function isTahoeOrNewer(osVersion: string): boolean {
+	return parseFloat(osVersion) >= 25;
+}

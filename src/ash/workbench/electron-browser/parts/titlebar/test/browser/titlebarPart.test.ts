@@ -17,7 +17,7 @@ import { IThemeService } from '../../../../../../platform/theme/common/themeServ
 import { TestThemeService } from '../../../../../../platform/theme/test/common/testThemeService.js';
 import { darkColorTheme, lightColorTheme } from '../../../../../../platform/theme/common/colorTheme.js';
 import { INativeHostService } from '../../../../../common/services.js';
-import type { INativeWindowTheme } from '../../../../../../platform/native/common/nativeHost.js';
+import type { IWindowControlsOptions } from '../../../../../../platform/native/common/nativeHost.js';
 import type { IEditorGroup, IEditorGroupsContainer } from '../../../../../services/editor/common/editorGroupsService.js';
 import { setNlsMessages, resetNlsResolver } from '../../../../../../nls.js';
 import type { IWindowAlwaysOnTopChangedEvent } from '../../../../../../platform/window/common/window.js';
@@ -70,7 +70,7 @@ test('Electron titlebars apply the active theme and release their subscriptions 
 		services.registerInstance(IMenuService, menus);
 		services.registerInstance(ICommandService, commands);
 		services.registerInstance(IQuickInputService, { _serviceBrand: undefined, quickAccess: { onDidChangeVisibility: Event.None, show() { } } } as IQuickInputService);
-		const applied: INativeWindowTheme[] = [];
+		const applied: IWindowControlsOptions[] = [];
 		let titleBarStyle: 'custom' | 'system' = 'custom';
 		using pinChanges = new Emitter<IWindowAlwaysOnTopChangedEvent>();
 		let pinned = false;
@@ -130,9 +130,8 @@ test('Electron titlebars apply the active theme and release their subscriptions 
 			},
 			performNativeTabAction: async () => { },
 			openNewWindowTab: async () => { },
-			setWindowTheme: async theme => { applied.push(theme); },
+			updateWindowControls: async options => { applied.push(options); },
 			setWindowMaterial: async () => 'none',
-			setWindowDimmed: async () => { },
 			pickFolder: async () => undefined,
 			showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
 			openWorkspace: async () => { },
@@ -168,10 +167,13 @@ test('Electron titlebars apply the active theme and release their subscriptions 
 		assert.equal(leftActions.getAttribute('role'), isMacintosh ? 'presentation' : 'toolbar');
 		assert.equal(leftActions.querySelector('[data-action-id="ash.applicationMenu"]') === null, isMacintosh);
 		themes.setColorTheme(lightColorTheme);
-		assert.deepEqual(applied, [darkColorTheme, lightColorTheme].map(theme => ({ backgroundColor: theme.getColorCss('titleBar.background'), symbolColor: theme.getColorCss('titleBar.actionForeground'), backdropColor: theme.getColorCss('dialog.backdropBackground') })));
+		assert.deepEqual(applied, [darkColorTheme, lightColorTheme].map(theme => ({ backgroundColor: theme.getColorCss('titleBar.background'), foregroundColor: theme.getColorCss('titleBar.actionForeground'), backdropColor: theme.getColorCss('dialog.backdropBackground') })));
+		titlebar.layout(800, 35);
+		titlebar.layout(800, 35);
+		assert.deepEqual(applied.slice(2), [{ height: 35 }]);
 		titlebar.dispose();
 		themes.setColorTheme(darkColorTheme);
-		assert.equal(applied.length, 2);
+		assert.equal(applied.length, 3);
 		assert.equal(environment.window.document.querySelector('.ash-electron-titlebar'), null);
 		using editorServices = createTestEditorServices(undefined, services, environment.window.document);
 		const groups: IEditorGroupsContainer = {

@@ -1,3 +1,4 @@
+import { release } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DeferredPromise } from '../../../base/common/async.js';
 import type { CancellationToken } from '../../../base/common/cancellation.js';
@@ -5,7 +6,7 @@ import { Emitter } from '../../../base/common/event.js';
 import { isRecord } from '../../../base/common/types.js';
 import { localize } from '../../../nls.js';
 import { Color } from '../../../base/common/color.js';
-import type { INativeWindowTheme, IWindowMaterialOptions, WindowMaterial } from '../../native/common/nativeHost.js';
+import type { IWindowControlsOptions, IWindowMaterialOptions, WindowMaterial } from '../../native/common/nativeHost.js';
 import { WindowMaterialController, type IWindowMaterialHost } from './windowMaterial.js';
 import { IThemeMainService } from '../../theme/electron-main/themeMainService.js';
 import { IAuxiliaryWindowsMainService } from '../../auxiliaryWindow/electron-main/auxiliaryWindows.js';
@@ -26,7 +27,8 @@ import {
 	WINDOW_MINIMUM_SIZE,
 	WINDOW_ZOOM_CHANGED_CHANNEL,
 	WINDOW_CLIENT_SIZE_CHANGED_CHANNEL,
-	SessionsWindowTitlebarHeight,
+	DEFAULT_CUSTOM_TITLEBAR_HEIGHT,
+	getMacOSWindowControlsPosition,
 	type IWindowClientSize,
 	type TitleBarStyleConfiguration,
 } from '../../window/common/window.js';
@@ -49,8 +51,7 @@ export interface IWindowConstructorOptions {
 	minWidth: number;
 	minHeight: number;
 	frame?: boolean;
-	titleBarStyle?: 'hidden' | 'hiddenInset';
-	trafficLightPosition?: Electron.Point;
+	titleBarStyle?: 'hidden';
 	titleBarOverlay?: boolean | {
 		readonly color: string;
 		readonly symbolColor: string;
@@ -144,6 +145,7 @@ export interface ICodeWindowHandle<TWindow = Electron.BrowserWindow> extends IWi
 	hookWindowMessage(message: number, callback: (wParam: Buffer, lParam: Buffer) => void): void;
 	unhookWindowMessage(message: number): void;
 	setTitleBarOverlay(colors: { color: string; symbolColor: string; height: number; }): void;
+	setWindowButtonPosition(position: Electron.Point | null): void;
 	maximize(): void;
 	setFullScreen(fullscreen: boolean): void;
 	loadURL(url: string): Promise<void>;
@@ -190,6 +192,8 @@ export class CodeWindow<TWindow extends ICodeWindowHandle<TWindow>> extends Disp
 	private rendererGone = false;
 	private preparedNavigation = false;
 	private readonly controls: WindowControlsOverlay;
+	private readonly hasWindowControlOverlay: boolean;
+	private readonly auxiliaryControlHeights = new WeakMap<Electron.BrowserWindow, number>();
 	private readonly material: WindowMaterialController;
 	private readonly titleBarStyle: TitleBarStyleConfiguration;
 	private readonly reopen: () => Promise<void>;
@@ -248,13 +252,17 @@ export class CodeWindow<TWindow extends ICodeWindowHandle<TWindow>> extends Disp
 		this.clientArea = this._register(new WindowClientArea(window));
 		this._register(this.clientArea.onDidChange(size => this.send(WINDOW_CLIENT_SIZE_CHANGED_CHANNEL, { size })));
 		const overlay = windowOptions.titleBarOverlay;
+		this.hasWindowControlOverlay = !!overlay;
 		this.controls = new WindowControlsOverlay(colors => {
 			if (typeof overlay === 'object') window.setTitleBarOverlay(colors);
-		}, typeof overlay === 'object' ? overlay.height : undefined);
+		});
 		this.controls.setTheme({
 			backgroundColor,
 			symbolColor: Color.fromHex(backgroundColor).isDarker() ? '#ffffff' : '#000000',
 		});
+		if (process.platform === 'darwin' && this.hasWindowControlOverlay) {
+			this.updateWindowControls({ height: DEFAULT_CUSTOM_TITLEBAR_HEIGHT });
+		}
 		const { x, y, width, height } = options.state;
 		if (process.platform === 'win32' && x !== undefined && y !== undefined) {
 			// Windows may size the constructor frame using the primary display's DPI.
@@ -635,8 +643,36 @@ export class CodeWindow<TWindow extends ICodeWindowHandle<TWindow>> extends Disp
 		return this.material.apply(options);
 	}
 
-	public updateWindowControls(options: Parameters<ICodeWindow<TWindow>['updateWindowControls']>[0]): void {
+	public updateWindowControls(options: IWindowControlsOptions): void {
 		this.assertNotDisposed();
+		if (options.windowName !== undefined) {
+			const auxiliary = this.auxiliaryWindowsMainService.getWindows().find(
+				candidate => candidate.parentId === this.win.id && !candidate.frameless && candidate.win.webContents.mainFrame.name === options.windowName,
+			);
+			if (!auxiliary) return;
+			if (process.platform === 'darwin') {
+				if (this.hasWindowControlOverlay && options.height !== undefined) {
+					auxiliary.win.setWindowButtonPosition(getMacOSWindowControlsPosition(options.height, release(), options.horizontalInset));
+				}
+				return;
+			}
+			if (options.height !== undefined) this.auxiliaryControlHeights.set(auxiliary.win, options.height);
+			const theme = this.controls.currentTheme;
+			const color = options.backgroundColor ?? theme?.backgroundColor;
+			const symbolColor = options.foregroundColor ?? theme?.symbolColor;
+			if (this.hasWindowControlOverlay && color && symbolColor) {
+				const height = Math.max(1, (this.auxiliaryControlHeights.get(auxiliary.win) ?? DEFAULT_CUSTOM_TITLEBAR_HEIGHT) - 1);
+				auxiliary.win.setTitleBarOverlay({ color, symbolColor, height });
+			}
+			return;
+		}
+		if (process.platform === 'darwin') {
+			if (this.hasWindowControlOverlay && options.height !== undefined) {
+				this.win.setWindowButtonPosition(getMacOSWindowControlsPosition(options.height, release(), options.horizontalInset));
+			}
+			return;
+		}
+		if (options.height !== undefined) this.controls.setHeight(options.height);
 		if (
 			options.backgroundColor !== undefined ||
 			options.foregroundColor !== undefined ||
@@ -656,8 +692,10 @@ export class CodeWindow<TWindow extends ICodeWindowHandle<TWindow>> extends Disp
 				// Detached editors share the palette, but their modal backdrop belongs
 				// to their own window and must not inherit this window's dim state.
 				for (const auxiliary of this.auxiliaryWindowsMainService.getWindows()) {
-					if (auxiliary.parentId === this.win.id && !auxiliary.frameless)
-						auxiliary.win.setTitleBarOverlay({ ...overlay, symbolColor: theme.symbolColor });
+					if (auxiliary.parentId === this.win.id && !auxiliary.frameless) {
+						const height = Math.max(1, (this.auxiliaryControlHeights.get(auxiliary.win) ?? DEFAULT_CUSTOM_TITLEBAR_HEIGHT) - 1);
+						auxiliary.win.setTitleBarOverlay({ color: theme.backgroundColor, symbolColor: theme.symbolColor, height });
+					}
 				}
 			}
 		}
@@ -770,7 +808,7 @@ export function resolveBrowserWindowOptions({
 		webPreferences,
 	};
 
-	return { ...browserWindowOptions, ...resolveWindowTitleBarOptions(titleBarStyle, platform, backgroundColor, isSessionsWindow) };
+	return { ...browserWindowOptions, ...resolveWindowTitleBarOptions(titleBarStyle, platform, backgroundColor) };
 }
 
 /** Applies saved outer DIP bounds after Windows has selected the window's display. */
@@ -794,8 +832,7 @@ export function resolveWindowTitleBarOptions(
 	titleBarStyle: TitleBarStyleConfiguration,
 	platform: NodeJS.Platform = process.platform,
 	backgroundColor?: string,
-	isSessionsWindow = false,
-): Pick<IWindowConstructorOptions, 'frame' | 'titleBarStyle' | 'titleBarOverlay' | 'trafficLightPosition'> {
+): Pick<IWindowConstructorOptions, 'frame' | 'titleBarStyle' | 'titleBarOverlay'> {
 	const options: ReturnType<typeof resolveWindowTitleBarOptions> = {};
 	if (titleBarStyle === 'system') return options;
 
@@ -808,31 +845,43 @@ export function resolveWindowTitleBarOptions(
 			color: controlBackground,
 			symbolColor: Color.fromHex(controlBackground).isDarker() ? '#ffffff' : '#000000',
 			// Leave the renderer's bottom separator visible beneath the native controls.
-			height: isSessionsWindow ? SessionsWindowTitlebarHeight - 1 : 35,
+			height: DEFAULT_CUSTOM_TITLEBAR_HEIGHT - 1,
 		};
 	} else if (platform === 'darwin') {
-		options.titleBarStyle = 'hiddenInset';
+		options.titleBarStyle = 'hidden';
 		options.titleBarOverlay = true;
-		if (isSessionsWindow) {
-			// Keep the native leading inset and center the traffic lights in the taller row.
-			options.trafficLightPosition = { x: 12, y: (SessionsWindowTitlebarHeight - 14) / 2 };
-		}
 	}
 
 	return options;
 }
 
-/** Keeps Electron's window controls in step with the theme and modal backdrop. */
+interface IWindowControlsTheme {
+	readonly backgroundColor: string;
+	readonly symbolColor: string;
+	readonly backdropColor: string;
+}
+
+/** Keeps Electron's window controls in step with the titlebar height, theme and modal backdrop. */
 export class WindowControlsOverlay {
-	private theme: INativeWindowTheme | undefined;
+	private theme: IWindowControlsTheme | undefined;
 	private dimmed = false;
 
 	constructor(
 		private readonly apply: (colors: { color: string; symbolColor: string; height: number; }) => void,
-		private readonly height = 35,
+		private height = DEFAULT_CUSTOM_TITLEBAR_HEIGHT,
 	) { }
 
-	setTheme(theme: Partial<INativeWindowTheme>): INativeWindowTheme {
+	get currentTheme(): IWindowControlsTheme | undefined {
+		return this.theme;
+	}
+
+	setHeight(height: number): void {
+		if (this.height === height) return;
+		this.height = height;
+		this.update();
+	}
+
+	setTheme(theme: Partial<IWindowControlsTheme>): IWindowControlsTheme {
 		this.theme = { backgroundColor: '#000000', symbolColor: '#ffffff', backdropColor: '#00000000', ...this.theme, ...theme };
 		this.update();
 		return this.theme;
@@ -852,7 +901,7 @@ export class WindowControlsOverlay {
 			color: this.dimmed ? Color.Format.CSS.formatHex(backdrop.flatten(Color.fromHex(backgroundColor))) : backgroundColor,
 			// An opaque high-contrast backdrop must not erase the window buttons.
 			symbolColor: this.dimmed && !backdrop.isOpaque() ? Color.Format.CSS.formatHex(backdrop.flatten(Color.fromHex(symbolColor))) : symbolColor,
-			height: this.height,
+			height: Math.max(1, this.height - 1),
 		});
 	}
 }

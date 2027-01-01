@@ -257,15 +257,15 @@ test('window controls follow theme and background changes until disposed', () =>
 		getColorTheme: () => ({ id: 'test', getColorCss: () => color }),
 		onDidColorThemeChange: changes.event,
 	} as unknown as IThemeService;
-	const host = { setWindowTheme: async (theme: unknown) => { themes.push(theme); } } as INativeHostApi;
+	const host = { updateWindowControls: async (options: unknown) => { themes.push(options); } } as INativeHostApi;
 	const binding = bindWindowControlTheme(themeService, host, () => background ?? color, backgroundChanges.event);
-	assert.deepEqual(themes, [{ backgroundColor: '#ffffff', symbolColor: '#ffffff', backdropColor: '#ffffff' }]);
+	assert.deepEqual(themes, [{ backgroundColor: '#ffffff', foregroundColor: '#ffffff', backdropColor: '#ffffff' }]);
 	color = '#000000';
 	changes.fire(undefined as never);
-	assert.deepEqual(themes[1], { backgroundColor: '#000000', symbolColor: '#000000', backdropColor: '#000000' });
+	assert.deepEqual(themes[1], { backgroundColor: '#000000', foregroundColor: '#000000', backdropColor: '#000000' });
 	background = '#252526';
 	backgroundChanges.fire();
-	assert.deepEqual(themes[2], { backgroundColor: '#252526', symbolColor: '#000000', backdropColor: '#000000' });
+	assert.deepEqual(themes[2], { backgroundColor: '#252526', foregroundColor: '#000000', backdropColor: '#000000' });
 	binding.dispose();
 	changes.fire(undefined as never);
 	backgroundChanges.fire();
@@ -291,7 +291,7 @@ test('NativeHostService forwards window dimming only for the main window', async
 	try {
 		const { NativeHostService } = await import('../../services/host/electron-browser/nativeHostService.js');
 		using hostService = new NativeHostService(
-			{ setWindowDimmed: async (value: boolean) => { dimmed.push(value); } } as unknown as INativeHostApi,
+			{ updateWindowControls: async (options: { dimmed?: boolean; }) => { if (options.dimmed !== undefined) dimmed.push(options.dimmed); } } as unknown as INativeHostApi,
 			{} as never,
 			{} as never,
 			{} as never,

@@ -162,7 +162,7 @@ test('disposing the contribution cancels its active model item', async () => {
 function desktopHandler(dialogs: DialogMainService, id: number): NativeDialogHandler {
 	let sequence = 0;
 	return new NativeDialogHandler({
-		setWindowDimmed: async () => { },
+		updateWindowControls: async () => { },
 		async showMessageBox({ signal, ...options }) {
 			const operation = validateNativeDialogOperation(structuredClone({ kind: 'show', id: ++sequence, options }));
 			const result = await dialogs.perform({ id } as BrowserWindow, operation);

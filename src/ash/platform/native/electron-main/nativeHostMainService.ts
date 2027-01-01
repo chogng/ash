@@ -17,6 +17,7 @@ import {
 	type IShellCommandService,
 	type ITerminalWindowTransfer,
 	type ITerminalWindowTransferResult,
+	type IWindowControlsOptions,
 	type IWindowMaterialOptions,
 	type WindowMaterial,
 } from '../common/nativeHost.js';
@@ -348,7 +349,7 @@ export async function captureAppWindow(sourceId: string): Promise<VSBuffer | und
 export interface NativeHostWindowHandle {
 	readonly onWillLoad: Event<unknown>;
 	send(channel: string, ...args: unknown[]): void;
-	updateWindowControls(options: { readonly backgroundColor?: string; readonly foregroundColor?: string; readonly backdropColor?: string; readonly dimmed?: boolean; }): void;
+	updateWindowControls(options: IWindowControlsOptions): void;
 	setWindowMaterial(options: IWindowMaterialOptions | null): WindowMaterial;
 }
 
@@ -519,11 +520,8 @@ export class NativeHostMainService extends Disposable {
 			isAccessibilitySupportEnabled: () => this.options.isAccessibilitySupportEnabled
 				? this.options.isAccessibilitySupportEnabled()
 				: loadElectron().app.isAccessibilitySupportEnabled(),
-			setWindowTheme: theme => this.options.getWindowHandle(window.id)!.updateWindowControls({
-				backgroundColor: theme.backgroundColor, foregroundColor: theme.symbolColor, backdropColor: theme.backdropColor,
-			}),
+			updateWindowControls: options => this.options.getWindowHandle(window.id)!.updateWindowControls(options),
 			setWindowMaterial: options => this.options.getWindowHandle(window.id)!.setWindowMaterial(options),
-			setWindowDimmed: dimmed => this.options.getWindowHandle(window.id)!.updateWindowControls({ dimmed }),
 			toggleDeveloperTools: () => window.webContents.toggleDevTools(),
 		};
 	}

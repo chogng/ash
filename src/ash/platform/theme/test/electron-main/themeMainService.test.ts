@@ -58,7 +58,7 @@ test('Main publishes distinct OS schemes and restores the saved frame color befo
 			webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: '', additionalArguments: [] },
 		});
 		assert.equal(options.backgroundColor, '#123456');
-		assert.deepEqual(options.titleBarOverlay, { color: '#123456', symbolColor: '#ffffff', height: 35 });
+		assert.deepEqual(options.titleBarOverlay, { color: '#123456', symbolColor: '#ffffff', height: 34 });
 		await restored.close();
 		next.dispose(); main.dispose();
 		assert.equal(listeners.size, 0);

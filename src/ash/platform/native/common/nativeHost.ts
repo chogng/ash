@@ -66,12 +66,10 @@ export const NATIVE_HOST_TERMINAL_TAKE_CHANNEL = 'ash:native-host:terminal-take'
 export const NATIVE_HOST_TERMINAL_COMPLETE_CHANNEL = 'ash:native-host:terminal-complete';
 export const NATIVE_HOST_TERMINAL_REQUEST_CHANNEL = 'ash:native-host:terminal-request';
 
-export const NATIVE_HOST_SET_WINDOW_THEME_CHANNEL =
-	'ash:native-host:set-window-theme';
+export const NATIVE_HOST_UPDATE_WINDOW_CONTROLS_CHANNEL =
+	'ash:native-host:update-window-controls';
 export const NATIVE_HOST_SET_WINDOW_MATERIAL_CHANNEL =
 	'ash:native-host:set-window-material';
-export const NATIVE_HOST_SET_WINDOW_DIMMED_CHANNEL =
-	'ash:native-host:set-window-dimmed';
 export const NATIVE_HOST_SAVE_FILE_CHANNEL =
 	'ash:native-host:save-file';
 export const NATIVE_HOST_GET_ACCESSIBILITY_SUPPORT_CHANNEL =
@@ -152,10 +150,15 @@ export function validateSystemWideKeybindingsResult(value: unknown): INativeSyst
 	return result as unknown as INativeSystemWideKeybindingResult;
 }
 
-export interface INativeWindowTheme {
-	readonly backgroundColor: string;
-	readonly symbolColor: string;
-	readonly backdropColor: string;
+/** Window-control appearance and geometry owned by the hosting Electron window. */
+export interface IWindowControlsOptions {
+	readonly height?: number;
+	readonly horizontalInset?: number;
+	readonly backgroundColor?: string;
+	readonly foregroundColor?: string;
+	readonly backdropColor?: string;
+	readonly dimmed?: boolean;
+	readonly windowName?: string;
 }
 
 /** The docked sidebar spans the window height. Width is in renderer CSS pixels. */
@@ -302,9 +305,8 @@ export interface INativeHostApi extends ICommonNativeHostService, IShellCommandS
 	onDidRequestOpenExternalUri(listener: (target: string, sourceWindowName?: string) => void): DisposableHandle;
 	previewFile(path: string): Promise<void>;
 	revealFile(path: string): Promise<void>;
-	setWindowTheme(theme: INativeWindowTheme): Promise<void>;
+	updateWindowControls(options: IWindowControlsOptions): Promise<void>;
 	setWindowMaterial(options: IWindowMaterialOptions | null): Promise<WindowMaterial>;
-	setWindowDimmed(dimmed: boolean): Promise<void>;
 	toggleDeveloperTools(): Promise<void>;
 	showSaveDialog(options: SaveDialogOptions): Promise<SaveDialogReturnValue>;
 	isAccessibilitySupportEnabled(): Promise<boolean>;
@@ -559,21 +561,51 @@ export function validateAccessibilitySupport(value: unknown): boolean {
 	return value;
 }
 
-export function validateNativeWindowTheme(value: unknown): INativeWindowTheme {
-	if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('window theme must be an object');
-	const candidate = value as Record<string, unknown>;
-	const keys = Object.keys(candidate).sort();
-	if (keys.length !== 3 || keys[0] !== 'backdropColor' || keys[1] !== 'backgroundColor' || keys[2] !== 'symbolColor') throw new Error('window theme contains unknown fields');
-	return {
-		backgroundColor: validateOpaqueHexColor(candidate.backgroundColor, 'backgroundColor'),
-		symbolColor: validateOpaqueHexColor(candidate.symbolColor, 'symbolColor'),
-		backdropColor: validateHexColor(candidate.backdropColor, 'backdropColor'),
-	};
-}
+const windowControlsOptionKeys = new Set([
+	'height', 'horizontalInset', 'backgroundColor', 'foregroundColor', 'backdropColor', 'dimmed', 'windowName',
+]);
 
-export function validateWindowDimmed(value: unknown): boolean {
-	if (typeof value !== 'boolean') throw new TypeError('Window dimmed state must be a boolean');
-	return value;
+export function validateWindowControlsOptions(value: unknown): IWindowControlsOptions {
+	if (!isRecord(value)) throw new TypeError('Window controls options must be an object');
+	const keys = Object.keys(value);
+	if (keys.length === 0 || keys.some(key => !windowControlsOptionKeys.has(key))) {
+		throw new TypeError('Window controls options contain unknown fields');
+	}
+	const result: {
+		height?: number;
+		horizontalInset?: number;
+		backgroundColor?: string;
+		foregroundColor?: string;
+		backdropColor?: string;
+		dimmed?: boolean;
+		windowName?: string;
+	} = {};
+	if (value.height !== undefined) {
+		if (!Number.isSafeInteger(value.height) || (value.height as number) < 1 || (value.height as number) > 4096) {
+			throw new TypeError('Window controls height must be a positive integer');
+		}
+		result.height = value.height as number;
+	}
+	if (value.horizontalInset !== undefined) {
+		if (!Number.isSafeInteger(value.horizontalInset) || (value.horizontalInset as number) < 0 || (value.horizontalInset as number) > 4096) {
+			throw new TypeError('Window controls horizontalInset must be a non-negative integer');
+		}
+		result.horizontalInset = value.horizontalInset as number;
+	}
+	if (value.backgroundColor !== undefined) result.backgroundColor = validateOpaqueHexColor(value.backgroundColor, 'backgroundColor');
+	if (value.foregroundColor !== undefined) result.foregroundColor = validateOpaqueHexColor(value.foregroundColor, 'foregroundColor');
+	if (value.backdropColor !== undefined) result.backdropColor = validateHexColor(value.backdropColor, 'backdropColor');
+	if (value.dimmed !== undefined) {
+		if (typeof value.dimmed !== 'boolean') throw new TypeError('Window dimmed state must be a boolean');
+		result.dimmed = value.dimmed;
+	}
+	if (value.windowName !== undefined) {
+		if (typeof value.windowName !== 'string' || value.windowName.length === 0 || value.windowName.length > 256 || value.windowName.includes('\0')) {
+			throw new TypeError('Window name must be a non-empty string');
+		}
+		result.windowName = value.windowName;
+	}
+	return result;
 }
 
 function validateOpaqueHexColor(value: unknown, name: string): string {
