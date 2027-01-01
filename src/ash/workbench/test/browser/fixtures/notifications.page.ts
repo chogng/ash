@@ -156,7 +156,8 @@ const createStatusbarPart = (): void => {
 const registerAfterPart = new URL(location.href).searchParams.has('registerAfterPart');
 const hasStatusbar = !new URL(location.href).searchParams.has('noStatusbar');
 if (hasStatusbar && registerAfterPart) { createStatusbarPart(); }
-const center = resources.add(services.createInstance(NotificationsCenter, root, notifications.model, feedback, runner, hasStatusbar ? statusbar : undefined, undefined));
+const stackedToasts = document.documentElement.hasAttribute('data-ash-stacked-toasts');
+const center = resources.add(services.createInstance(NotificationsCenter, root, notifications.model, feedback, runner, hasStatusbar ? statusbar : undefined, undefined, stackedToasts ? { stackedToasts: true } : undefined));
 services.registerInstance(INotificationsCenter, center);
 const titlebar = h(document, 'div');
 titlebar.style.cssText = 'position: absolute; top: 0; right: 12px; height: 35px; display: flex; align-items: center';
@@ -210,8 +211,17 @@ const fixture = {
 	hasHostFocusListeners: () => focusChanges.hasListeners(),
 	openedLinks: () => openedLinks,
 	showAccessibleView: () => accessibleView.show(AccessibleViewType.View),
-	notifyOptions(message: string, severity: Severity = Severity.Info, priority: NotificationPriority = NotificationPriority.DEFAULT, sticky = false): number {
-		notifications.notify({ message, severity, priority, sticky });
+	notifyOptions(message: string, severity: Severity = Severity.Info, priority: NotificationPriority = NotificationPriority.DEFAULT, sticky = false, id?: string): number {
+		notifications.notify({ id, message, severity, priority, sticky });
+		return notifications.model.getNotifications().at(-1)!.id;
+	},
+	notifyWithId(id: string, message: string, severity: Severity = Severity.Info, actionLabel?: string): number {
+		notifications.notify({
+			id,
+			severity,
+			message,
+			actions: actionLabel ? { primary: [{ id: 'fixture.undo', label: actionLabel, tooltip: '', enabled: true, run: () => { actionRuns++; } }] } : undefined,
+		});
 		return notifications.model.getNotifications().at(-1)!.id;
 	},
 	configure: (key: string, value: unknown) => configuration.updateValue(key, value),

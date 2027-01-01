@@ -25,8 +25,10 @@ export interface IStatusMessageViewItem {
 }
 
 /** Window history and presentation state stay in the Workbench, outside the producer contract. */
-export interface NotificationItem extends Omit<INotification, 'message' | 'source'> {
+export interface NotificationItem extends Omit<INotification, 'id' | 'message' | 'source'> {
 	readonly id: number;
+	/** Optional producer-supplied deduplication ID from INotification.id. */
+	readonly notificationId?: string;
 	readonly createdAt: number;
 	readonly message: string;
 	readonly source?: string;
@@ -86,9 +88,11 @@ export class NotificationsModel extends Disposable {
 			this.update(id, { visible });
 			visibilityEmitter.fire(visible);
 		};
+		const { id: notificationId, ...rest } = options;
 		const item: NotificationItem = Object.freeze({
-			...options,
+			...rest,
 			id,
+			notificationId,
 			message: options.message instanceof Error ? options.message.message : options.message,
 			source: typeof options.source === 'string' ? options.source : options.source?.label,
 			sourceId: typeof options.source === 'object' ? options.source.id : undefined,
@@ -175,7 +179,11 @@ export class NotificationsModel extends Disposable {
 	private findEquivalent(candidate: NotificationItem): NotificationItem | undefined {
 		if (candidate.hasProgress) return undefined;
 		return [...this.items.values()].find(item => {
-			if (item.hasProgress || item.source !== candidate.source || item.sourceId !== candidate.sourceId || item.message !== candidate.message) return false;
+			if (item.hasProgress) return false;
+			if (typeof item.notificationId === 'string' || typeof candidate.notificationId === 'string') {
+				return item.notificationId === candidate.notificationId;
+			}
+			if (item.source !== candidate.source || item.sourceId !== candidate.sourceId || item.message !== candidate.message) return false;
 			const primary = item.actions?.primary ?? [];
 			const other = candidate.actions?.primary ?? [];
 			return primary.length === other.length && primary.every((action, index) => action.id === other[index].id && action.label === other[index].label);

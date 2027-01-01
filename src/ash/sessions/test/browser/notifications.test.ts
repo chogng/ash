@@ -23,16 +23,19 @@ suite('Sessions notification presentation', () => {
 			window.ashNotificationsIntegration.notifyOptions('Warning', 2);
 			window.ashNotificationsIntegration.notifyOptions('Error', 3);
 		});
+		const host = page.locator('.ash-notification-host');
 		for (const id of ['info', 'warning', 'error']) {
 			await expect(page.locator(`.ash-notification .ash-notification-severity-${id} .ash-icon`)).toHaveAttribute('data-ash-icon-id', `${id}-filled`);
 		}
+		await host.hover();
+		await expect(host).toHaveAttribute('data-stack-expanded', '');
 		const errorColors = ['rgb(220, 53, 69)', 'rgb(255, 112, 117)', 'rgb(255, 128, 128)', 'rgb(161, 38, 13)'];
 		const warningColors = ['rgb(232, 145, 12)', 'rgb(255, 179, 64)', 'rgb(255, 255, 0)', 'rgb(101, 64, 0)'];
 		for (const [theme, color] of errorColors.entries()) {
 			await page.evaluate(index => window.ashNotificationsIntegration.theme(index), theme);
 			await expect(page.locator('.ash-notification .ash-notification-severity-error')).toHaveCSS('color', color);
 			await expect(page.locator('.ash-notification .ash-notification-severity-warning')).toHaveCSS('color', warningColors[theme]!);
-			await browser.info.attach(`toast-icons-${theme}`, { body: await page.locator('.ash-notification-host').screenshot(), contentType: 'image/png' });
+			await browser.info.attach(`toast-icons-${theme}`, { body: await host.screenshot(), contentType: 'image/png' });
 		}
 		await page.evaluate(() => window.ashNotificationsIntegration.show());
 		for (const id of ['info', 'warning', 'error']) {
@@ -40,26 +43,157 @@ suite('Sessions notification presentation', () => {
 		}
 	});
 
-	test('stacked toasts fit their messages and share the configured edge', async () => {
+	test('single toasts hug their messages while stacked toasts share uniform width on the configured edge', async () => {
 		const { page } = browser;
 		await page.goto('/sessionsNotifications.html?noStatusbar&zh');
+		await page.evaluate(() => window.ashNotificationsIntegration.notifyOptions('已保存'));
+		const toast = page.locator('.ash-notification');
+		await expect(toast).toBeVisible();
+		await expect(page.locator('.ash-notification-host')).toHaveCSS('pointer-events', 'none');
+		const shortWidth = (await toast.boundingBox())!.width;
 		await page.evaluate(() => {
-			window.ashNotificationsIntegration.notifyOptions('已保存');
+			window.ashNotificationsIntegration.clear();
 			window.ashNotificationsIntegration.notifyOptions('请在模型设置中添加语音服务的 API 密钥。', 3);
 		});
-		const short = page.locator('.ash-notification').filter({ hasText: '已保存' });
-		const error = page.locator('.ash-notification-error');
-		await expect(error.locator('.ash-notification-severity .ash-icon')).toHaveAttribute('data-ash-icon-id', 'error-filled');
-		await expect(short).toBeVisible();
+		await expect(toast.locator('.ash-notification-severity .ash-icon')).toHaveAttribute('data-ash-icon-id', 'error-filled');
+		const longWidth = (await toast.boundingBox())!.width;
+		expect(shortWidth).toBeLessThan(longWidth);
+		expect(longWidth).toBeLessThanOrEqual(360);
+
+		await page.evaluate(() => {
+			window.ashNotificationsIntegration.clear();
+			window.ashNotificationsIntegration.startProgress();
+		});
+		await expect(toast).toHaveClass(/ash-notification-has-progress/);
+		await expect.poll(async () => Math.round((await toast.boundingBox())!.width)).toBe(360);
+		await page.evaluate(() => window.ashNotificationsIntegration.finishProgress());
+
+		await page.evaluate(() => {
+			window.ashNotificationsIntegration.notifyOptions('请在模型设置中添加语音服务的 API 密钥。', 3);
+			window.ashNotificationsIntegration.notifyOptions('已保存');
+		});
+		const host = page.locator('.ash-notification-host');
+		await expect(host).toHaveAttribute('data-stack-multi', '');
+		await host.hover();
+		await expect(host).toHaveAttribute('data-stack-expanded', '');
 		for (const position of [NotificationsPosition.BOTTOM_RIGHT, NotificationsPosition.BOTTOM_LEFT]) {
 			await page.evaluate(value => window.ashNotificationsIntegration.setPosition(value), position);
-			const small = (await short.boundingBox())!;
-			const large = (await error.boundingBox())!;
-			expect(small.width).toBeLessThan(large.width);
-			expect(large.width).toBeLessThan(420);
-			if (position === NotificationsPosition.BOTTOM_LEFT) expect(small.x).toBe(12);
-			else expect(small.x + small.width).toBe(large.x + large.width);
+			await expect.poll(async () => {
+				const boxes = await page.locator('.ash-notification').evaluateAll(elements => elements.map(element => {
+					const bounds = element.getBoundingClientRect();
+					return { x: Math.round(bounds.left), right: Math.round(innerWidth - bounds.right), width: Math.round(bounds.width) };
+				}));
+				return boxes;
+			}).toEqual(position === NotificationsPosition.BOTTOM_LEFT
+				? [{ x: 12, right: expect.any(Number), width: 360 }, { x: 12, right: expect.any(Number), width: 360 }]
+				: [{ x: expect.any(Number), right: 12, width: 360 }, { x: expect.any(Number), right: 12, width: 360 }]);
 		}
+	});
+
+	test('consecutive notifications with distinct ids collapse into a stacked deck and expand on hover and focus', async () => {
+		const { page } = browser;
+		await page.setViewportSize({ width: 960, height: 720 });
+		await page.goto('/sessionsNotifications.html?noStatusbar&zh');
+		await page.mouse.move(10, 10);
+		await page.evaluate(() => {
+			for (let index = 1; index <= 5; index++) {
+				window.ashNotificationsIntegration.notifyWithId(`archive-${index}`, '对话已归档', 1, '撤销');
+			}
+		});
+		const host = page.locator('.ash-notification-host');
+		const toasts = page.locator('.ash-notification');
+		await expect(toasts).toHaveCount(5);
+		await expect(host).toHaveAttribute('data-stack-multi', '');
+		await expect(host).not.toHaveAttribute('data-stack-expanded', '');
+
+		// Collapsed deck: front card sits at bottom-right; behind cards peek upward with decreasing scale and hidden content.
+		await expect.poll(async () => {
+			const cards = await toasts.evaluateAll(elements => elements.map(element => {
+				const bounds = element.getBoundingClientRect();
+				const message = element.querySelector<HTMLElement>('.ash-notification-message')!;
+				return {
+					bottom: Math.round(innerHeight - bounds.bottom),
+					top: Math.round(bounds.top),
+					width: Math.round(bounds.width),
+					opacity: Number(getComputedStyle(element).opacity),
+					messageOpacity: Number(getComputedStyle(message).opacity),
+				};
+			}));
+			if (cards.length !== 5) return false;
+			const [front, second, third, fourth, fifth] = cards;
+			return front.bottom === 12
+				&& front.width === 360
+				&& front.messageOpacity === 1
+				&& second.width < front.width
+				&& third.width < second.width
+				&& fourth.width < third.width
+				&& second.top < front.top
+				&& third.top < second.top
+				&& fourth.top < third.top
+				&& second.messageOpacity === 0
+				&& fifth.opacity === 0;
+		}).toBe(true);
+		const collapsedHeight = (await host.boundingBox())!.height;
+		for (let theme = 0; theme < 4; theme++) {
+			await page.evaluate(index => window.ashNotificationsIntegration.theme(index), theme);
+			await expect(toasts.nth(3)).toHaveCSS('opacity', theme >= 2 ? '1' : '0.72');
+			await browser.info.attach(`stacked-collapsed-theme-${theme}`, { body: await page.screenshot(), contentType: 'image/png' });
+		}
+		await page.evaluate(() => window.ashNotificationsIntegration.theme(0));
+
+		// Hovering expands all 5 cards upward at equal width with 8px gaps and keeps the front card anchored.
+		await host.hover();
+		await expect(host).toHaveAttribute('data-stack-expanded', '');
+		await expect.poll(async () => {
+			const cards = await toasts.evaluateAll(elements => elements.map(element => {
+				const bounds = element.getBoundingClientRect();
+				return {
+					top: Math.round(bounds.top),
+					bottom: Math.round(bounds.bottom),
+					width: Math.round(bounds.width),
+					opacity: Number(getComputedStyle(element).opacity),
+				};
+			}));
+			if (cards.length !== 5) return false;
+			if (Math.round(720 - cards[0].bottom) !== 12) return false;
+			for (let index = 0; index < cards.length; index++) {
+				if (cards[index].width !== 360 || cards[index].opacity !== 1) return false;
+				if (index > 0 && Math.abs((cards[index - 1].top - cards[index].bottom) - 8) > 1) return false;
+			}
+			return true;
+		}).toBe(true);
+		const expandedHeight = (await host.boundingBox())!.height;
+		expect(expandedHeight).toBeGreaterThan(collapsedHeight + 150);
+		for (let theme = 0; theme < 4; theme++) {
+			await page.evaluate(index => window.ashNotificationsIntegration.theme(index), theme);
+			await browser.info.attach(`stacked-expanded-theme-${theme}`, { body: await page.screenshot(), contentType: 'image/png' });
+		}
+		await page.evaluate(() => window.ashNotificationsIntegration.theme(0));
+
+		// Invoking an action removes one card while keeping the rest expanded under the pointer.
+		await toasts.first().getByRole('button', { name: '撤销', exact: true }).click();
+		await expect.poll(() => page.evaluate(() => window.ashNotificationsIntegration.actionRuns)).toBe(1);
+		await expect(toasts).toHaveCount(4);
+
+		// Moving away collapses the stack back to deck mode.
+		await page.mouse.move(10, 10);
+		await expect(host).not.toHaveAttribute('data-stack-expanded', '');
+
+		// Keyboard focus expands the stack and top-right fans cards downward.
+		await page.evaluate(() => window.ashNotificationsIntegration.setPosition(NotificationsPosition.TOP_RIGHT));
+		await expect(host).toHaveAttribute('data-stack-direction', 'down');
+		await page.mouse.click(10, 10);
+		await page.keyboard.press('Tab');
+		await expect(toasts.first()).toBeFocused();
+		await expect(host).toHaveAttribute('data-stack-expanded', '');
+		await expect.poll(async () => {
+			const tops = await toasts.evaluateAll(elements => elements.map(element => Math.round(element.getBoundingClientRect().top)));
+			return tops.length === 4 && tops[0] === 43 && tops[1] > tops[0] && tops[2] > tops[1] && tops[3] > tops[2];
+		}).toBe(true);
+		await page.keyboard.press('ArrowDown');
+		await expect(toasts.nth(1)).toBeFocused();
+		await page.keyboard.press('Escape');
+		await expect(toasts).toHaveCount(0);
 	});
 
 	test('toasts use the window edge, light elevation and accessible controls in every theme', async () => {
@@ -76,17 +210,16 @@ suite('Sessions notification presentation', () => {
 			await expect(toast).toHaveCSS('font-size', '14px');
 			await expect(close).toHaveCSS('width', '28px');
 			await expect(close).toHaveCSS('height', '28px');
-			const geometry = await toast.evaluate(element => {
+			await expect.poll(async () => toast.evaluate(element => {
 				const bounds = element.getBoundingClientRect();
-				return { bottom: innerHeight - bounds.bottom, right: innerWidth - bounds.right, shadow: getComputedStyle(element).boxShadow };
-			});
-			expect(geometry.bottom).toBe(12);
-			expect(geometry.right).toBe(12);
+				return { bottom: Math.round(innerHeight - bounds.bottom), right: Math.round(innerWidth - bounds.right) };
+			})).toEqual({ bottom: 12, right: 12 });
+			const shadow = await toast.evaluate(element => getComputedStyle(element).boxShadow);
 			if (theme >= 2) {
-				expect(geometry.shadow).toBe('none');
+				expect(shadow).toBe('none');
 				await expect(toast).toHaveCSS('border-top-color', theme === 2 ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)');
 			} else {
-				expect(geometry.shadow).toContain('0px 2px 8px 0px');
+				expect(shadow).toContain('0px 2px 8px 0px');
 			}
 			await toast.getByRole('button', { name: 'Run action', exact: true }).focus();
 			await page.keyboard.press('Tab');
@@ -108,15 +241,20 @@ suite('Sessions notification presentation', () => {
 		await expect(toast).toBeVisible();
 		for (const position of [NotificationsPosition.BOTTOM_LEFT, NotificationsPosition.TOP_RIGHT, NotificationsPosition.BOTTOM_RIGHT]) {
 			await page.evaluate(value => window.ashNotificationsIntegration.setPosition(value), position);
-			const geometry = await toast.evaluate(element => {
+			await expect.poll(async () => toast.evaluate(element => {
 				const bounds = element.getBoundingClientRect();
-				return { left: bounds.left, top: bounds.top, right: innerWidth - bounds.right, bottom: innerHeight - bounds.bottom, fits: element.scrollWidth <= element.clientWidth };
+				return {
+					left: Math.round(bounds.left),
+					top: Math.round(bounds.top),
+					right: Math.round(innerWidth - bounds.right),
+					bottom: Math.round(innerHeight - bounds.bottom),
+					fits: element.scrollWidth <= element.clientWidth,
+				};
+			})).toMatchObject({
+				fits: true,
+				...(position === 'top-right' ? { top: 43 } : { bottom: 12 }),
+				...(position === 'bottom-left' ? { left: 12 } : { right: 12 }),
 			});
-			expect(geometry.fits).toBe(true);
-			if (position === 'top-right') expect(geometry.top).toBe(43);
-			else expect(geometry.bottom).toBe(12);
-			if (position === 'bottom-left') expect(geometry.left).toBe(12);
-			else expect(geometry.right).toBe(12);
 		}
 		await page.evaluate(() => window.ashNotificationsIntegration.show());
 		const center = page.locator('.ash-notifications-center');

@@ -195,6 +195,7 @@ export class NotificationTemplateRenderer extends Disposable {
 				}
 			}
 			progress.element.hidden = !current.hasActiveProgress;
+			this.domNode.classList.toggle('ash-notification-has-progress', current.hasActiveProgress);
 			progress.element.setAttribute('aria-label', current.message);
 			progress.value = current.progress?.total ? (current.progress.worked ?? 0) / current.progress.total : undefined;
 			if (previousActions !== current.actions) {

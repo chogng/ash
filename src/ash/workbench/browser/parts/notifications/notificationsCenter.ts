@@ -26,6 +26,10 @@ import { NotificationsStatus } from './notificationsStatus.js';
 import { runPrimaryNotificationAction } from './notificationsActions.js';
 import { NotificationsList } from './notificationsList.js';
 
+export interface INotificationsCenterOptions {
+	readonly stackedToasts?: boolean;
+}
+
 export interface INotificationsCenter {
 	readonly _serviceBrand: undefined;
 	readonly model: NotificationsModel;
@@ -61,6 +65,7 @@ export class NotificationsCenter extends Disposable implements INotificationsCen
 		private readonly actionRunner: IActionRunner,
 		statusbar: IStatusbarService | undefined,
 		getHelpHint: (() => string | undefined) | undefined,
+		options: INotificationsCenterOptions | undefined,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IContextMenuService private readonly contextMenuService: IContextMenuService,
 		@IInstantiationService instantiationService: IInstantiationService,
@@ -73,6 +78,7 @@ export class NotificationsCenter extends Disposable implements INotificationsCen
 		super();
 		const document = root.ownerDocument;
 		const toasts = this._register(instantiationService.createInstance(NotificationsToasts, toastContainer, this.model, actionRunner));
+		if (options?.stackedToasts) toasts.setStacked(true);
 		this._register(instantiationService.createInstance(NotificationsAlerts, this.model));
 		this.panel = h(document, 'section'); this.panel.className = 'ash-notifications-center';
 		this.panel.tabIndex = -1;
@@ -185,8 +191,8 @@ export class NotificationsCenter extends Disposable implements INotificationsCen
 			if (this.open && model.getNotifications().length === 0) this.hide();
 			this.render();
 		}));
-		this._register(contextMenuService.onDidShowContextMenu(() => { this.contextMenuVisible = true; }));
-		this._register(contextMenuService.onDidHideContextMenu(() => { this.contextMenuVisible = false; }));
+		this._register(contextMenuService.onDidShowContextMenu(() => { this.contextMenuVisible = true; toasts.setContextMenuOpen(true); }));
+		this._register(contextMenuService.onDidHideContextMenu(() => { this.contextMenuVisible = false; toasts.setContextMenuOpen(false); }));
 		const onEscape = (event: KeyboardEvent): void => {
 			if (!this.open || event.key !== 'Escape' || this.contextMenuVisible || this.headerMenu) return;
 			if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;

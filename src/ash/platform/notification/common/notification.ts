@@ -65,6 +65,12 @@ export interface INotificationActions {
 
 /** Input for one user-visible notification. */
 export interface INotification {
+	/**
+	 * The id of the notification. If provided, will be used to compare
+	 * notifications with others to decide whether a notification is
+	 * duplicate or not.
+	 */
+	readonly id?: string;
 	readonly severity: Severity;
 	/** Marks an informational notification as a completed action. */
 	readonly success?: boolean;

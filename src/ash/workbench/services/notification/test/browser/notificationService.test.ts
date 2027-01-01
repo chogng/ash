@@ -715,7 +715,7 @@ class NotificationsPresentation extends Disposable {
 	setHostFocus(focused: boolean): void { this.hostFocused = focused; this.hostFocusChanges.fire(focused); }
 	writeText = async (text: string): Promise<void> => { this.writes.push(text); };
 
-	constructor(root: HTMLElement, toastContainer: HTMLElement, service: TestNotificationService, runner: NotificationActionRunner, statusbar?: StatusbarService, systemMenu?: INativeContextMenuApi) {
+	constructor(root: HTMLElement, toastContainer: HTMLElement, service: TestNotificationService, runner: NotificationActionRunner, statusbar?: StatusbarService, systemMenu?: INativeContextMenuApi, stackedToasts?: boolean) {
 		super();
 		const window = root.ownerDocument.defaultView!;
 		// Focus tests use immediate frames; the pending-toast suite drives cancellation explicitly.
@@ -771,7 +771,7 @@ class NotificationsPresentation extends Disposable {
 		this.services.registerInstance(ILayoutService, this._register(new BrowserLayoutService({ root })));
 		this.menus = this._register(systemMenu ? this.services.createInstance(ElectronContextMenuService, systemMenu, 'configuration') : this.services.createInstance(ContextMenuService));
 		this.services.registerInstance(IContextMenuService, this.menus);
-		this.center = this._register(this.services.createInstance(NotificationsCenter, root, service.model, toastContainer, runner, statusbar, undefined));
+		this.center = this._register(this.services.createInstance(NotificationsCenter, root, service.model, toastContainer, runner, statusbar, undefined, stackedToasts ? { stackedToasts: true } : undefined));
 		this.services.registerInstance(INotificationsCenter, this.center);
 	}
 }
@@ -800,11 +800,11 @@ test('notification copying requires the clipboard registration and the center re
 	using services = new InstantiationService();
 	assert.throws(() => services.createInstance(CopyNotificationMessageAction, CopyNotificationMessageAction.ID, CopyNotificationMessageAction.LABEL), /Unknown service: clipboardService/);
 	using fixture = new NotificationsFixture();
-	assert.throws(() => services.createInstance(NotificationsCenter, fixture.document.body, fixture.service.model, fixture.document.body, fixture.runner, undefined, undefined), /Unknown service: contextKeyService/);
+	assert.throws(() => services.createInstance(NotificationsCenter, fixture.document.body, fixture.service.model, fixture.document.body, fixture.runner, undefined, undefined, undefined), /Unknown service: contextKeyService/);
 	using incomplete = new InstantiationService();
 	incomplete.registerInstance(INotificationService, fixture.service);
 	incomplete.registerInstance(IContextKeyService, fixture.presentation.services.get(IContextKeyService));
-	assert.throws(() => incomplete.createInstance(NotificationsCenter, fixture.document.body, fixture.service.model, fixture.document.body, fixture.runner, undefined, undefined), /Unknown service: contextMenuService/);
+	assert.throws(() => incomplete.createInstance(NotificationsCenter, fixture.document.body, fixture.service.model, fixture.document.body, fixture.runner, undefined, undefined, undefined), /Unknown service: contextMenuService/);
 });
 
 for (const presentation of ['center', 'toast'] as const) {
@@ -1790,4 +1790,92 @@ test('closing the notification center does not restore a connected but invisible
 	origin.checkVisibility = () => false;
 	center.hide();
 	assert.notEqual(document.activeElement, origin);
+});
+
+test('notification id controls deduplication independently of message text', () => {
+	using service = new TestNotificationService();
+	const action = { id: 'undo', label: 'Undo', tooltip: '', enabled: true, run() { } };
+	const first = service.notify({ id: 'archive-1', severity: Severity.Info, message: 'Conversation archived', actions: { primary: [action] } });
+	const second = service.notify({ id: 'archive-2', severity: Severity.Info, message: 'Conversation archived', actions: { primary: [action] } });
+	const plain = service.notify({ severity: Severity.Info, message: 'Conversation archived', actions: { primary: [action] } });
+	assert.equal(service.model.getNotifications().length, 3);
+	let firstClosed = 0;
+	using firstCloseListener = first.onDidClose(() => { firstClosed++; });
+	const replacement = service.notify({ id: 'archive-1', severity: Severity.Warning, message: 'Updated message' });
+	let replacementClosed = 0;
+	using replacementCloseListener = replacement.onDidClose(() => { replacementClosed++; });
+	assert.equal(firstClosed, 1);
+	assert.equal(service.model.getNotifications().length, 3);
+	assert.deepEqual(service.model.getNotifications().map(item => [item.notificationId, item.message]), [
+		['archive-2', 'Conversation archived'],
+		[undefined, 'Conversation archived'],
+		['archive-1', 'Updated message'],
+	]);
+	first.close();
+	assert.equal(replacementClosed, 1);
+	assert.equal(service.model.getNotifications().length, 2);
+	second.close();
+	plain.close();
+	assert.equal(service.model.getNotifications().length, 0);
+	assert.throws(() => service.notify({ id: '   ', severity: Severity.Info, message: 'Blank id' }), /Notification ID/);
+});
+
+test('stacked toasts cap at five, hold multi-toast width while hovered, and align vertical arrow navigation', () => {
+	const browser = new JSDOM('<!doctype html><body><button id="origin">Origin</button><main></main></body>', { url: 'https://ash.test' });
+	try {
+		using service = new TestNotificationService();
+		using runner = createNotificationActionRunner(service);
+		const document = browser.window.document;
+		const main = document.querySelector<HTMLElement>('main')!;
+		using presentation = new NotificationsPresentation(main, main, service, runner, undefined, undefined, true);
+		const host = document.querySelector<HTMLElement>('.ash-notification-host')!;
+		assert.equal(host.dataset.stacked, 'true');
+		assert.equal(host.hasAttribute('data-stack-multi'), false);
+
+		const handles = Array.from({ length: 6 }, (_, index) => service.notify({
+			id: `stacked-${index}`,
+			severity: Severity.Info,
+			message: 'Repeated stacked item',
+		}));
+		assert.equal(host.querySelectorAll('.ash-notification').length, 5);
+		assert.equal(service.model.getNotifications().length, 6);
+		assert.equal(host.hasAttribute('data-stack-multi'), true);
+		assert.equal(host.hasAttribute('data-stack-expanded'), false);
+		assert.equal(host.children[0].hasAttribute('data-toast-behind'), false);
+		assert.equal(host.children[1].hasAttribute('data-toast-behind'), true);
+		assert.equal(host.children[4].hasAttribute('data-toast-hidden'), true);
+
+		// Hovering expands the stack and clears behind/hidden attributes.
+		host.dispatchEvent(new browser.window.MouseEvent('mouseenter'));
+		assert.equal(host.hasAttribute('data-stack-expanded'), true);
+		assert.equal(host.children[1].hasAttribute('data-toast-behind'), false);
+		assert.equal(host.children[4].hasAttribute('data-toast-hidden'), false);
+
+		// Closing down to one toast while still hovered holds multi-toast width until mouseleave.
+		for (let index = 1; index < 5; index++) handles[index].close();
+		assert.equal(host.querySelectorAll('.ash-notification').length, 1);
+		assert.equal(host.hasAttribute('data-stack-multi'), true);
+		assert.equal(host.hasAttribute('data-stack-expanded'), false);
+		host.dispatchEvent(new browser.window.MouseEvent('mouseleave'));
+		assert.equal(host.hasAttribute('data-stack-multi'), false);
+
+		// Keyboard focus expands the stack and ArrowUp moves upward to older bottom-anchored toasts.
+		service.notify({ id: 'stacked-b', severity: Severity.Info, message: 'Second' });
+		service.notify({ id: 'stacked-c', severity: Severity.Info, message: 'Third' });
+		const rows = () => [...host.children] as HTMLElement[];
+		rows()[0].focus();
+		assert.equal(host.hasAttribute('data-stack-expanded'), true);
+		rows()[0].dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+		assert.equal(document.activeElement, rows()[1]);
+		rows()[1].dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
+		assert.equal(document.activeElement, rows()[2]);
+		rows()[2].dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
+		assert.equal(document.activeElement, rows()[0]);
+
+		// Top-right reverses vertical stack direction back to top-down.
+		presentation.services.get(IConfigurationService).updateValue('workbench.notifications.position', 'top-right');
+		assert.equal(host.dataset.stackDirection, 'down');
+		rows()[0].dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+		assert.equal(document.activeElement, rows()[1]);
+	} finally { browser.window.close(); }
 });

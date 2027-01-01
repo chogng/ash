@@ -131,6 +131,7 @@ function isSourceFilter(value: unknown): value is INotificationSourceFilter {
 }
 
 function validateNotification(options: INotification): void {
+	if (options.id !== undefined && (typeof options.id !== 'string' || options.id.trim().length === 0)) throw new TypeError('Notification ID must be a non-empty string');
 	if (![Severity.Info, Severity.Warning, Severity.Error].includes(options.severity)) throw new TypeError('Unknown notification severity');
 	const message = options.message instanceof Error ? options.message.message : options.message;
 	if (typeof message !== 'string' || message.trim().length === 0) throw new TypeError('Notification message must not be empty');

@@ -76,9 +76,11 @@ export class NotificationsList extends Disposable {
 			}
 			const rows = [...this.domNode.children] as HTMLElement[];
 			const index = rows.indexOf(row);
-			const next = event.key === 'ArrowDown' ? Math.min(index + 1, rows.length - 1)
-				: event.key === 'ArrowUp' ? Math.max(index - 1, 0)
-					: event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1 : undefined;
+			const reversedVertical = this.domNode.dataset.stacked === 'true' && this.domNode.dataset.stackDirection === 'up';
+			const next = event.key === 'ArrowDown' ? (reversedVertical ? Math.max(index - 1, 0) : Math.min(index + 1, rows.length - 1))
+				: event.key === 'ArrowUp' ? (reversedVertical ? Math.min(index + 1, rows.length - 1) : Math.max(index - 1, 0))
+					: event.key === 'Home' ? (reversedVertical ? rows.length - 1 : 0)
+						: event.key === 'End' ? (reversedVertical ? 0 : rows.length - 1) : undefined;
 			if (next !== undefined) {
 				event.preventDefault();
 				rows[next]?.focus();
