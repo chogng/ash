@@ -202,6 +202,7 @@ impl RunningCall {
             members: vec![call::CallMember {
                 id: "owner".into(),
                 role: call::CallRole::Owner,
+                name: None,
             }],
         };
         let client = call::CallClient::new(

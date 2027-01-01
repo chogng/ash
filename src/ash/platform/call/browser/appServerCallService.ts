@@ -225,7 +225,7 @@ export class AppServerCallService extends Disposable implements ICallService {
 			connection: status.connection, muted: status.muted, deafened: status.deafened,
 			microphoneAllowed: status.microphoneAllowed, canManage: role === 'owner',
 			screenSharing: status.screenSharing, screenAllowed: role === 'owner' || role === 'speaker',
-			participants: status.participants.map(({ id, muted }) => ({ id, muted })), error: status.error,
+			participants: status.participants.map(({ id, name, muted }) => ({ id, name, muted })), error: status.error,
 			documents: status.call.documents.map(document => ({
 				serverUrl: document.serverUrl, roomId: document.roomId, schemaId: document.schemaId,
 				contentType: document.contentType, title: document.title,

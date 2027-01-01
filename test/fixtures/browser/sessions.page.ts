@@ -3,6 +3,7 @@ import { IDialogService, IFileDialogService } from '../../../src/ash/platform/di
 import { HTMLFileSystemProvider } from '../../../src/ash/platform/files/browser/htmlFileSystemProvider.js';
 import { InMemoryFileSystemProvider } from '../../../src/ash/platform/files/common/inMemoryFilesystemProvider.js';
 import { ChannelServiceFixture } from './channelServiceFixture.js';
+import type { CallState, ICallService, ScreenFrame } from '../../../src/ash/platform/call/common/callService.js';
 import { IDocsService } from '../../../src/ash/sessions/contrib/docs/common/docs.js';
 import { IAgentHostConnectionsService } from '../../../src/ash/platform/agentHost/common/agentHostConnectionsService.js';
 import { ILayoutService } from '../../../src/ash/platform/layout/browser/layoutService.js';
@@ -1249,10 +1250,88 @@ if (new URL(location.href).searchParams.has('customize')) {
 }
 // Sessions Parts need startup workspace storage while debugger processes remain outside this fixture.
 const unexpectedTransport = async (): Promise<never> => { throw new Error('Sessions component tests must not launch or use a debug adapter'); };
+const meetingsCallEnabled = new URL(location.href).searchParams.has('meetingsCall');
+function createCallServiceFixture(): ICallService {
+	const changed = new Emitter<void>();
+	const screensChanged = new Emitter<void>();
+	let state: CallState | undefined;
+	let screens: ScreenFrame[] = [];
+	const jpeg1x1 = Uint8Array.from(atob('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q=='), ch => ch.charCodeAt(0));
+	const setState = (next: CallState | undefined) => { state = next; changed.fire(); };
+	return {
+		_serviceBrand: undefined,
+		canStart: true,
+		onDidChange: changed.event,
+		onDidChangeScreens: screensChanged.event,
+		get state() { return state; },
+		get screens() { return screens; },
+		screenError: undefined,
+		async start(deployment) {
+			const isChannel = deployment.type === 'invitation' && deployment.credential === 'd'.repeat(64);
+			screens = [];
+			setState({
+				channelId: isChannel ? 'general' : undefined,
+				connection: 'connected',
+				muted: true,
+				deafened: false,
+				microphoneAllowed: true,
+				canManage: true,
+				screenSharing: false,
+				screenAllowed: true,
+				participants: [{ id: 'guest', name: 'Alice', muted: true }],
+				documents: [],
+				error: null,
+			});
+			screensChanged.fire();
+		},
+		async mute(muted) { if (state) setState({ ...state, muted }); },
+		async deafen(deafened) { if (state) setState({ ...state, deafened }); },
+		async selectDevice() { },
+		async screenSources() {
+			return [
+				{ target: { type: 'display', id: 'display-1' }, title: 'Built-in Retina Display', width: 2560, height: 1600 },
+				{ target: { type: 'window', id: 'window-1' }, title: 'Ash Editor', width: 1280, height: 800 },
+				{ target: { type: 'renderer', id: { session: 's1', width: 1280, height: 720 } }, title: 'This Window', width: 1280, height: 720 },
+			];
+		},
+		async shareScreen() {
+			if (!state) return;
+			screens = [{ trackId: 'screen-1', participantId: 'guest', data: jpeg1x1 }];
+			setState({ ...state, screenSharing: true });
+			screensChanged.fire();
+		},
+		async stopScreenShare() {
+			if (!state) return;
+			screens = [];
+			setState({ ...state, screenSharing: false });
+			screensChanged.fire();
+		},
+		async invite() { return { url: 'https://fixture.invalid', credential: 'e'.repeat(64) }; },
+		async shareDocument(document) { if (state) setState({ ...state, documents: [...state.documents, document] }); },
+		async unshareDocument(document) { if (state) setState({ ...state, documents: state.documents.filter(d => d.roomId !== document.roomId) }); },
+		async leave() {
+			screens = [];
+			if (state) setState({ ...state, connection: 'ended', screenSharing: false });
+			screensChanged.fire();
+		},
+		async end() {
+			screens = [];
+			if (state) setState({ ...state, connection: 'ended', screenSharing: false });
+			screensChanged.fire();
+		},
+		async meeting() {
+			return { meetings: [], segments: [], hasMore: false };
+		},
+		async meetingHistory() {
+			return { meetings: [], segments: [], hasMore: false };
+		},
+	};
+}
 globalThis.ashWebWorkbenchHost = {
 	api: {
 		...globalThis.ashWebWorkbenchHost!.api,
-		...(new URL(location.href).searchParams.has('discussions') ? { channels: new ChannelServiceFixture(true) } : {}),
+		...(new URL(location.href).searchParams.has('discussions') || meetingsCallEnabled ? { channels: new ChannelServiceFixture(true) } : {}),
+		...(meetingsCallEnabled ? { calls: createCallServiceFixture() } : {}),
 		debugAdapter: installDebugClientFixture({
 			start: unexpectedTransport, send: unexpectedTransport, read: unexpectedTransport, close: unexpectedTransport,
 			getConnectionState: async () => 'stopped', onConnectionState: Event.None,

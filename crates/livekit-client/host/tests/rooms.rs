@@ -362,10 +362,10 @@ async fn three_speakers_keep_their_sources_and_muting_stops_only_one_source() {
             let mut speakers = std::collections::HashSet::new();
             while speakers.len() < 2 {
                 match room.next_event().await.unwrap() {
-                    MediaEvent::Connected { participant_ids } => {
+                    MediaEvent::Connected { participant_ids, .. } => {
                         assert!(!participant_ids.iter().any(|id| id == names[index]));
                     }
-                    MediaEvent::ParticipantJoined { participant_id } => {
+                    MediaEvent::ParticipantJoined { participant_id, .. } => {
                         assert_ne!(participant_id, names[index]);
                     }
                     MediaEvent::TrackAdded { participant_id, .. } => {

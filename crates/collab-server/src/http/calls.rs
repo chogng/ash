@@ -388,9 +388,10 @@ async fn dispatch(
                 .store
                 .join(&credential, &decode::<Join>(request)?.device_id)
                 .await?;
-            let ticket = runtime.service.issue_join(
+            let ticket = runtime.service.issue_join_named(
                 &grant.call.media_room,
                 &grant.participant_id,
+                grant.member.name.as_deref(),
                 MediaPermissions {
                     microphone: grant.microphone,
                     screen: grant.member.role.can_share_screen(),

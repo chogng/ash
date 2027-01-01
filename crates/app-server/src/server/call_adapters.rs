@@ -122,12 +122,20 @@ impl call::Media for Room {
                     self.mixer.push(frame).map_err(|e| e.to_string())?;
                     call::MediaEvent::Audio
                 }
-                MediaEvent::Connected { participant_ids } => {
-                    call::MediaEvent::Connected { participant_ids }
-                }
-                MediaEvent::ParticipantJoined { participant_id } => {
-                    call::MediaEvent::ParticipantJoined { participant_id }
-                }
+                MediaEvent::Connected {
+                    participant_ids,
+                    participant_names,
+                } => call::MediaEvent::Connected {
+                    participant_ids,
+                    participant_names,
+                },
+                MediaEvent::ParticipantJoined {
+                    participant_id,
+                    name,
+                } => call::MediaEvent::ParticipantJoined {
+                    participant_id,
+                    name,
+                },
                 MediaEvent::ParticipantLeft { participant_id } => {
                     call::MediaEvent::ParticipantLeft { participant_id }
                 }

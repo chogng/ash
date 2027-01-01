@@ -31,6 +31,15 @@
 	box-sizing: border-box;
 }
 
+.ash-active-meeting-bar.in-call {
+	background: color-mix(
+		in srgb,
+		var(--ash-foreground) 4%,
+		var(--ash-editor-background)
+	);
+	border-color: var(--ash-contrastBorder, var(--ash-border));
+}
+
 .ash-active-meeting-open {
 	display: flex;
 	align-items: center;
@@ -66,6 +75,10 @@
 
 .ash-active-meeting-dot.paused {
 	background: var(--ash-description-foreground);
+}
+
+.ash-active-meeting-dot.live-mic {
+	background: var(--ash-charts-green);
 }
 
 .ash-active-meeting-text {

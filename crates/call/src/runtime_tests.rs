@@ -340,6 +340,7 @@ impl RunningCall {
             members: vec![crate::CallMember {
                 id: "owner".into(),
                 role,
+                name: None,
             }],
         };
         let authority = Arc::new(RecoveringAuthority {

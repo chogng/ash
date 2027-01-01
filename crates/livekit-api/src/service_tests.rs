@@ -44,6 +44,27 @@ fn token_has_only_requested_room_permissions() {
 }
 
 #[test]
+fn named_join_token_embeds_display_name() {
+    let credential = service()
+        .issue_join_named(
+            "room-1",
+            "member-1",
+            Some("Alice"),
+            MediaPermissions {
+                microphone: true,
+                subscribe: true,
+                screen: false,
+            },
+        )
+        .unwrap();
+    let claims = TokenVerifier::with_api_key(KEY, SECRET)
+        .verify(credential.token())
+        .unwrap();
+    assert_eq!(claims.sub, "member-1");
+    assert_eq!(claims.name, "Alice");
+}
+
+#[test]
 fn listener_cannot_publish_and_token_cannot_be_verified_with_other_key() {
     let credential = service()
         .issue_join(

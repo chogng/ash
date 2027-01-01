@@ -173,8 +173,17 @@ impl MediaRoom {
             .iter()
             .map(|p| p.identity.clone())
             .collect();
+        let participant_names = join
+            .other_participants
+            .iter()
+            .filter(|p| !p.name.is_empty())
+            .map(|p| (p.identity.clone(), p.name.clone()))
+            .collect();
         event_tx
-            .try_send(MediaEvent::Connected { participant_ids })
+            .try_send(MediaEvent::Connected {
+                participant_ids,
+                participant_names,
+            })
             .map_err(|_| MediaError::Consumer)?;
         let worker = tokio::spawn(receive(
             rtc.clone(),
@@ -825,6 +834,7 @@ async fn receive(
                             if events
                                 .try_send(MediaEvent::ParticipantJoined {
                                     participant_id: p.identity.clone(),
+                                    name: (!p.name.is_empty()).then(|| p.name.clone()),
                                 })
                                 .is_err()
                             {

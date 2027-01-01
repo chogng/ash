@@ -44,7 +44,7 @@ export class ActiveMeetingActionViewItem extends ActionViewItem {
 		if (!active) return;
 
 		const bar = h(doc, 'div', {
-			className: 'ash-active-meeting-bar',
+			className: active.kind === 'channel' ? 'ash-active-meeting-bar in-call' : 'ash-active-meeting-bar',
 			attributes: { role: 'region', 'aria-label': localize('meetings.activeBar', 'Active meeting') },
 		});
 
@@ -52,8 +52,11 @@ export class ActiveMeetingActionViewItem extends ActionViewItem {
 			className: 'ash-active-meeting-open',
 			attributes: { type: 'button' },
 		});
+		const dotClass = active.kind === 'local'
+			? (active.state === 'paused' ? 'ash-active-meeting-dot paused' : 'ash-active-meeting-dot')
+			: (active.state === 'connected' && active.microphoneAllowed && !active.muted ? 'ash-active-meeting-dot live-mic' : 'ash-active-meeting-dot paused');
 		const dot = h(doc, 'span', {
-			className: active.kind === 'local' && active.state === 'paused' ? 'ash-active-meeting-dot paused' : 'ash-active-meeting-dot',
+			className: dotClass,
 			attributes: { 'aria-hidden': 'true' },
 		});
 		const textWrap = h(doc, 'span', { className: 'ash-active-meeting-text' });
@@ -67,9 +70,14 @@ export class ActiveMeetingActionViewItem extends ActionViewItem {
 					? localize('meetings.live.recording', 'Recording · {0}', elapsed)
 					: localize('meetings.live.paused', 'Paused · {0}', elapsed);
 			} else {
-				meta.textContent = active.muted
-					? localize('meetings.live.mutedCount', 'Muted · {0}', active.participants)
-					: localize('meetings.live.inCallCount', 'In call · {0}', active.participants);
+				const mic = !active.microphoneAllowed
+					? localize('meetings.live.listenOnlyCount', 'Listen only · {0}', active.participants)
+					: active.muted
+						? localize('meetings.live.mutedCount', 'Muted · {0}', active.participants)
+						: localize('meetings.live.micOnCount', 'Mic live · {0}', active.participants);
+				meta.textContent = active.screenSharing
+					? `${mic} · ${localize('meetings.call.sharingScreen', 'Sharing screen')}`
+					: mic;
 			}
 		};
 		updateMeta();
@@ -83,23 +91,27 @@ export class ActiveMeetingActionViewItem extends ActionViewItem {
 		}));
 
 		const actions = h(doc, 'div', { className: 'ash-active-meeting-actions' });
-		const toggleLabel = active.kind === 'local'
-			? (active.state === 'recording' ? localize('meetings.pause', 'Pause') : localize('meetings.resume', 'Resume'))
-			: (active.muted ? localize('meetings.unmute', 'Unmute') : localize('meetings.mute', 'Mute'));
-		const toggleIcon = active.kind === 'local'
-			? (active.state === 'recording' ? Lxicon.clockPause : Lxicon.mic)
-			: Lxicon.mic;
-		const toggle = this.controls.add(new Button(actions, {
-			...defaultButtonStyles,
-			presentation: 'quiet',
-			iconOnly: true,
-			icon: toggleIcon,
-			label: toggleLabel,
-			title: toggleLabel,
-		}));
-		this.controls.add(toggle.onDidClick(() => {
-			void this.meetings.toggleActivePauseOrMute(getWindow(this.containerEl));
-		}));
+		if (active.kind === 'local' || active.microphoneAllowed) {
+			const toggleLabel = active.kind === 'local'
+				? (active.state === 'recording' ? localize('meetings.pause', 'Pause') : localize('meetings.resume', 'Resume'))
+				: (active.muted ? localize('meetings.unmuteMic', 'Unmute microphone') : localize('meetings.muteMic', 'Mute microphone'));
+			const toggleIcon = active.kind === 'local'
+				? (active.state === 'recording' ? Lxicon.clockPause : Lxicon.mic)
+				: Lxicon.mic;
+			const toggle = this.controls.add(new Button(actions, {
+				...defaultButtonStyles,
+				presentation: 'quiet',
+				iconOnly: true,
+				icon: toggleIcon,
+				label: toggleLabel,
+				title: toggleLabel,
+				checked: active.kind === 'channel' ? active.muted : undefined,
+				enabled: active.kind === 'local' || active.state === 'connected',
+			}));
+			this.controls.add(toggle.onDidClick(() => {
+				void this.meetings.toggleActivePauseOrMute(getWindow(this.containerEl));
+			}));
+		}
 
 		const stopLabel = active.kind === 'local'
 			? localize('meetings.endMeeting', 'End Meeting')

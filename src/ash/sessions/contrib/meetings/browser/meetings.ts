@@ -15,7 +15,7 @@ export const SHOW_MEETING_WORKSPACE_COMMAND = 'sessions.meetings.showWorkspace';
 export const START_LOCAL_MEETING_COMMAND = 'sessions.meetings.startLocal';
 export const OPEN_ACTIVE_MEETING_COMMAND = 'sessions.meetings.openActive';
 
-export type LocalMeetingState = 'recording' | 'paused' | 'ended';
+export type LocalMeetingState = 'idle' | 'recording' | 'paused' | 'ended';
 
 export interface LocalMeeting {
 	readonly id: string;
@@ -65,7 +65,7 @@ export type SelectedMeeting =
 
 export type ActiveMeetingSummary =
 	| { readonly kind: 'local'; readonly id: string; readonly title: string; readonly state: 'recording' | 'paused'; readonly startedAt: number; }
-	| { readonly kind: 'channel'; readonly channelId?: string; readonly channelName?: string; readonly title: string; readonly state: 'connecting' | 'connected' | 'reconnecting'; readonly muted: boolean; readonly participants: number; };
+	| { readonly kind: 'channel'; readonly channelId?: string; readonly channelName?: string; readonly title: string; readonly state: 'connecting' | 'connected' | 'reconnecting'; readonly muted: boolean; readonly microphoneAllowed: boolean; readonly screenSharing: boolean; readonly participants: number; };
 
 export interface SpaceChannelSummary {
 	readonly id: string;
@@ -285,7 +285,7 @@ export interface IMeetingsService {
 	openLocalMeeting(id: string, source?: unknown): Promise<void>;
 	openChannelMeeting(ref: MeetingReference, title: string, channelName: string, source?: unknown): Promise<void>;
 	openActiveMeeting(): Promise<void>;
-	startLocalMeeting(title?: string, targetWindow?: Window & typeof globalThis, autoRecord?: boolean): Promise<LocalMeeting>;
+	startLocalMeeting(title?: string): Promise<LocalMeeting>;
 	startOrJoinCall(deployment: CallDeployment, channelId?: string): Promise<void>;
 	joinChannelCall(channelId: string): Promise<void>;
 	createCallInvite(): Promise<CallInvitation>;

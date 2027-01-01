@@ -101,8 +101,8 @@ export class MeetingsService extends Disposable implements IMeetingsService {
 				searchableText: [entry.info.title, entry.info.host, entry.channelName, entry.spaceName].join(' ').toLocaleLowerCase(),
 			}));
 			return [...locals, ...remote].sort((a, b) => {
-				const aLive = a.kind === 'local' ? a.state !== 'ended' : a.info.state !== 'ended';
-				const bLive = b.kind === 'local' ? b.state !== 'ended' : b.info.state !== 'ended';
+				const aLive = a.kind === 'local' ? a.state === 'recording' : a.info.state !== 'ended';
+				const bLive = b.kind === 'local' ? b.state === 'recording' : b.info.state !== 'ended';
 				if (aLive !== bLive) return aLive ? -1 : 1;
 				const aTime = a.kind === 'local' ? a.startedAt : a.info.startedAt;
 				const bTime = b.kind === 'local' ? b.startedAt : b.info.startedAt;
@@ -114,7 +114,7 @@ export class MeetingsService extends Disposable implements IMeetingsService {
 			const recordingId = this.localMeetings.activeRecordingId.read(reader);
 			if (recordingId) {
 				const meeting = this.localMeetings.meetings.read(reader).find(m => m.id === recordingId);
-				if (meeting && meeting.state !== 'ended') {
+				if (meeting && meeting.state === 'recording') {
 					return {
 						kind: 'local',
 						id: meeting.id,
@@ -137,6 +137,8 @@ export class MeetingsService extends Disposable implements IMeetingsService {
 						: localize('meetings.call.activeTitle', 'Active Call'),
 					state: state.connection,
 					muted: state.muted,
+					microphoneAllowed: state.microphoneAllowed,
+					screenSharing: state.screenSharing,
 					participants: state.participants.length,
 				};
 			}
@@ -299,12 +301,9 @@ export class MeetingsService extends Disposable implements IMeetingsService {
 		}
 	}
 
-	async startLocalMeeting(title?: string, targetWindow?: Window & typeof globalThis, autoRecord = false): Promise<LocalMeeting> {
+	async startLocalMeeting(title?: string): Promise<LocalMeeting> {
 		const meeting = this.localMeetings.create(title);
 		await this.openLocalMeeting(meeting.id);
-		if (autoRecord && targetWindow && this.localMeetings.canRecordAudio) {
-			void this.localMeetings.startRecording(meeting.id, targetWindow);
-		}
 		return meeting;
 	}
 
@@ -392,7 +391,7 @@ export class MeetingsService extends Disposable implements IMeetingsService {
 		if (active.kind === 'local') {
 			if (active.state === 'recording') await this.localMeetings.pauseRecording(active.id);
 			else await this.localMeetings.resumeRecording(active.id, targetWindow);
-		} else if (this.calls?.state) {
+		} else if (this.calls?.state && this.calls.state.connection === 'connected' && this.calls.state.microphoneAllowed) {
 			await this.calls.mute(!this.calls.state.muted);
 		}
 	}

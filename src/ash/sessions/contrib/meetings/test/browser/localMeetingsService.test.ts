@@ -148,7 +148,7 @@ suite('LocalMeetingsService', () => {
 		using local = services.createInstance(LocalMeetingsService);
 		const created = local.create('Weekly Sync');
 		assert.equal(created.title, 'Weekly Sync');
-		assert.equal(created.state, 'paused');
+		assert.equal(created.state, 'idle');
 
 		await local.startRecording(created.id, globalThis as unknown as Window & typeof globalThis);
 		assert.equal(local.activeRecordingId.get(), created.id);
@@ -197,7 +197,7 @@ suite('LocalMeetingsService', () => {
 		assert.equal(local.get(created.id), undefined);
 	});
 
-	test('recovers an interrupted recording to paused state on reload', () => {
+	test('recovers an interrupted recording to paused and normalizes legacy unrecorded drafts to idle', () => {
 		using storage = new InMemoryStorageService();
 		using configuration = new WorkbenchConfigurationService();
 		storage.store('sessions.meetings.local.v1', JSON.stringify([{
@@ -212,12 +212,77 @@ suite('LocalMeetingsService', () => {
 			gaps: [],
 			claims: [],
 			notes: '',
+		}, {
+			id: 'm2',
+			title: 'Legacy Unrecorded',
+			host: 'You',
+			createdAt: 2000,
+			startedAt: 2000,
+			endedAt: 0,
+			state: 'paused',
+			segments: [],
+			gaps: [],
+			claims: [],
+			notes: '',
 		}]), StorageScope.PROFILE, StorageTarget.MACHINE);
 		using services = new InstantiationService();
 		services.registerInstance(IStorageService, storage);
 		services.registerInstance(IConfigurationService, configuration);
 		using local = services.createInstance(LocalMeetingsService);
 		assert.equal(local.get('m1')?.state, 'paused');
+		assert.equal(local.get('m2')?.state, 'idle');
+	});
+
+	test('startLocalMeeting opens an idle meeting without auto-recording and reverts failed first capture to idle', async () => {
+		using storage = new InMemoryStorageService();
+		using configuration = new WorkbenchConfigurationService();
+		using contexts = new ContextKeyService();
+		let startCalls = 0;
+		const speech = createMockSpeech();
+		const failingSpeech: IChatSpeechToTextService = {
+			...speech.service,
+			async start() {
+				startCalls += 1;
+				throw new Error('Microphone permission denied');
+			},
+		};
+		const customViews: Partial<ICustomViewService> = {
+			_serviceBrand: undefined,
+			activeCustomView: observableValue('activeCustomView', undefined),
+			activeCustomViewOpen: observableValue('activeCustomViewOpen', undefined),
+			showCustomView() { },
+			hideCustomView() { },
+		};
+		const commands: Partial<ICommandService> = {
+			_serviceBrand: undefined,
+			async executeCommand<T = unknown>(): Promise<T> { return undefined as T; },
+		};
+		using services = new InstantiationService();
+		services.registerInstance(IStorageService, storage);
+		services.registerInstance(IConfigurationService, configuration);
+		services.registerInstance(IContextKeyService, contexts);
+		services.registerInstance(IChatSpeechToTextService, failingSpeech);
+		services.registerInstance(ICustomViewService, customViews as ICustomViewService);
+		services.registerInstance(ICommandService, commands as ICommandService);
+		using local = services.createInstance(LocalMeetingsService);
+		services.registerInstance(ILocalMeetingsService, local);
+		using meetings = services.createInstance(MeetingsService);
+
+		try {
+			assert.equal(local.canRecordAudio, true);
+			const created = await meetings.startLocalMeeting('Planning');
+			assert.equal(created.state, 'idle');
+			assert.equal(startCalls, 0);
+			assert.equal(local.activeRecordingId.get(), undefined);
+			assert.equal(meetings.activeMeeting.get(), undefined);
+
+			await local.startRecording(created.id, globalThis as unknown as Window & typeof globalThis);
+			assert.equal(startCalls, 1);
+			assert.equal(local.get(created.id)?.state, 'idle');
+			assert.equal(local.recordingError.get(), 'Microphone permission denied');
+		} finally {
+			speech.dispose();
+		}
 	});
 
 	test('MeetingsService joins Space channel calls directly and creates standalone room invites', async () => {
@@ -228,6 +293,7 @@ suite('LocalMeetingsService', () => {
 		const channelChanged = new Emitter<void>();
 		using _emitters = toDisposable(() => { callChanged.dispose(); channelChanged.dispose(); });
 		const startedDeployments: CallDeployment[] = [];
+		const muteCalls: boolean[] = [];
 		const executedCommands: string[] = [];
 		let callState: CallState | undefined;
 		const key = 'b'.repeat(64);
@@ -255,6 +321,13 @@ suite('LocalMeetingsService', () => {
 					error: null,
 				};
 				callChanged.fire();
+			},
+			async mute(muted) {
+				muteCalls.push(muted);
+				if (callState) {
+					callState = { ...callState, muted };
+					callChanged.fire();
+				}
 			},
 			async invite() {
 				return { url: 'https://collab.example.com', credential: 'c'.repeat(64) };
@@ -321,6 +394,23 @@ suite('LocalMeetingsService', () => {
 		assert.deepEqual(startedDeployments[0], { type: 'invitation', url: 'https://collab.example.com', credential: key });
 		assert.equal(meetings.selected.get()?.kind, 'liveCall');
 		assert.equal(executedCommands.length, 1);
+		const activeBefore = meetings.activeMeeting.get();
+		assert.equal(activeBefore?.kind, 'channel');
+		if (activeBefore?.kind === 'channel') {
+			assert.equal(activeBefore.muted, true);
+			assert.equal(activeBefore.microphoneAllowed, true);
+		}
+		await meetings.toggleActivePauseOrMute(globalThis as unknown as Window & typeof globalThis);
+		assert.deepEqual(muteCalls, [false]);
+		const activeAfter = meetings.activeMeeting.get();
+		assert.equal(activeAfter?.kind, 'channel');
+		if (activeAfter?.kind === 'channel') {
+			assert.equal(activeAfter.muted, false);
+		}
+		callState = { ...callState!, microphoneAllowed: false };
+		callChanged.fire();
+		await meetings.toggleActivePauseOrMute(globalThis as unknown as Window & typeof globalThis);
+		assert.deepEqual(muteCalls, [false]);
 		await assert.rejects(() => meetings.createCallInvite(), /Channel calls inherit Space membership/);
 
 		await calls.leave!();

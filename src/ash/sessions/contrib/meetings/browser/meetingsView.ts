@@ -30,8 +30,6 @@ import {
 import { MeetingRoomActions } from './meetingRoomActions.js';
 import './media/meetingsView.css';
 
-type ScopeFilter = 'all' | 'local' | 'channels';
-
 export const meetingsFocusedContext = 'sessionsMeetingsFocused';
 
 function isToday(timestamp: number): boolean {
@@ -46,16 +44,13 @@ export class MeetingsView extends AbstractCustomView {
 	readonly title = constObservable(localize('meetings.title', 'Meetings'));
 	private readonly listDisposables = this._register(new DisposableStore());
 	private readonly liveDisposables = this._register(new DisposableStore());
-	private readonly filterDisposables = this._register(new DisposableStore());
 	private readonly query = observableValue(this, '');
-	private readonly scope = observableValue<ScopeFilter>(this, 'all');
 	private readonly shortDate = new Intl.DateTimeFormat(getNLSLanguage(), { month: 'short', day: 'numeric' });
 	private readonly timeFormat = new Intl.DateTimeFormat(getNLSLanguage(), { hour: '2-digit', minute: '2-digit' });
 	private readonly roomActions: MeetingRoomActions;
 
 	private root!: HTMLElement;
 	private search!: InputBox;
-	private filterBar!: HTMLElement;
 	private liveBanner!: HTMLElement;
 	private statusLine!: HTMLElement;
 	private listHost!: HTMLElement;
@@ -94,11 +89,6 @@ export class MeetingsView extends AbstractCustomView {
 		});
 		this.liveBanner.hidden = true;
 
-		this.filterBar = h(document, 'div', {
-			className: 'ash-meetings-filters',
-			attributes: { role: 'group', 'aria-label': localize('meetings.filterScope', 'Filter meetings') },
-		});
-
 		this.statusLine = h(document, 'div', {
 			className: 'ash-meetings-status',
 			attributes: { role: 'status', 'aria-live': 'polite' },
@@ -109,7 +99,7 @@ export class MeetingsView extends AbstractCustomView {
 
 		this.emptyState = this.buildEmptyState(document);
 
-		column.append(this.liveBanner, this.filterBar, this.statusLine, this.listHost, this.emptyState);
+		column.append(this.liveBanner, this.statusLine, this.listHost, this.emptyState);
 
 		this._register(autorun(reader => {
 			const active = this.meetings.activeMeeting.read(reader);
@@ -121,9 +111,7 @@ export class MeetingsView extends AbstractCustomView {
 			const loading = this.meetings.loadingChannels.read(reader);
 			const error = this.meetings.channelError.read(reader);
 			const filter = this.query.read(reader);
-			const scope = this.scope.read(reader);
-			this.renderFilters(scope);
-			this.renderEntries(entries, filter, scope, loading, error);
+			this.renderEntries(entries, filter, loading, error);
 		}));
 
 		if (this.meetings.hasSpace) {
@@ -181,7 +169,7 @@ export class MeetingsView extends AbstractCustomView {
 			icon: Lxicon.addLarge,
 		}));
 		this._register(create.onDidClick(() => void this.runAction(async () => {
-			await this.meetings.startLocalMeeting(undefined, getWindow(this.root), this.localMeetings.canRecordAudio);
+			await this.meetings.startLocalMeeting();
 		})));
 
 		const more = this._register(new Button(actions, {
@@ -237,16 +225,16 @@ export class MeetingsView extends AbstractCustomView {
 		const iconWrap = h(document, 'div', { className: 'ash-meetings-empty-icon', attributes: { 'aria-hidden': 'true' } });
 		appendIcon(Lxicon.calendarLarge, iconWrap);
 		const heading = h(document, 'h2', {}, localize('meetings.emptyTitle', 'No meetings yet'));
-		const description = h(document, 'p', {}, localize('meetings.emptyDescription', 'Start a local meeting to capture live transcription, AI minutes, and follow-up Ash tasks.'));
+		const description = h(document, 'p', {}, localize('meetings.emptyDescription', 'Start a meeting to collaborate live, share your screen, capture transcripts, and generate AI minutes.'));
 		const buttons = h(document, 'div', { className: 'ash-meetings-empty-actions' });
 		const start = this._register(new Button(buttons, {
 			...defaultButtonStyles,
 			presentation: 'primary',
-			label: localize('meetings.startLocal', 'Start Local Meeting'),
-			icon: Lxicon.mic,
+			label: localize('meetings.new', 'New Meeting'),
+			icon: Lxicon.addLarge,
 		}));
 		this._register(start.onDidClick(() => void this.runAction(async () => {
-			await this.meetings.startLocalMeeting(undefined, getWindow(this.root), this.localMeetings.canRecordAudio);
+			await this.meetings.startLocalMeeting();
 		})));
 		if (this.meetings.canCall) {
 			const join = this._register(new Button(buttons, {
@@ -262,32 +250,6 @@ export class MeetingsView extends AbstractCustomView {
 		return container;
 	}
 
-	private renderFilters(current: ScopeFilter): void {
-		this.filterDisposables.clear();
-		this.filterBar.replaceChildren();
-		const hasSpace = this.meetings.hasSpace;
-		this.filterBar.hidden = !hasSpace;
-		if (!hasSpace) {
-			if (current !== 'all') this.scope.set('all', undefined);
-			return;
-		}
-		const options: readonly [ScopeFilter, string][] = [
-			['all', localize('meetings.scope.all', 'All')],
-			['local', localize('meetings.scope.local', 'Local')],
-			['channels', localize('meetings.scope.channels', 'Space channels')],
-		];
-		for (const [value, label] of options) {
-			const button = this.filterDisposables.add(new Button(this.filterBar, {
-				...defaultButtonStyles,
-				presentation: current === value ? 'secondary' : 'quiet',
-				label,
-			}));
-			button.element.setAttribute('aria-pressed', String(current === value));
-			button.element.classList.toggle('active', current === value);
-			this.filterDisposables.add(button.onDidClick(() => this.scope.set(value, undefined)));
-		}
-	}
-
 	private renderLiveBanner(active: ActiveMeetingSummary | undefined): void {
 		this.liveDisposables.clear();
 		if (this.liveTimer) {
@@ -296,11 +258,15 @@ export class MeetingsView extends AbstractCustomView {
 		}
 		this.liveBanner.replaceChildren();
 		this.liveBanner.hidden = !active;
+		this.liveBanner.classList.toggle('in-call', active?.kind === 'channel');
 		if (!active) return;
 
 		const document = this.root.ownerDocument;
+		const dotClass = active.kind === 'local'
+			? (active.state === 'paused' ? 'ash-meetings-live-dot paused' : 'ash-meetings-live-dot')
+			: (active.state === 'connected' && active.microphoneAllowed && !active.muted ? 'ash-meetings-live-dot live-mic' : 'ash-meetings-live-dot paused');
 		const dot = h(document, 'span', {
-			className: active.kind === 'local' && active.state === 'paused' ? 'ash-meetings-live-dot paused' : 'ash-meetings-live-dot',
+			className: dotClass,
 			attributes: { 'aria-hidden': 'true' },
 		});
 		const info = h(document, 'div', { className: 'ash-meetings-live-info' });
@@ -319,7 +285,14 @@ export class MeetingsView extends AbstractCustomView {
 					: active.state === 'reconnecting'
 						? localize('meetings.live.reconnecting', 'Reconnecting…')
 						: localize('meetings.live.connecting', 'Connecting…');
-				meta.textContent = active.muted ? `${stateText} · ${localize('meetings.live.muted', 'Muted')}` : stateText;
+				const micText = !active.microphoneAllowed
+					? localize('meetings.call.listenOnly', 'Listen only')
+					: active.muted
+						? localize('meetings.call.micOff', 'Mic muted')
+						: localize('meetings.call.micOn', 'Mic live');
+				meta.textContent = active.screenSharing
+					? `${stateText} · ${micText} · ${localize('meetings.call.sharingScreen', 'Sharing screen')}`
+					: `${stateText} · ${micText}`;
 			}
 		};
 		updateMeta();
@@ -329,15 +302,24 @@ export class MeetingsView extends AbstractCustomView {
 		info.append(title, meta);
 
 		const actions = h(document, 'div', { className: 'ash-meetings-live-actions' });
-		const toggleLabel = active.kind === 'local'
-			? (active.state === 'recording' ? localize('meetings.pause', 'Pause') : localize('meetings.resume', 'Resume'))
-			: (active.muted ? localize('meetings.unmute', 'Unmute') : localize('meetings.mute', 'Mute'));
-		const toggle = this.liveDisposables.add(new Button(actions, {
-			...defaultButtonStyles,
-			presentation: 'secondary',
-			label: toggleLabel,
-		}));
-		this.liveDisposables.add(toggle.onDidClick(() => void this.runAction(() => this.meetings.toggleActivePauseOrMute(getWindow(this.root)))));
+		if (active.kind === 'local' || active.microphoneAllowed) {
+			const toggleLabel = active.kind === 'local'
+				? (active.state === 'recording' ? localize('meetings.pause', 'Pause') : localize('meetings.resume', 'Resume'))
+				: (active.muted ? localize('meetings.unmute', 'Unmute') : localize('meetings.mute', 'Mute'));
+			const toggleAria = active.kind === 'channel'
+				? (active.muted ? localize('meetings.unmuteMic', 'Unmute microphone') : localize('meetings.muteMic', 'Mute microphone'))
+				: undefined;
+			const toggle = this.liveDisposables.add(new Button(actions, {
+				...defaultButtonStyles,
+				presentation: 'secondary',
+				label: toggleLabel,
+				ariaLabel: toggleAria,
+				icon: active.kind === 'channel' ? Lxicon.mic : undefined,
+				checked: active.kind === 'channel' ? active.muted : undefined,
+				enabled: active.kind === 'local' || active.state === 'connected',
+			}));
+			this.liveDisposables.add(toggle.onDidClick(() => void this.runAction(() => this.meetings.toggleActivePauseOrMute(getWindow(this.root)))));
+		}
 
 		const stop = this.liveDisposables.add(new Button(actions, {
 			...defaultButtonStyles,
@@ -359,7 +341,6 @@ export class MeetingsView extends AbstractCustomView {
 	private renderEntries(
 		entries: readonly MeetingEntry[],
 		query: string,
-		scope: ScopeFilter,
 		loading: boolean,
 		error: string | undefined,
 	): void {
@@ -367,8 +348,6 @@ export class MeetingsView extends AbstractCustomView {
 		this.listHost.replaceChildren();
 
 		const filtered = entries.filter(entry => {
-			if (scope === 'local' && entry.kind !== 'local') return false;
-			if (scope === 'channels' && entry.kind !== 'channel') return false;
 			if (query && !entry.searchableText.includes(query)) return false;
 			return true;
 		});
@@ -386,9 +365,7 @@ export class MeetingsView extends AbstractCustomView {
 			this.emptyState.hidden = hasEntries;
 			if (hasEntries) {
 				this.statusLine.hidden = false;
-				this.statusLine.textContent = query
-					? localize('meetings.noResults', 'No meetings match “{0}”.', this.search.value.trim())
-					: localize('meetings.noScopeResults', 'No meetings in this view yet.');
+				this.statusLine.textContent = localize('meetings.noResults', 'No meetings match “{0}”.', this.search.value.trim());
 			}
 			return;
 		}
@@ -400,7 +377,7 @@ export class MeetingsView extends AbstractCustomView {
 		const earlier: MeetingEntry[] = [];
 		for (const entry of filtered) {
 			const startedAt = entry.kind === 'local' ? entry.startedAt : entry.info.startedAt;
-			const live = entry.kind === 'local' ? entry.state !== 'ended' : entry.info.state !== 'ended';
+			const live = entry.kind === 'local' ? entry.state === 'recording' : entry.info.state !== 'ended';
 			if (live || isToday(startedAt)) today.push(entry);
 			else earlier.push(entry);
 		}
@@ -442,9 +419,7 @@ export class MeetingsView extends AbstractCustomView {
 		const endedAt = entry.kind === 'local' ? entry.endedAt : entry.info.endedAt;
 		const dateText = isToday(startedAt) ? this.timeFormat.format(new Date(startedAt)) : `${this.shortDate.format(new Date(startedAt))} · ${this.timeFormat.format(new Date(startedAt))}`;
 		const durationText = endedAt > startedAt ? formatMeetingDuration(startedAt, endedAt) : undefined;
-		const sourceText = entry.kind === 'local'
-			? localize('meetings.source.local', 'Local')
-			: `#${entry.channelName}`;
+		const sourceText = entry.kind === 'channel' ? `#${entry.channelName}` : undefined;
 		const hostText = entry.kind === 'local' ? entry.host : entry.info.host;
 		const metaText = [sourceText, dateText, durationText, hostText].filter(Boolean).join(' · ');
 		const metaEl = h(document, 'span', { className: 'ash-meeting-row-meta' }, metaText);
@@ -587,10 +562,17 @@ export class MeetingsView extends AbstractCustomView {
 	getAccessibleContent(): string {
 		const entries = this.meetings.entries.get();
 		if (!entries.length) return localize('meetings.emptyTitle', 'No meetings yet');
+		const localState = (state: 'idle' | 'recording' | 'paused' | 'ended') => state === 'recording'
+			? localize('meetings.badge.recording', 'Recording')
+			: state === 'paused'
+				? localize('meetings.badge.paused', 'Paused')
+				: state === 'idle'
+					? localize('meetings.state.ready', 'Not recording')
+					: localize('meetings.state.ended', 'Ended');
 		return [
 			localize('meetings.title', 'Meetings'),
 			...entries.map(entry => entry.kind === 'local'
-				? `${entry.title} · ${localize('meetings.source.local', 'Local')} · ${entry.state}`
+				? `${entry.title} · ${localState(entry.state)}`
 				: `${entry.info.title} · #${entry.channelName} · ${meetingStateLabel(entry.info)}`),
 		].join('\n');
 	}

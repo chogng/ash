@@ -121,6 +121,16 @@ impl MediaService {
         participant: &str,
         permissions: MediaPermissions,
     ) -> Result<JoinCredential, ServiceError> {
+        self.issue_join_named(room, participant, None, permissions)
+    }
+
+    pub fn issue_join_named(
+        &self,
+        room: &str,
+        participant: &str,
+        display_name: Option<&str>,
+        permissions: MediaPermissions,
+    ) -> Result<JoinCredential, ServiceError> {
         validate_identity(room)?;
         validate_identity(participant)?;
         let secret =
@@ -132,9 +142,13 @@ impl MediaService {
         if permissions.screen {
             sources.push("screen_share".into());
         }
-        let token = AccessToken::with_api_key(&self.api_key, secret)
+        let mut access_token = AccessToken::with_api_key(&self.api_key, secret)
             .with_ttl(JOIN_TOKEN_TTL)
-            .with_identity(participant)
+            .with_identity(participant);
+        if let Some(name) = display_name.map(str::trim).filter(|n| !n.is_empty()) {
+            access_token = access_token.with_name(name);
+        }
+        let token = access_token
             .with_grants(VideoGrants {
                 room_join: true,
                 room: room.into(),

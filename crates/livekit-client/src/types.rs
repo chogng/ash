@@ -1,5 +1,6 @@
 use serde::Deserialize;
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -68,6 +69,8 @@ pub struct MediaStats {
 pub enum MediaEvent {
     Connected {
         participant_ids: Vec<String>,
+        #[serde(default)]
+        participant_names: BTreeMap<String, String>,
     },
     Audio(AudioFrame),
     Video(ScreenFrame),
@@ -80,6 +83,8 @@ pub enum MediaEvent {
     },
     ParticipantJoined {
         participant_id: String,
+        #[serde(default)]
+        name: Option<String>,
     },
     ParticipantLeft {
         participant_id: String,

@@ -259,7 +259,8 @@ export class CallWidget extends Disposable {
 		const document = this.element.ownerDocument;
 		this.participantsDomNode.replaceChildren(...people.map((person, index) => {
 			const item = h(document, 'li');
-			item.textContent = person.id.startsWith('meeting-') ? localize('meeting.assistant', 'Meeting assistant · listen only') : person.muted ? localize('call.participantMuted', 'Participant {0} · microphone off', index + 1) : localize('call.participant', 'Participant {0}', index + 1);
+			const name = person.name?.trim() || localize('call.participant', 'Participant {0}', index + 1);
+			item.textContent = person.id.startsWith('meeting-') ? localize('meeting.assistant', 'Meeting assistant · listen only') : person.muted ? localize('call.participantMuted', '{0} · microphone off', name) : name;
 			return item;
 		}));
 	}
@@ -336,7 +337,8 @@ export class CallWidget extends Disposable {
 				this.screens.set(frame.trackId, screen);
 			}
 			const index = this.calls.state?.participants.findIndex(person => person.id === frame.participantId) ?? -1;
-			screen.update(frame, index < 0 ? localize('call.screen', 'Shared screen') : localize('call.participantScreen', 'Participant {0} shared screen', index + 1));
+			const person = index < 0 ? undefined : this.calls.state?.participants[index];
+			screen.update(frame, index < 0 ? localize('call.screen', 'Shared screen') : localize('call.participantScreen', '{0} shared screen', person?.name?.trim() || localize('call.participant', 'Participant {0}', index + 1)));
 		}
 		const status = this.calls.screenError ?? (this.calls.state?.screenSharing ? localize('call.sharing', 'You are sharing your screen.') : frames.length ? localize('call.screenCount', '{0} shared screens.', frames.length) : '');
 		if (this.screenStatusDomNode.textContent !== status) { this.screenStatusDomNode.textContent = status; }

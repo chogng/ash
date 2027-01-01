@@ -54,6 +54,15 @@
 	flex-wrap: wrap;
 }
 
+.ash-meetings-live.in-call {
+	background: color-mix(
+		in srgb,
+		var(--ash-foreground) 4%,
+		var(--ash-editor-background)
+	);
+	border-color: var(--ash-contrastBorder, var(--ash-border));
+}
+
 .ash-meetings-live-dot {
 	width: 10px;
 	height: 10px;
@@ -64,6 +73,10 @@
 
 .ash-meetings-live-dot.paused {
 	background: var(--ash-description-foreground);
+}
+
+.ash-meetings-live-dot.live-mic {
+	background: var(--ash-charts-green);
 }
 
 .ash-meetings-live-info {
@@ -94,13 +107,6 @@
 	align-items: center;
 	gap: var(--ash-spacing-size80);
 	flex-shrink: 0;
-}
-
-.ash-meetings-filters {
-	display: flex;
-	align-items: center;
-	gap: var(--ash-spacing-size40);
-	margin-block-end: var(--ash-spacing-size120);
 }
 
 .ash-meetings-status {

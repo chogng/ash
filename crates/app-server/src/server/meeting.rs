@@ -278,7 +278,7 @@ impl Capture {
                     .retain(|id, _| self.publishers.get(id) != Some(&participant_id));
                 return Ok(true);
             }
-            Some(MediaEvent::ParticipantJoined { participant_id })
+            Some(MediaEvent::ParticipantJoined { participant_id, .. })
                 if !self.publishers.values().any(|id| id == &participant_id) =>
             {
                 self.clear();

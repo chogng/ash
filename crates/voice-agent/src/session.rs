@@ -154,11 +154,11 @@ impl VoiceAgent {
                 },
                 event = self.room.next_event() => match event {
                     Some(MediaEvent::Audio(frame)) => self.audio.push_input(frame)?,
-                    Some(MediaEvent::Connected { participant_ids }) => {
+                    Some(MediaEvent::Connected { participant_ids, .. }) => {
                         humans = participant_ids.into_iter().filter(|id| self.audio.is_human(id)).collect();
                         if humans.is_empty() { return Ok(()); }
                     }
-                    Some(MediaEvent::ParticipantJoined { participant_id }) => {
+                    Some(MediaEvent::ParticipantJoined { participant_id, .. }) => {
                         if self.audio.is_human(&participant_id) { humans.insert(participant_id); }
                     }
                     Some(MediaEvent::Disconnected) | None => return Err(livekit_client::MediaError::Connection.into()),

@@ -135,7 +135,7 @@ test('Channel calls connect two Desktop profiles and apply live membership chang
 				}
 			}
 			await expect(speaker.getByRole('status')).toHaveText('Connected · Microphone on');
-			await expect(receiver.getByRole('listitem').filter({ hasText: /^Participant \d+$/ })).toHaveCount(1);
+			await expect(receiver.getByRole('listitem').filter({ hasText: /^(?:Alice|Bob|Participant \d+)$/ })).toHaveCount(1);
 			await speaker.getByRole('button', { name: 'Mute microphone', exact: true }).click();
 			await expect(receiver.getByRole('listitem').filter({ hasText: /microphone off/ })).toHaveCount(1);
 		}

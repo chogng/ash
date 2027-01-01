@@ -42,6 +42,9 @@ pub enum MediaState {
 pub struct CallMember {
     pub id: String,
     pub role: CallRole,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub name: Option<String>,
 }
 
 /// A shared document reference. Its room independently authorizes document access.
@@ -148,6 +151,9 @@ pub enum CallConnection {
 #[serde(rename_all = "camelCase")]
 pub struct CallParticipant {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub name: Option<String>,
     pub tracks: Vec<String>,
     pub muted: bool,
 }

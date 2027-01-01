@@ -2,33 +2,41 @@ import { addDisposableListener, getWindow, h, type IDimension } from '../../../.
 import { status as announceStatus } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
+import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import { Separator, type IAction } from '../../../../base/common/actions.js';
+import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
-import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
+import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
-import { ICallService, type MeetingGap, type MeetingNote, type MeetingSegment } from '../../../../platform/call/common/callService.js';
+import { ScreenVideo } from '../../../../platform/call/browser/screenVideo.js';
+import { ICallService, type CallDocument, type MeetingGap, type MeetingNote, type MeetingSegment, type ScreenFrame } from '../../../../platform/call/common/callService.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
-import { IChannelService } from '../../../../platform/collab/common/channelService.js';
+import { IChannelService, type ChannelMessage, type ChannelRole } from '../../../../platform/collab/common/channelService.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { MoveEditorToNewWindowCommandId } from '../../../../workbench/browser/parts/editor/editorActions.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
-import { CallWidget } from '../../../../workbench/contrib/call/browser/callWidget.js';
-import { transcriptScroll } from '../../../../workbench/contrib/call/browser/meetingWidget.js';
+import { MeetingWidget, transcriptScroll } from '../../../../workbench/contrib/call/browser/meetingWidget.js';
 import { MeetingDocument } from '../../../../workbench/contrib/collab/browser/meetingEditor.js';
 import { MeetingTasks, workspaceLabel, type MeetingWorkspace } from '../../../../workbench/contrib/collab/browser/meetingTasks.js';
+import { DocumentTypes, isCollabEditor } from '../../../../workbench/services/documentEditor/common/documentTypes.js';
+import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
+import { createMeetingAction, MeetingFloatingToolbar } from './meetingFloatingToolbar.js';
 import {
 	formatMeetingDuration,
 	formatMeetingTime,
@@ -45,6 +53,7 @@ import { meetingsFocusedContext } from './meetingsView.js';
 import './media/meetingWorkspace.css';
 
 type SideTab = 'transcript' | 'ask' | 'details';
+type CallDrawer = 'participants' | 'chat' | 'transcript';
 
 interface TaskDraft {
 	readonly claimId: string;
@@ -157,6 +166,9 @@ class LocalMeetingWorkspace extends Disposable {
 	private readonly tasks: MeetingTasks;
 	private readonly roomActions: MeetingRoomActions;
 	private readonly doc: Document;
+	private readonly contentHost: HTMLElement;
+	private readonly floatingToolbar: MeetingFloatingToolbar;
+	private lastToolbarKey = '';
 	private sideTab: SideTab = 'transcript';
 	private selectedSequence: number | undefined;
 	private editingTitle = false;
@@ -193,6 +205,9 @@ class LocalMeetingWorkspace extends Disposable {
 		this.doc = root.ownerDocument;
 		this.tasks = new MeetingTasks(instantiation, localMeetingReference(meetingId));
 		this.roomActions = instantiation.createInstance(MeetingRoomActions);
+		this.contentHost = h(this.doc, 'div', { className: 'ash-meeting-workspace-content' });
+		this.root.append(this.contentHost);
+		this.floatingToolbar = this._register(instantiation.createInstance(MeetingFloatingToolbar, this.root));
 
 		this._register(autorun(reader => {
 			this.localMeetings.meetings.read(reader);
@@ -225,7 +240,7 @@ class LocalMeetingWorkspace extends Disposable {
 	override dispose(): void {
 		this.cancelOperations();
 		if (this.liveTimer) clearInterval(this.liveTimer);
-		this.root.replaceChildren();
+		this.contentHost.remove();
 		super.dispose();
 	}
 
@@ -350,21 +365,23 @@ class LocalMeetingWorkspace extends Disposable {
 		const meeting = this.meeting;
 		if (!meeting) {
 			this.controls.clear();
+			this.floatingToolbar.setHidden(true);
 			const empty = h(doc, 'div', { className: 'ash-meeting-missing' },
 				h(doc, 'p', { attributes: { role: 'status' } }, localize('meetings.local.notFound', 'This meeting is no longer available.')));
 			this.button(empty, localize('meetings.backToList', 'Back to Meetings'), () => this.meetings.openCatalog(), { presentation: 'secondary', icon: Lxicon.chevronLeftLarge });
-			this.root.replaceChildren(empty);
+			this.contentHost.replaceChildren(empty);
 			return;
 		}
+		this.floatingToolbar.setHidden(false);
 
 		// Preserve active text input focus & scroll positions across reactive updates.
 		const activeEl = doc.activeElement;
 		const activeKey = activeEl instanceof HTMLElement ? activeEl.dataset.focusKey : undefined;
 		const selection = (activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement)
 			? [activeEl.selectionStart, activeEl.selectionEnd] as const : undefined;
-		const transcriptHost = this.root.querySelector<HTMLElement>('.ash-meeting-transcript-scroll');
+		const transcriptHost = this.contentHost.querySelector<HTMLElement>('.ash-meeting-transcript-scroll');
 		const restoreScroll = transcriptScroll(transcriptHost, !!transcriptHost && meeting.state === 'recording');
-		const mainScrollTop = this.root.querySelector<HTMLElement>('.ash-meeting-main-pane')?.scrollTop ?? 0;
+		const mainScrollTop = this.contentHost.querySelector<HTMLElement>('.ash-meeting-main-pane')?.scrollTop ?? 0;
 
 		this.controls.clear();
 
@@ -402,7 +419,7 @@ class LocalMeetingWorkspace extends Disposable {
 				this.editingTitle = true;
 				this.titleDraft = meeting.title;
 				this.render();
-				this.root.querySelector<HTMLInputElement>('[data-focus-key="title-input"]')?.focus();
+				this.contentHost.querySelector<HTMLInputElement>('[data-focus-key="title-input"]')?.focus();
 			}, { presentation: 'quiet', icon: Lxicon.edit, iconOnly: true });
 			titleBlock.append(titleRow);
 		}
@@ -413,10 +430,11 @@ class LocalMeetingWorkspace extends Disposable {
 				? localize('meetings.state.recording', 'Recording · {0}', formatMeetingTime(Math.max(0, Date.now() - meeting.startedAt)))
 				: meeting.state === 'paused'
 					? localize('meetings.state.paused', 'Paused')
-					: localize('meetings.state.ended', 'Ended');
+					: meeting.state === 'idle'
+						? localize('meetings.state.ready', 'Not recording')
+						: localize('meetings.state.ended', 'Ended');
 			const duration = meeting.endedAt > meeting.startedAt ? formatMeetingDuration(meeting.startedAt, meeting.endedAt) : undefined;
 			metaEl.textContent = [
-				localize('meetings.source.local', 'Local'),
 				new Date(meeting.startedAt).toLocaleString(),
 				duration,
 				stateLabel,
@@ -430,38 +448,6 @@ class LocalMeetingWorkspace extends Disposable {
 		headerLeft.append(titleBlock);
 
 		const headerActions = h(doc, 'div', { className: 'ash-meeting-workspace-actions' });
-		const win = getWindow(this.root);
-		if (meeting.state === 'recording') {
-			this.button(headerActions, localize('meetings.pause', 'Pause'), () => this.localMeetings.pauseRecording(meeting.id), { presentation: 'secondary', icon: Lxicon.clockPause });
-			this.button(headerActions, localize('meetings.endMeeting', 'End Meeting'), () => this.localMeetings.stopRecording(meeting.id), { presentation: 'primary' });
-		} else if (meeting.state === 'paused') {
-			this.button(headerActions, meeting.segments.length ? localize('meetings.resumeRecording', 'Resume Recording') : localize('meetings.startRecording', 'Record'),
-				() => this.localMeetings.startRecording(meeting.id, win), { presentation: 'primary', icon: Lxicon.mic });
-			this.button(headerActions, localize('meetings.endMeeting', 'End Meeting'), () => this.localMeetings.stopRecording(meeting.id), { presentation: 'secondary' });
-		} else {
-			this.button(headerActions, localize('meetings.continueRecording', 'Continue Recording'), () => this.localMeetings.resumeRecording(meeting.id, win), { presentation: 'secondary', icon: Lxicon.mic });
-			if (meeting.segments.length && this.aiEnabled) {
-				this.button(headerActions, meeting.minutes ? localize('meeting.regenerate', 'Regenerate minutes') : localize('meeting.generate', 'Generate minutes'), () => {
-					this.fromSequence = meeting.segments[0].sequence;
-					this.throughSequence = meeting.segments[meeting.segments.length - 1].sequence;
-					this.choosingRange = true;
-					this.render();
-				}, { presentation: meeting.minutes ? 'secondary' : 'primary' });
-			}
-		}
-
-		if (this.meetings.canCall || this.meetings.canManageSpace) {
-			this.button(headerActions, localize('meetings.invite', 'Invite'), () => this.roomActions.promptInviteFromMeeting(), {
-				presentation: 'secondary',
-				icon: Lxicon.collab,
-			});
-		}
-
-		this.button(headerActions, localize('meetings.copyMarkdown', 'Copy Markdown'), () => this.exportMarkdown(meeting), {
-			presentation: 'quiet',
-			icon: Lxicon.copy,
-			iconOnly: true,
-		});
 		this.button(headerActions, localize('meetings.popout', 'Open in New Window'), () => this.commands.executeCommand(MoveEditorToNewWindowCommandId), {
 			presentation: 'quiet',
 			icon: Lxicon.openInWindow,
@@ -491,14 +477,15 @@ class LocalMeetingWorkspace extends Disposable {
 		this.renderMainPane(mainPane, meeting);
 		this.renderSidePane(sidePane, meeting);
 
-		this.root.replaceChildren(header, body);
+		this.contentHost.replaceChildren(header, body);
+		this.updateFloatingToolbar(meeting);
 
-		const nextTranscript = this.root.querySelector<HTMLElement>('.ash-meeting-transcript-scroll');
+		const nextTranscript = this.contentHost.querySelector<HTMLElement>('.ash-meeting-transcript-scroll');
 		if (nextTranscript) restoreScroll(nextTranscript);
 		mainPane.scrollTop = mainScrollTop;
 
 		if (activeKey) {
-			const restored = this.root.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(activeKey)}"]`);
+			const restored = this.contentHost.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(activeKey)}"]`);
 			if (restored) {
 				restored.focus({ preventScroll: true });
 				if (selection && (restored instanceof HTMLInputElement || restored instanceof HTMLTextAreaElement)) {
@@ -506,6 +493,63 @@ class LocalMeetingWorkspace extends Disposable {
 				}
 			}
 		}
+	}
+
+	private safeRun(run: () => void | Promise<void>): void {
+		void Promise.resolve(run()).catch(error => {
+			if (!this.isDisposed && !isCancellationError(error)) this.notifications.error(toErrorMessage(error));
+		});
+	}
+
+	private updateFloatingToolbar(meeting: LocalMeeting): void {
+		const canEnd = meeting.state === 'recording'
+			|| meeting.state === 'paused'
+			|| (meeting.state === 'idle' && (meeting.segments.length > 0 || meeting.notes.trim().length > 0 || !!meeting.minutes));
+		const key = JSON.stringify([meeting.id, meeting.state, canEnd, this.sideTab, this.meetings.canCall, this.meetings.canManageSpace]);
+		if (key === this.lastToolbarKey) return;
+		this.lastToolbarKey = key;
+
+		const win = getWindow(this.root);
+		const recordAction = meeting.state === 'recording'
+			? createMeetingAction('pause', localize('meetings.pause', 'Pause'), Lxicon.clockPause,
+				() => this.safeRun(() => this.localMeetings.pauseRecording(meeting.id)), { checked: true })
+			: meeting.state === 'paused'
+				? createMeetingAction('resume', localize('meetings.resumeRecording', 'Resume Recording'), Lxicon.mic,
+					() => this.safeRun(() => this.localMeetings.startRecording(meeting.id, win)))
+				: meeting.state === 'idle'
+					? createMeetingAction('record', localize('meetings.startRecording', 'Record'), Lxicon.mic,
+						() => this.safeRun(() => this.localMeetings.startRecording(meeting.id, win)))
+					: createMeetingAction('continue', localize('meetings.continueRecording', 'Continue Recording'), Lxicon.mic,
+						() => this.safeRun(() => this.localMeetings.resumeRecording(meeting.id, win)));
+
+		const primary: IAction[] = [recordAction];
+		if (this.meetings.canCall || this.meetings.canManageSpace) {
+			primary.push(createMeetingAction('invite', localize('meetings.invite', 'Invite'), Lxicon.collab,
+				() => this.safeRun(() => this.roomActions.promptInviteFromMeeting())));
+		}
+		primary.push(
+			new Separator(),
+			createMeetingAction('tab-transcript', localize('meeting.transcript', 'Transcript'), Lxicon.fileText,
+				() => { this.sideTab = 'transcript'; this.render(); }, { checked: this.sideTab === 'transcript', iconOnly: true }),
+			createMeetingAction('tab-ask', localize('meetings.tab.ask', 'Ask Ash'), Lxicon.chat,
+				() => { this.sideTab = 'ask'; this.render(); }, { checked: this.sideTab === 'ask', iconOnly: true }),
+			createMeetingAction('tab-details', localize('meetings.tab.details', 'Details'), Lxicon.info,
+				() => { this.sideTab = 'details'; this.render(); }, { checked: this.sideTab === 'details', iconOnly: true }),
+		);
+
+		const secondary: IAction[] = [
+			createMeetingAction('copy-markdown', localize('meetings.copyMarkdown', 'Copy Markdown'), Lxicon.copy,
+				() => this.safeRun(() => this.exportMarkdown(meeting))),
+			createMeetingAction('dictation-settings', localize('meetings.openDictationSettings', 'Dictation Settings'), Lxicon.settings,
+				() => this.safeRun(() => this.meetings.openDictationSettings())),
+		];
+
+		const trailing: IAction[] = canEnd
+			? [createMeetingAction('end', localize('meetings.endMeeting', 'End Meeting'), Lxicon.close,
+				() => this.safeRun(() => this.localMeetings.stopRecording(meeting.id)))]
+			: [];
+
+		this.floatingToolbar.setActions(primary, secondary, trailing);
 	}
 
 	private renderMainPane(parent: HTMLElement, meeting: LocalMeeting): void {
@@ -973,7 +1017,7 @@ class LocalMeetingWorkspace extends Disposable {
 			[localize('meetings.detail.storage', 'Storage'), localize('meetings.detail.localOnly', 'Saved locally in your Ash profile')],
 			[localize('meetings.detail.room', 'Room & Team'), this.meetings.hasSpace
 				? localize('meetings.detail.spaceValue', 'Team Space · {0}', this.meetings.spaceName ?? '')
-				: localize('meetings.detail.soloValue', 'Solo meeting — use Invite to open a room or invite a channel')],
+				: localize('meetings.detail.soloValue', 'Personal meeting — use Invite to open a live room or invite a channel')],
 			[localize('meetings.detail.started', 'Started'), new Date(meeting.startedAt).toLocaleString()],
 			[localize('meetings.detail.segments', 'Transcript statements'), String(meeting.segments.length)],
 			[localize('meetings.detail.transcription', 'Microphone transcription'), this.localMeetings.canRecordAudio
@@ -1076,95 +1120,150 @@ class ChannelMeetingWorkspace extends Disposable {
 	}
 }
 
+class CallSharedScreen extends Disposable {
+	readonly figure: HTMLElement;
+	private readonly imageDomNode: HTMLImageElement;
+	private readonly canvas: HTMLCanvasElement;
+	private readonly video = this._register(new MutableDisposable<ScreenVideo>());
+	private readonly captionDomNode: HTMLElement;
+	private readonly spotlightBtn: Button;
+	private readonly imageUrl = this._register(new MutableDisposable());
+	private frame: ScreenFrame | undefined;
+
+	constructor(container: HTMLElement, onToggleSpotlight: () => void) {
+		super();
+		const doc = container.ownerDocument;
+		this.figure = h(doc, 'figure', { className: 'ash-meeting-call-screen' });
+		this.imageDomNode = h(doc, 'img');
+		this.captionDomNode = h(doc, 'figcaption');
+		this.canvas = h(doc, 'canvas', { attributes: { role: 'img' }, properties: { hidden: true } });
+		const screenBar = h(doc, 'div', { className: 'ash-meeting-call-screen-bar' });
+		screenBar.append(this.captionDomNode);
+		this.spotlightBtn = this._register(new Button(screenBar, {
+			...defaultButtonStyles,
+			presentation: 'quiet',
+			iconOnly: true,
+			icon: Lxicon.screenFull,
+			label: localize('meetings.call.spotlight', 'Spotlight screen'),
+			title: localize('meetings.call.spotlight', 'Spotlight screen'),
+		}));
+		this._register(this.spotlightBtn.onDidClick(onToggleSpotlight));
+		this._register(addDisposableListener(this.imageDomNode, 'click', onToggleSpotlight));
+		this._register(addDisposableListener(this.canvas, 'click', onToggleSpotlight));
+		this.figure.append(screenBar, this.imageDomNode, this.canvas);
+		container.append(this.figure);
+		this._register(toDisposable(() => {
+			this.imageDomNode.removeAttribute('src');
+			this.figure.remove();
+		}));
+	}
+
+	setSpotlight(active: boolean): void {
+		this.figure.classList.toggle('is-spotlight', active);
+		const label = active
+			? localize('meetings.call.exitSpotlight', 'Exit spotlight')
+			: localize('meetings.call.spotlight', 'Spotlight screen');
+		this.spotlightBtn.icon = active ? Lxicon.screenNormal : Lxicon.screenFull;
+		this.spotlightBtn.label = label;
+		this.spotlightBtn.setTitle(label);
+		this.spotlightBtn.checked = active;
+	}
+
+	update(frame: ScreenFrame, label: string): void {
+		if (this.imageDomNode.alt !== label) {
+			this.imageDomNode.alt = label;
+			this.canvas.setAttribute('aria-label', label);
+			this.captionDomNode.textContent = label;
+		}
+		if (this.frame === frame) return;
+		this.frame = frame;
+		if (frame.chunks) {
+			if (!this.video.value) {
+				this.imageUrl.clear();
+				this.imageDomNode.removeAttribute('src');
+				this.imageDomNode.hidden = true;
+				this.canvas.hidden = false;
+				this.video.value = new ScreenVideo(this.canvas);
+			}
+			this.video.value.submit(frame.chunks);
+			return;
+		}
+		this.video.clear();
+		this.canvas.hidden = true;
+		this.imageDomNode.hidden = false;
+		const url = URL.createObjectURL(new Blob([frame.data], { type: 'image/jpeg' }));
+		this.imageDomNode.src = url;
+		this.imageUrl.value = toDisposable(() => URL.revokeObjectURL(url));
+	}
+}
+
 class LiveCallWorkspace extends Disposable {
-	private readonly controls = this._register(new DisposableStore());
-	private readonly barControls = this._register(new DisposableStore());
-	private readonly callWidget: CallWidget;
-	private readonly roomActions: MeetingRoomActions;
+	private readonly doc: Document;
 	private readonly calls: ICallService | undefined;
-	private readonly barActions: HTMLElement;
+	private readonly channels: IChannelService | undefined;
+	private readonly roomActions: MeetingRoomActions;
+	private readonly contentHost: HTMLElement;
+	private readonly floatingToolbar: MeetingFloatingToolbar;
+	private readonly barStatus: HTMLElement;
+	private readonly stage: HTMLElement;
+	private readonly stageNotice: HTMLElement;
+	private readonly documentsHost: HTMLElement;
+	private readonly screenHost: HTMLElement;
+	private readonly participantGrid: HTMLElement;
+	private readonly screens = this._register(new DisposableMap<string, CallSharedScreen>());
+	private readonly drawer: HTMLElement;
+	private readonly drawerTitle: HTMLElement;
+	private readonly drawerBody: HTMLElement;
+	private readonly drawerControls = this._register(new DisposableStore());
+	private readonly stageControls = this._register(new DisposableStore());
+	private readonly docControls = this._register(new DisposableStore());
+	private readonly chatPoll = this._register(new RunOnceScheduler(() => void this.syncChat(), 2500));
+	private readonly transcriptWidget: MeetingWidget | undefined;
+	private readonly transcriptHost: HTMLElement;
+	private activeDrawer: CallDrawer | undefined;
+	private renderedDrawer: CallDrawer | undefined;
+	private spotlightTrackId: string | undefined;
+	private busy = false;
+	private lastToolbarKey = '';
+	private chatMessages: ChannelMessage[] = [];
+	private chatLoadedChannelId: string | undefined;
+	private chatLogEl: HTMLElement | undefined;
+	private chatErrorEl: HTMLElement | undefined;
+	private chatReading = false;
+	private chatError = '';
+	private chatDraft = '';
 
 	constructor(
-		root: HTMLElement,
+		private readonly root: HTMLElement,
 		title: string,
 		@IMeetingsService private readonly meetings: IMeetingsService,
 		@ICommandService private readonly commands: ICommandService,
+		@IQuickInputService private readonly quickInput: IQuickInputService,
 		@INotificationService private readonly notifications: INotificationService,
+		@IEditorService private readonly editors: IEditorService,
 		@IInstantiationService instantiation: IInstantiationService,
 	) {
 		super();
-		const doc = root.ownerDocument;
+		const doc = this.doc = root.ownerDocument;
 		this.calls = instantiation.invokeFunction(accessor => accessor.getOptional(ICallService));
+		this.channels = instantiation.invokeFunction(accessor => accessor.getOptional(IChannelService));
 		this.roomActions = instantiation.createInstance(MeetingRoomActions);
-		const bar = h(doc, 'div', { className: 'ash-meeting-channel-bar' });
-		const back = this.controls.add(new Button(bar, {
+
+		this.contentHost = h(doc, 'div', { className: 'ash-meeting-workspace-content ash-meeting-call-layout' });
+		const bar = h(doc, 'header', { className: 'ash-meeting-channel-bar' });
+		const back = this._register(new Button(bar, {
 			...defaultButtonStyles,
 			presentation: 'quiet',
 			icon: Lxicon.chevronLeftLarge,
 			label: localize('meetings.back', 'Meetings'),
 		}));
-		this.controls.add(back.onDidClick(() => this.meetings.openCatalog()));
-		bar.append(h(doc, 'span', { className: 'ash-meeting-channel-crumb' }, title));
-		this.barActions = h(doc, 'div', { className: 'ash-meeting-channel-actions' });
-		bar.append(this.barActions);
-		const body = h(doc, 'div', { className: 'ash-meeting-live-call-host' });
-		root.replaceChildren(bar, body);
-		this.callWidget = this._register(instantiation.createInstance(CallWidget, body, undefined));
-		if (this.calls) {
-			this._register(this.calls.onDidChange(() => this.renderBarActions()));
-		}
-		this._register(this.meetings.onDidChange(() => this.renderBarActions()));
-		this.renderBarActions();
-	}
-
-	private renderBarActions(): void {
-		this.barControls.clear();
-		this.barActions.replaceChildren();
-		const doc = this.barActions.ownerDocument;
-		const state = this.calls?.state;
-		const active = !!state && !['ended', 'failed'].includes(state.connection);
-		if (active && state.canManage && !state.channelId) {
-			const copyInvite = this.barControls.add(new Button(this.barActions, {
-				...defaultButtonStyles,
-				presentation: 'primary',
-				icon: Lxicon.link,
-				label: localize('meetings.copyInviteLink', 'Copy Invite Link'),
-			}));
-			this.barControls.add(copyInvite.onDidClick(() => {
-				void this.roomActions.copyActiveRoomInvite().catch(error => {
-					if (!this.isDisposed && !isCancellationError(error)) this.notifications.error(toErrorMessage(error));
-				});
-			}));
-		} else if (active && state.channelId) {
-			this.barActions.append(h(doc, 'span', { className: 'ash-meeting-meta' }, localize('meetings.channelMembersJoin', 'Space members can join directly')));
-			if (this.meetings.spaceRole === 'owner') {
-				const inviteMember = this.barControls.add(new Button(this.barActions, {
-					...defaultButtonStyles,
-					presentation: 'secondary',
-					icon: Lxicon.collab,
-					label: localize('meetings.space.inviteMember', 'Invite Member…'),
-				}));
-				this.barControls.add(inviteMember.onDidClick(() => {
-					void this.roomActions.promptInviteSpaceMember().catch(error => {
-						if (!this.isDisposed && !isCancellationError(error)) this.notifications.error(toErrorMessage(error));
-					});
-				}));
-			}
-		}
-		if (this.meetings.canManageSpace) {
-			const spaceBtn = this.barControls.add(new Button(this.barActions, {
-				...defaultButtonStyles,
-				presentation: 'quiet',
-				icon: Lxicon.collab,
-				label: this.meetings.hasSpace ? (this.meetings.spaceName ?? localize('meetings.space.title', 'Team Space')) : localize('meetings.space.title', 'Team Space'),
-			}));
-			this.barControls.add(spaceBtn.onDidClick(() => {
-				void this.roomActions.promptSpaceMenu().catch(error => {
-					if (!this.isDisposed && !isCancellationError(error)) this.notifications.error(toErrorMessage(error));
-				});
-			}));
-		}
-		const popout = this.barControls.add(new Button(this.barActions, {
+		this._register(back.onDidClick(() => this.meetings.openCatalog()));
+		const titleBlock = h(doc, 'div', { className: 'ash-meeting-channel-title' });
+		titleBlock.append(h(doc, 'span', { className: 'ash-meeting-channel-crumb' }, title));
+		this.barStatus = h(doc, 'span', { className: 'ash-meeting-workspace-meta', attributes: { role: 'status' } });
+		titleBlock.append(this.barStatus);
+		bar.append(titleBlock);
+		const popout = this._register(new Button(bar, {
 			...defaultButtonStyles,
 			presentation: 'quiet',
 			icon: Lxicon.openInWindow,
@@ -1172,10 +1271,750 @@ class LiveCallWorkspace extends Disposable {
 			label: localize('meetings.popout', 'Open in New Window'),
 			title: localize('meetings.popout', 'Open in New Window'),
 		}));
-		this.barControls.add(popout.onDidClick(() => void this.commands.executeCommand(MoveEditorToNewWindowCommandId)));
+		this._register(popout.onDidClick(() => void this.commands.executeCommand(MoveEditorToNewWindowCommandId)));
+
+		const body = h(doc, 'div', { className: 'ash-meeting-call-body' });
+		this.stage = h(doc, 'section', {
+			className: 'ash-meeting-call-stage',
+			attributes: { 'aria-label': localize('meetings.call.stage', 'Meeting stage') },
+		});
+		this.stageNotice = h(doc, 'div', { className: 'ash-meeting-call-notice', attributes: { role: 'status' } });
+		this.documentsHost = h(doc, 'div', {
+			className: 'ash-meeting-call-documents',
+			attributes: { 'aria-label': localize({ bundle: 'ash.workbench', key: 'call.document.list' }, 'Documents shared in this call') },
+			properties: { hidden: true },
+		});
+		this.screenHost = h(doc, 'div', {
+			className: 'ash-meeting-call-screens',
+			attributes: { 'aria-label': localize('call.screens', 'Shared screens') },
+		});
+		this.participantGrid = h(doc, 'div', {
+			className: 'ash-meeting-call-participants',
+			attributes: { 'aria-label': localize('call.people', 'People in this call') },
+		});
+		this.stage.append(this.stageNotice, this.documentsHost, this.screenHost, this.participantGrid);
+
+		this.drawer = h(doc, 'aside', {
+			className: 'ash-meeting-call-drawer',
+			attributes: { 'aria-label': localize('meetings.call.panel', 'Meeting panel') },
+			properties: { hidden: true },
+		});
+		const drawerHead = h(doc, 'div', { className: 'ash-meeting-call-drawer-header' });
+		this.drawerTitle = h(doc, 'h2', {});
+		const closeDrawer = this._register(new Button(drawerHead, {
+			...defaultButtonStyles,
+			presentation: 'quiet',
+			iconOnly: true,
+			icon: Lxicon.close,
+			label: localize('meetings.call.closePanel', 'Close panel'),
+			title: localize('meetings.call.closePanel', 'Close panel'),
+		}));
+		this._register(closeDrawer.onDidClick(() => {
+			this.activeDrawer = undefined;
+			this.render();
+		}));
+		drawerHead.append(this.drawerTitle, closeDrawer.element);
+		this.drawerBody = h(doc, 'div', { className: 'ash-meeting-call-drawer-body' });
+		this.transcriptHost = h(doc, 'div', { className: 'ash-meeting-call-transcript-host', properties: { hidden: true } });
+		if (this.calls?.meeting) {
+			this.transcriptWidget = this._register(new MeetingWidget(doc, this.calls));
+			this.transcriptHost.append(this.transcriptWidget.element);
+		}
+		this.drawer.append(drawerHead, this.drawerBody, this.transcriptHost);
+
+		body.append(this.stage, this.drawer);
+		this.contentHost.append(bar, body);
+		this.root.append(this.contentHost);
+		this.floatingToolbar = this._register(instantiation.createInstance(MeetingFloatingToolbar, this.root));
+
+		if (this.calls) {
+			this._register(this.calls.onDidChange(() => this.render()));
+			this._register(this.calls.onDidChangeScreens(() => this.renderScreens()));
+		}
+		if (this.channels) {
+			this._register(this.channels.onDidChange(() => {
+				if (this.activeDrawer === 'participants') {
+					this.renderDrawer(true);
+				}
+			}));
+		}
+		this._register(this.meetings.onDidChange(() => this.render()));
+		this.render();
+	}
+
+	private safeRun(run: () => void | Promise<unknown>): void {
+		void Promise.resolve(run()).catch(error => {
+			if (!this.isDisposed && !isCancellationError(error)) this.notifications.error(toErrorMessage(error));
+		});
+	}
+
+	private runControl(run: () => Promise<unknown>): void {
+		if (this.busy || this.isDisposed) return;
+		this.busy = true;
+		this.syncBusyControls();
+		void run().catch(error => {
+			if (!this.isDisposed && !isCancellationError(error)) this.notifications.error(toErrorMessage(error));
+		}).finally(() => {
+			this.busy = false;
+			if (!this.isDisposed) {
+				this.syncBusyControls();
+			}
+		});
+	}
+
+	private syncBusyControls(): void {
+		const state = this.calls?.state;
+		const active = !!state && !['ended', 'failed'].includes(state.connection);
+		this.renderDocuments(state, active);
+		this.renderStage(state, active);
+		this.renderToolbar(state, active);
+	}
+
+	private toggleDrawer(next: CallDrawer): void {
+		this.activeDrawer = this.activeDrawer === next ? undefined : next;
+		this.render();
+	}
+
+	private toggleSpotlight(trackId: string): void {
+		this.spotlightTrackId = this.spotlightTrackId === trackId ? undefined : trackId;
+		this.renderScreens();
+	}
+
+	private async promptShareScreen(): Promise<void> {
+		if (!this.calls) return;
+		const sources = await this.calls.screenSources();
+		if (this.isDisposed || this.calls.state?.connection !== 'connected') return;
+		if (!sources.length) {
+			throw new Error(localize('call.noSources', 'No displays or windows are available to share.'));
+		}
+		const sourceTypeLabel = (type: 'display' | 'window' | 'renderer') => type === 'display'
+			? localize('call.display', 'Display')
+			: type === 'renderer'
+				? localize('meetings.call.currentWindow', 'Current Window')
+				: localize('call.window', 'Window');
+		const picked = await this.quickInput.pick(sources.map(source => ({
+			label: source.title,
+			description: localize('call.sourceDescription', '{0}: {1} ({2} × {3})',
+				sourceTypeLabel(source.target.type),
+				source.title,
+				source.width,
+				source.height),
+			target: source.target,
+		})), {
+			title: localize('call.source', 'Display or window to share'),
+			placeHolder: localize('meetings.call.sharePlaceholder', 'Choose a display or window to share'),
+		});
+		if (!picked || this.isDisposed || this.calls.state?.connection !== 'connected') return;
+		const fpsOptions = [
+			{ label: '60 FPS', value: 60 },
+			{ label: '30 FPS', value: 30 },
+			{ label: localize('call.fpsExperimental', '120 FPS (experimental)'), value: 120 },
+		];
+		const fps = await this.quickInput.pick(fpsOptions, {
+			title: localize('call.frameRate', 'Maximum frame rate'),
+			placeHolder: localize('meetings.call.fpsPlaceholder', 'Choose frame rate (default 60 FPS)'),
+		});
+		if (!fps || this.isDisposed || this.calls.state?.connection !== 'connected') return;
+		await this.calls.shareScreen(picked.target, fps.value);
+	}
+
+	private async linkCurrentDocument(): Promise<void> {
+		if (!this.calls) return;
+		const active = this.editors.activeEditor;
+		const pane = this.editors.visibleEditorPanes.find(entry => entry.workingCopy?.resource.toString() === active?.resource.toString());
+		const document = isCollabEditor(pane) ? pane.getCollaborationDocument() : undefined;
+		if (!document) {
+			throw new Error(localize({ bundle: 'ash.workbench', key: 'call.document.startFirst' }, 'Start remote collaboration in the active document editor before linking it to this call.'));
+		}
+		await this.calls.shareDocument({ ...document, title: active?.label || document.title });
+	}
+
+	private async openDocument(document: CallDocument): Promise<void> {
+		const resource = URI.from({ scheme: 'untitled', path: `/call-document/${generateUuid()}` });
+		if (!DocumentTypes.find({ resource, contentType: document.contentType })) {
+			throw new Error(localize({ bundle: 'ash.workbench', key: 'call.document.unavailable' }, 'Enable an editor for this document format before opening it.'));
+		}
+		await this.editors.openEditor({ resource, contentType: document.contentType, label: document.title });
+		if (this.isDisposed) return;
+		const pane = this.editors.visibleEditorPanes.find(entry => entry.workingCopy?.resource.toString() === resource.toString());
+		if (!isCollabEditor(pane)) {
+			throw new Error(localize({ bundle: 'ash.workbench', key: 'call.document.unavailable' }, 'Enable an editor for this document format before opening it.'));
+		}
+		await pane.joinCollaborationDocument(document);
+	}
+
+	private render(): void {
+		const state = this.calls?.state;
+		const active = !!state && !['ended', 'failed'].includes(state.connection);
+		if (state) {
+			if (active) {
+				const stateText = state.connection === 'connected'
+					? localize('meetings.live.connected', 'In call · {0} participants', state.participants.length)
+					: state.connection === 'reconnecting'
+						? localize('meetings.live.reconnecting', 'Reconnecting…')
+						: localize('meetings.live.connecting', 'Connecting…');
+				const micText = !state.microphoneAllowed
+					? localize('meetings.call.listenOnly', 'Listen only')
+					: state.muted
+						? localize('meetings.call.micOff', 'Mic muted')
+						: localize('meetings.call.micOn', 'Mic live');
+				this.barStatus.textContent = state.screenSharing
+					? `${stateText} · ${micText} · ${localize('meetings.call.sharingScreen', 'Sharing screen')}`
+					: `${stateText} · ${micText}`;
+				this.barStatus.hidden = false;
+			} else {
+				this.barStatus.textContent = state.connection === 'failed'
+					? localize('call.connectionFailed', 'Connection failed')
+					: localize('call.ended', 'Call ended');
+				this.barStatus.hidden = false;
+			}
+		} else {
+			this.barStatus.textContent = '';
+			this.barStatus.hidden = true;
+		}
+
+		this.renderScreens();
+		this.renderDocuments(state, active);
+		this.renderStage(state, active);
+		if (this.activeDrawer === 'chat' && !(state?.channelId && this.channels?.space)) {
+			this.activeDrawer = undefined;
+		}
+		if (this.activeDrawer === 'transcript' && !(state?.channelId && this.calls?.meeting)) {
+			this.activeDrawer = undefined;
+		}
+		if (this.activeDrawer !== this.renderedDrawer || this.activeDrawer === 'participants') {
+			this.renderDrawer(false);
+		}
+		this.renderToolbar(state, active);
+	}
+
+	private renderDocuments(state: NonNullable<ICallService['state']> | undefined, active: boolean): void {
+		this.docControls.clear();
+		this.documentsHost.replaceChildren();
+		const documents = active && state ? state.documents : [];
+		if (!documents.length) {
+			this.documentsHost.hidden = true;
+			return;
+		}
+		const doc = this.doc;
+		this.documentsHost.hidden = false;
+		const connected = state!.connection === 'connected';
+		for (const document of documents) {
+			const chip = h(doc, 'div', { className: 'ash-meeting-call-document-chip' });
+			chip.append(h(doc, 'span', { className: 'ash-meeting-call-document-title' }, document.title));
+			const openBtn = this.docControls.add(new Button(chip, {
+				...defaultButtonStyles,
+				presentation: 'secondary',
+				label: localize({ bundle: 'ash.workbench', key: 'call.document.open' }, 'Open document'),
+				ariaLabel: localize({ bundle: 'ash.workbench', key: 'call.document.openNamed' }, 'Open {0}', document.title),
+				enabled: connected && !this.busy,
+			}));
+			this.docControls.add(openBtn.onDidClick(() => this.runControl(() => this.openDocument(document))));
+			if (state!.canManage) {
+				const unlinkBtn = this.docControls.add(new Button(chip, {
+					...defaultButtonStyles,
+					presentation: 'quiet',
+					iconOnly: true,
+					icon: Lxicon.close,
+					label: localize({ bundle: 'ash.workbench', key: 'call.document.removeNamed' }, 'Unlink {0}', document.title),
+					title: localize({ bundle: 'ash.workbench', key: 'call.document.removeNamed' }, 'Unlink {0}', document.title),
+					enabled: connected && !this.busy,
+				}));
+				this.docControls.add(unlinkBtn.onDidClick(() => this.runControl(() => this.calls!.unshareDocument(document))));
+			}
+			this.documentsHost.append(chip);
+		}
+	}
+
+	private renderScreens(): void {
+		const frames = this.calls?.screens ?? [];
+		const activeIds = new Set(frames.map(frame => frame.trackId));
+		for (const [id] of this.screens) {
+			if (!activeIds.has(id)) this.screens.deleteAndDispose(id);
+		}
+		if (this.spotlightTrackId && !activeIds.has(this.spotlightTrackId)) {
+			this.spotlightTrackId = undefined;
+		}
+		const hasSpotlight = !!this.spotlightTrackId;
+		this.screenHost.classList.toggle('spotlight', hasSpotlight);
+		for (const frame of frames) {
+			let screen = this.screens.get(frame.trackId);
+			if (!screen) {
+				screen = new CallSharedScreen(this.screenHost, () => this.toggleSpotlight(frame.trackId));
+				this.screens.set(frame.trackId, screen);
+			}
+			const index = this.calls?.state?.participants.findIndex(person => person.id === frame.participantId) ?? -1;
+			const person = index < 0 ? undefined : this.calls?.state?.participants[index];
+			const name = person?.name?.trim() || (index < 0 ? undefined : localize('call.participant', 'Participant {0}', index + 1));
+			screen.update(frame, name
+				? localize('meetings.call.namedScreen', '{0} shared screen', name)
+				: localize('call.screen', 'Shared screen'));
+			const isSpotlight = this.spotlightTrackId === frame.trackId;
+			screen.setSpotlight(isSpotlight);
+			screen.figure.hidden = hasSpotlight && !isSpotlight;
+		}
+		this.screenHost.hidden = !frames.length;
+		this.participantGrid.classList.toggle('compact', frames.length > 0);
+	}
+
+	private renderStage(state: NonNullable<ICallService['state']> | undefined, active: boolean): void {
+		const doc = this.doc;
+		this.stageControls.clear();
+		this.stageNotice.replaceChildren();
+		const noticeText = this.calls?.screenError
+			|| (state?.error && (state.connection === 'connected' || state.connection === 'reconnecting')
+				? localize('call.screenShareStopped', 'Screen sharing stopped: {0}', state.error)
+				: state?.error);
+		if (noticeText) {
+			this.stageNotice.className = 'ash-meeting-call-notice error';
+			this.stageNotice.append(h(doc, 'p', {}, noticeText));
+			this.stageNotice.hidden = false;
+		} else if (!active) {
+			this.stageNotice.className = 'ash-meeting-call-notice';
+			const text = state?.connection === 'failed'
+				? localize('call.connectionFailed', 'Connection failed')
+				: localize('call.ended', 'Call ended');
+			this.stageNotice.append(h(doc, 'p', {}, text));
+			const backBtn = this.stageControls.add(new Button(this.stageNotice, {
+				...defaultButtonStyles,
+				presentation: 'secondary',
+				label: localize('meetings.backToList', 'Back to Meetings'),
+			}));
+			this.stageControls.add(backBtn.onDidClick(() => this.meetings.openCatalog()));
+			this.stageNotice.hidden = false;
+		} else if (state?.screenSharing) {
+			this.stageNotice.className = 'ash-meeting-call-notice';
+			this.stageNotice.append(h(doc, 'p', {}, localize('call.sharing', 'You are sharing your screen.')));
+			const stopBtn = this.stageControls.add(new Button(this.stageNotice, {
+				...defaultButtonStyles,
+				presentation: 'secondary',
+				label: localize('call.stopShare', 'Stop sharing'),
+				enabled: !this.busy,
+			}));
+			this.stageControls.add(stopBtn.onDidClick(() => this.runControl(() => this.calls!.stopScreenShare())));
+			this.stageNotice.hidden = false;
+		} else {
+			this.stageNotice.hidden = true;
+		}
+
+		this.participantGrid.replaceChildren();
+		if (!active || !state) {
+			this.participantGrid.hidden = true;
+			return;
+		}
+		this.participantGrid.hidden = false;
+
+		const addCard = (name: string, statusText: string, liveMic: boolean, isSelf = false) => {
+			const card = h(doc, 'div', { className: isSelf ? 'ash-meeting-participant-card self' : 'ash-meeting-participant-card' });
+			const avatar = h(doc, 'span', { className: liveMic ? 'ash-meeting-participant-avatar live' : 'ash-meeting-participant-avatar', attributes: { 'aria-hidden': 'true' } });
+			appendIcon(isSelf ? Lxicon.mic : Lxicon.account, avatar);
+			const text = h(doc, 'div', { className: 'ash-meeting-participant-text' },
+				h(doc, 'strong', {}, name),
+				h(doc, 'span', {}, statusText));
+			card.append(avatar, text);
+			this.participantGrid.append(card);
+		};
+
+		const selfStatus = !state.microphoneAllowed
+			? localize('meetings.call.listenOnly', 'Listen only')
+			: state.muted
+				? localize('meetings.call.micOff', 'Mic muted')
+				: localize('meetings.call.micOn', 'Mic live');
+		addCard(localize('meetings.local.you', 'You'), selfStatus, state.microphoneAllowed && !state.muted, true);
+
+		state.participants.forEach((person, index) => {
+			if (person.id.startsWith('meeting-')) {
+				addCard(localize('meeting.assistant', 'Meeting assistant · listen only'), localize('meetings.call.listenOnly', 'Listen only'), false);
+			} else {
+				addCard(
+					person.name?.trim() || localize('call.participant', 'Participant {0}', index + 1),
+					person.muted ? localize('meetings.call.micOff', 'Mic muted') : localize('meetings.call.micOn', 'Mic live'),
+					!person.muted,
+				);
+			}
+		});
+	}
+
+	private renderDrawer(force: boolean): void {
+		const drawer = this.activeDrawer;
+		if (!force && drawer === this.renderedDrawer && drawer !== 'participants') {
+			return;
+		}
+		this.renderedDrawer = drawer;
+		this.drawerControls.clear();
+		this.drawerBody.replaceChildren();
+		this.chatLogEl = undefined;
+		this.chatErrorEl = undefined;
+		if (!drawer) {
+			this.chatPoll.cancel();
+			this.drawer.hidden = true;
+			this.transcriptHost.hidden = true;
+			return;
+		}
+		this.drawer.hidden = false;
+		if (drawer === 'transcript') {
+			this.chatPoll.cancel();
+			this.drawerTitle.textContent = localize('meeting.transcript', 'Transcript');
+			this.drawerBody.hidden = true;
+			this.transcriptHost.hidden = false;
+			return;
+		}
+		this.transcriptHost.hidden = true;
+		this.drawerBody.hidden = false;
+		if (drawer === 'participants') {
+			this.chatPoll.cancel();
+			this.drawerTitle.textContent = localize('meetings.participants', 'Participants');
+			this.renderParticipantsDrawer();
+		} else if (drawer === 'chat') {
+			this.drawerTitle.textContent = localize('meetings.chat', 'Chat');
+			this.renderChatDrawer();
+			this.chatPoll.schedule(0);
+		}
+	}
+
+	private renderParticipantsDrawer(): void {
+		const doc = this.doc;
+		const state = this.calls?.state;
+		const list = h(doc, 'ul', { className: 'ash-meeting-drawer-list', attributes: { role: 'list' } });
+		if (state) {
+			const selfStatus = !state.microphoneAllowed
+				? localize('meetings.call.listenOnly', 'Listen only')
+				: state.muted
+					? localize('meetings.call.micOff', 'Mic muted')
+					: localize('meetings.call.micOn', 'Mic live');
+			list.append(h(doc, 'li', { className: 'ash-meeting-drawer-row' },
+				h(doc, 'strong', {}, localize('meetings.local.you', 'You')),
+				h(doc, 'span', { className: 'ash-meeting-meta' }, selfStatus)));
+			state.participants.forEach((person, index) => {
+				const name = person.id.startsWith('meeting-')
+					? localize('meeting.assistant', 'Meeting assistant · listen only')
+					: (person.name?.trim() || localize('call.participant', 'Participant {0}', index + 1));
+				const status = person.muted ? localize('meetings.call.micOff', 'Mic muted') : localize('meetings.call.micOn', 'Mic live');
+				list.append(h(doc, 'li', { className: 'ash-meeting-drawer-row' },
+					h(doc, 'strong', {}, name),
+					h(doc, 'span', { className: 'ash-meeting-meta' }, status)));
+			});
+		}
+		const space = this.channels?.space;
+		if (state?.channelId && space?.members.length) {
+			this.drawerBody.append(h(doc, 'h3', { className: 'ash-meeting-drawer-heading' }, localize('meetings.call.inCallNow', 'In call now')), list);
+			const membersList = h(doc, 'ul', { className: 'ash-meeting-drawer-list', attributes: { role: 'list' } });
+			const roleLabel = (role: ChannelRole) => role === 'owner'
+				? localize('meetings.role.owner', 'Administrator')
+				: role === 'editor'
+					? localize('meetings.role.editor', 'Editor')
+					: localize('meetings.role.viewer', 'Viewer');
+			for (const member of space.members) {
+				membersList.append(h(doc, 'li', { className: 'ash-meeting-drawer-row' },
+					h(doc, 'strong', {}, member.name),
+					h(doc, 'span', { className: 'ash-meeting-meta' }, roleLabel(member.role))));
+			}
+			this.drawerBody.append(h(doc, 'h3', { className: 'ash-meeting-drawer-heading' }, localize('meetings.call.spaceMembers', 'Space members')), membersList);
+		} else {
+			this.drawerBody.append(list);
+		}
+		const inviteBtn = this.drawerControls.add(new Button(this.drawerBody, {
+			...defaultButtonStyles,
+			presentation: 'secondary',
+			icon: Lxicon.share,
+			label: localize('meetings.invite', 'Invite'),
+		}));
+		this.drawerControls.add(inviteBtn.onDidClick(() => this.safeRun(() =>
+			state?.canManage && !state.channelId
+				? this.roomActions.copyActiveRoomInvite()
+				: this.roomActions.promptInviteFromMeeting(),
+		)));
+	}
+
+	private renderChatDrawer(): void {
+		const doc = this.doc;
+		const space = this.channels?.space;
+		const channelId = this.calls?.state?.channelId;
+		if (!space || !channelId) return;
+		if (this.chatLoadedChannelId !== channelId) {
+			this.chatLoadedChannelId = channelId;
+			this.chatMessages = [];
+			this.chatError = '';
+		}
+		this.chatErrorEl = h(doc, 'p', { className: 'ash-meeting-error', attributes: { role: 'alert' }, properties: { hidden: true } });
+		this.chatLogEl = h(doc, 'div', { className: 'ash-meeting-chat-log', attributes: { role: 'log', 'aria-live': 'polite' } });
+		this.drawerBody.append(this.chatErrorEl, this.chatLogEl);
+		this.renderChatMessages(true);
+
+		const role = this.meetings.spaceRole;
+		if (role === 'viewer') {
+			this.drawerBody.append(h(doc, 'p', { className: 'ash-meeting-meta' }, localize('meetings.chat.readOnly', 'Read-only chat')));
+			return;
+		}
+		const composer = h(doc, 'div', { className: 'ash-meeting-transcript-composer' });
+		const input = this.drawerControls.add(new InputBox(composer, {
+			presentation: 'form',
+			flexibleHeight: true,
+			multiline: { sizing: 'auto' },
+			placeholder: localize('meetings.chat.placeholder', 'Send a message…'),
+			ariaLabel: localize('meetings.chat.input', 'Message'),
+		}));
+		input.value = this.chatDraft;
+		const send = () => {
+			const text = input.value.trim();
+			if (!text || !this.channels?.space || !this.calls?.state?.channelId) return;
+			this.chatDraft = '';
+			input.value = '';
+			sendBtn.enabled = false;
+			void this.channels.messages({
+				serverUrl: this.channels.space.serverUrl,
+				spaceId: this.channels.space.id,
+				channelId: this.calls.state.channelId,
+				memberId: this.channels.space.memberId,
+			}, { type: 'send', requestId: generateUuid(), text, bot: null }).then(() => {
+				if (!this.isDisposed && this.activeDrawer === 'chat') void this.syncChat();
+			}, error => {
+				if (!this.isDisposed && !isCancellationError(error)) {
+					this.chatError = toErrorMessage(error);
+					this.renderChatMessages(false);
+				}
+			});
+		};
+		this.drawerControls.add(addDisposableListener(input.inputElement, 'input', () => {
+			this.chatDraft = input.value;
+			sendBtn.enabled = !!input.value.trim();
+		}));
+		this.drawerControls.add(addDisposableListener(input.inputElement, 'keydown', event => {
+			if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+				event.preventDefault();
+				send();
+			}
+		}));
+		const sendBtn = this.drawerControls.add(new Button(composer, {
+			...defaultButtonStyles,
+			presentation: 'primary',
+			label: localize('meetings.chat.send', 'Send'),
+		}));
+		sendBtn.enabled = !!this.chatDraft.trim();
+		this.drawerControls.add(sendBtn.onDidClick(send));
+		this.drawerBody.append(composer);
+	}
+
+	private renderChatMessages(forceScroll: boolean): void {
+		const doc = this.doc;
+		const space = this.channels?.space;
+		const log = this.chatLogEl;
+		const errorEl = this.chatErrorEl;
+		if (!log || !errorEl || !space) return;
+		const nearBottom = forceScroll || log.scrollHeight - log.scrollTop - log.clientHeight < 48;
+		const prevTop = log.scrollTop;
+		if (this.chatError) {
+			errorEl.textContent = this.chatError;
+			errorEl.hidden = false;
+		} else {
+			errorEl.textContent = '';
+			errorEl.hidden = true;
+		}
+		log.replaceChildren();
+		if (!this.chatMessages.length) {
+			log.append(h(doc, 'p', { className: 'ash-meeting-meta' }, localize('meetings.chat.empty', 'No messages yet.')));
+		} else {
+			for (const msg of this.chatMessages) {
+				const own = !msg.bot && msg.memberId === space.memberId;
+				const time = new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+				log.append(h(doc, 'article', { className: own ? 'ash-meeting-chat-message own' : 'ash-meeting-chat-message' },
+					h(doc, 'div', { className: 'ash-meeting-chat-meta' },
+						h(doc, 'strong', {}, msg.author),
+						h(doc, 'time', {}, time)),
+					h(doc, 'p', {}, msg.text)));
+			}
+		}
+		log.scrollTop = nearBottom ? log.scrollHeight : prevTop;
+	}
+
+	private async syncChat(): Promise<void> {
+		const space = this.channels?.space;
+		const channelId = this.calls?.state?.channelId;
+		if (!this.channels || !space || !channelId || this.activeDrawer !== 'chat' || this.chatReading) return;
+		this.chatReading = true;
+		try {
+			const page = await this.channels.messages(
+				{ serverUrl: space.serverUrl, spaceId: space.id, channelId, memberId: space.memberId },
+				this.chatMessages.length
+					? { type: 'after', sequence: this.chatMessages[this.chatMessages.length - 1].sequence }
+					: { type: 'latest' },
+			);
+			if (this.isDisposed || this.activeDrawer !== 'chat') return;
+			this.chatError = '';
+			if (page.messages.length) {
+				const seen = new Set(this.chatMessages.map(m => m.sequence));
+				const added = page.messages.filter(m => !seen.has(m.sequence));
+				if (added.length) {
+					this.chatMessages = [...this.chatMessages, ...added];
+					this.renderChatMessages(false);
+					return;
+				}
+			}
+			this.renderChatMessages(false);
+		} catch (error) {
+			if (!this.isDisposed && !isCancellationError(error) && this.activeDrawer === 'chat') {
+				this.chatError = toErrorMessage(error);
+				this.renderChatMessages(false);
+			}
+		} finally {
+			this.chatReading = false;
+			if (!this.isDisposed && this.activeDrawer === 'chat') {
+				this.chatPoll.schedule();
+			}
+		}
+	}
+
+	private renderToolbar(state: NonNullable<ICallService['state']> | undefined, active: boolean): void {
+		if (!active || !state || !this.calls) {
+			this.floatingToolbar.setHidden(true);
+			this.lastToolbarKey = '';
+			return;
+		}
+		this.floatingToolbar.setHidden(false);
+		const hasChannel = !!state.channelId && !!this.channels?.space;
+		const hasTranscript = !!state.channelId && !!this.calls.meeting;
+		const key = JSON.stringify([
+			state.connection,
+			state.muted,
+			state.deafened,
+			state.microphoneAllowed,
+			state.screenSharing,
+			state.screenAllowed,
+			state.canManage,
+			state.channelId,
+			this.activeDrawer,
+			this.meetings.canManageSpace,
+			hasChannel,
+			hasTranscript,
+			this.busy,
+		]);
+		if (key === this.lastToolbarKey) return;
+		this.lastToolbarKey = key;
+
+		const connected = state.connection === 'connected';
+		const primary: IAction[] = [];
+		if (state.microphoneAllowed) {
+			primary.push(createMeetingAction(
+				'mute',
+				state.muted ? localize('meetings.unmute', 'Unmute') : localize('meetings.mute', 'Mute'),
+				Lxicon.mic,
+				() => this.runControl(() => this.calls!.mute(!state.muted)),
+				{ checked: state.muted, enabled: connected && !this.busy },
+			));
+		}
+		primary.push(createMeetingAction(
+			'share',
+			state.screenSharing ? localize('call.stopShare', 'Stop sharing') : localize('meetings.call.share', 'Share'),
+			state.screenSharing ? Lxicon.screenNormal : Lxicon.screenFull,
+			() => this.runControl(() => state.screenSharing ? this.calls!.stopScreenShare() : this.promptShareScreen()),
+			{ checked: state.screenSharing, enabled: connected && state.screenAllowed && !this.busy },
+		));
+		if (hasTranscript) {
+			primary.push(createMeetingAction(
+				'transcript',
+				localize('meeting.transcript', 'Transcript'),
+				Lxicon.voiceMode,
+				() => this.toggleDrawer('transcript'),
+				{ checked: this.activeDrawer === 'transcript' },
+			));
+		}
+		primary.push(
+			new Separator(),
+			createMeetingAction(
+				'participants',
+				localize('meetings.participants', 'Participants'),
+				Lxicon.collab,
+				() => this.toggleDrawer('participants'),
+				{ checked: this.activeDrawer === 'participants' },
+			),
+		);
+		if (hasChannel) {
+			primary.push(createMeetingAction(
+				'chat',
+				localize('meetings.chat', 'Chat'),
+				Lxicon.chat,
+				() => this.toggleDrawer('chat'),
+				{ checked: this.activeDrawer === 'chat' },
+			));
+		}
+		primary.push(createMeetingAction(
+			'invite',
+			localize('meetings.invite', 'Invite'),
+			Lxicon.share,
+			() => this.safeRun(() => state.canManage && !state.channelId
+				? this.roomActions.copyActiveRoomInvite()
+				: this.roomActions.promptInviteFromMeeting()),
+		));
+
+		const secondary: IAction[] = [];
+		if (state.canManage) {
+			secondary.push(createMeetingAction(
+				'link-document',
+				localize({ bundle: 'ash.workbench', key: 'call.document.link' }, 'Link current document'),
+				Lxicon.link,
+				() => this.runControl(() => this.linkCurrentDocument()),
+				{ enabled: connected && !this.busy },
+			));
+		}
+		secondary.push(
+			createMeetingAction(
+				'deafen',
+				state.deafened ? localize('call.resumeListening', 'Resume listening') : localize('call.stopListening', 'Stop listening'),
+				undefined,
+				() => this.runControl(() => this.calls!.deafen(!state.deafened)),
+				{ enabled: !this.busy },
+			),
+			createMeetingAction(
+				'device',
+				localize('call.device', 'Use microphone on this device'),
+				Lxicon.mic,
+				() => this.runControl(() => this.calls!.selectDevice()),
+				{ enabled: !this.busy },
+			),
+		);
+		if (this.meetings.canManageSpace) {
+			secondary.push(createMeetingAction(
+				'space',
+				localize('meetings.menu.manageSpace', 'Team Space…'),
+				Lxicon.collab,
+				() => this.safeRun(() => this.roomActions.promptSpaceMenu()),
+			));
+		}
+		if (state.canManage) {
+			secondary.push(createMeetingAction(
+				'end-all',
+				localize('call.end', 'End for everyone'),
+				Lxicon.stop,
+				() => this.runControl(() => this.calls!.end()),
+				{ enabled: !this.busy },
+			));
+		}
+
+		const trailing: IAction[] = [
+			createMeetingAction(
+				'leave',
+				localize('meetings.leave', 'Leave'),
+				Lxicon.close,
+				() => this.runControl(() => this.calls!.leave()),
+				{ enabled: !this.busy },
+			),
+		];
+
+		this.floatingToolbar.setActions(primary, secondary, trailing);
 	}
 
 	getAccessibleContent(): string {
-		return this.callWidget.getAccessibleContent();
+		return [
+			this.barStatus.textContent,
+			this.stageNotice.hidden ? '' : this.stageNotice.textContent,
+			this.participantGrid.textContent,
+			this.drawer.hidden ? '' : this.drawer.innerText,
+		].filter(Boolean).join('\n');
+	}
+
+	override dispose(): void {
+		this.chatPoll.cancel();
+		this.contentHost.remove();
+		super.dispose();
 	}
 }

@@ -34,9 +34,11 @@ pub enum MediaEvent {
     },
     Connected {
         participant_ids: Vec<String>,
+        participant_names: std::collections::BTreeMap<String, String>,
     },
     ParticipantJoined {
         participant_id: String,
+        name: Option<String>,
     },
     ParticipantLeft {
         participant_id: String,
@@ -215,12 +217,15 @@ impl SessionRuntime {
                     match event {
                         Some(MediaEvent::Audio | MediaEvent::Video) => continue,
                         Some(MediaEvent::ScreenStopped { error }) => { self.status.screen_sharing = false; self.status.error = error; }
-                        Some(MediaEvent::Connected { participant_ids }) => {
+                        Some(MediaEvent::Connected { participant_ids, participant_names }) => {
                             self.status.connection = CallConnection::Connected;
-                            self.status.participants = participant_ids.into_iter().map(|id| CallParticipant { id, tracks: Vec::new(), muted: false }).collect();
+                            self.status.participants = participant_ids.into_iter().map(|id| {
+                                let name = participant_names.get(&id).cloned();
+                                CallParticipant { id, name, tracks: Vec::new(), muted: false }
+                            }).collect();
                         }
-                        Some(MediaEvent::ParticipantJoined { participant_id }) => {
-                            if !self.status.participants.iter().any(|p| p.id == participant_id) { self.status.participants.push(CallParticipant { id: participant_id, tracks: Vec::new(), muted: false }); }
+                        Some(MediaEvent::ParticipantJoined { participant_id, name }) => {
+                            if !self.status.participants.iter().any(|p| p.id == participant_id) { self.status.participants.push(CallParticipant { id: participant_id, name, tracks: Vec::new(), muted: false }); }
                         }
                         Some(MediaEvent::ParticipantLeft { participant_id }) => {
                             self.media.remove_participant(&participant_id);

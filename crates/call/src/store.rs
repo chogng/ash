@@ -151,6 +151,7 @@ impl CallStore {
         let member = CallMember {
             id: crate::identifier(),
             role: CallRole::Owner,
+            name: None,
         };
         let call = CallSnapshot {
             channel_id: None,
@@ -228,6 +229,7 @@ impl CallStore {
                 let member = CallMember {
                     id: crate::identifier(),
                     role,
+                    name: None,
                 };
                 sqlx::query("INSERT INTO media_members VALUES(?1,?2,?3)")
                     .bind(&invited_hash)
@@ -755,6 +757,7 @@ async fn channel_members(
                         ash_collab::channels::ChannelRole::Editor => CallRole::Speaker,
                         ash_collab::channels::ChannelRole::Viewer => CallRole::Listener,
                     },
+                    name: Some(m.name),
                 })
                 .collect()
         }))
@@ -779,7 +782,10 @@ async fn sync_channel(
     if !matches!(call.media_state, MediaState::Ready) {
         return Ok(call);
     }
-    let reduced = call.members.iter().any(|old| !members.contains(old));
+    let reduced = call
+        .members
+        .iter()
+        .any(|old| !members.iter().any(|m| m.id == old.id && m.role == old.role));
     call.members = members;
     if call.members.is_empty() {
         call.media_state = MediaState::Closing;

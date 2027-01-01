@@ -51,7 +51,7 @@ function isValidLocalMeeting(value: unknown): value is LocalMeeting {
 		&& typeof candidate.createdAt === 'number'
 		&& typeof candidate.startedAt === 'number'
 		&& typeof candidate.endedAt === 'number'
-		&& (candidate.state === 'recording' || candidate.state === 'paused' || candidate.state === 'ended')
+		&& (candidate.state === 'idle' || candidate.state === 'recording' || candidate.state === 'paused' || candidate.state === 'ended')
 		&& Array.isArray(candidate.segments) && candidate.segments.every(isSegment)
 		&& Array.isArray(candidate.gaps) && candidate.gaps.every(isGap)
 		&& Array.isArray(candidate.claims)
@@ -63,10 +63,17 @@ function normalizeLoadedMeetings(raw: string | undefined): LocalMeeting[] {
 	try {
 		const parsed = JSON.parse(raw);
 		if (!Array.isArray(parsed)) return [];
-		return parsed.filter(isValidLocalMeeting).map(meeting => meeting.state === 'recording'
-			// A previous window reload cannot still hold a live microphone stream.
-			? { ...meeting, state: 'paused', openGapStartMs: meeting.openGapStartMs ?? Math.max(0, Date.now() - meeting.startedAt) }
-			: meeting);
+		return parsed.filter(isValidLocalMeeting).map(meeting => {
+			if (meeting.state === 'recording') {
+				// A previous window reload cannot still hold a live microphone stream.
+				return { ...meeting, state: 'paused', openGapStartMs: meeting.openGapStartMs ?? Math.max(0, Date.now() - meeting.startedAt) };
+			}
+			if (meeting.state === 'paused' && !meeting.segments.length && !meeting.gaps.length && meeting.openGapStartMs === undefined) {
+				// Legacy unrecorded meetings defaulted to paused; treat them as idle.
+				return { ...meeting, state: 'idle' };
+			}
+			return meeting;
+		});
 	} catch {
 		return [];
 	}
@@ -157,7 +164,7 @@ export class LocalMeetingsService extends Disposable implements ILocalMeetingsSe
 			createdAt: now,
 			startedAt: now,
 			endedAt: 0,
-			state: 'paused',
+			state: 'idle',
 			segments: [],
 			gaps: [],
 			claims: [],
@@ -243,15 +250,17 @@ export class LocalMeetingsService extends Disposable implements ILocalMeetingsSe
 			return;
 		}
 		const now = Date.now();
-		const baseElapsedMs = meeting.segments.length || meeting.gaps.length || meeting.openGapStartMs !== undefined
-			? Math.max(meeting.segments.at(-1)?.endMs ?? 0, meeting.openGapStartMs ?? 0, Math.max(0, now - meeting.startedAt))
-			: 0;
+		const firstRecording = meeting.state === 'idle' && !meeting.segments.length && !meeting.gaps.length && meeting.openGapStartMs === undefined;
+		const baseElapsedMs = firstRecording
+			? 0
+			: Math.max(meeting.segments.at(-1)?.endMs ?? 0, meeting.openGapStartMs ?? 0, Math.max(0, now - meeting.startedAt));
 		this.update(id, current => {
 			const gaps = current.openGapStartMs !== undefined && baseElapsedMs > current.openGapStartMs
 				? [...current.gaps, { startMs: current.openGapStartMs, endMs: baseElapsedMs }]
 				: current.gaps;
 			return {
 				...current,
+				startedAt: firstRecording ? now : current.startedAt,
 				state: 'recording',
 				endedAt: 0,
 				openGapStartMs: undefined,
@@ -274,7 +283,8 @@ export class LocalMeetingsService extends Disposable implements ILocalMeetingsSe
 			await this.speech.start(targetWindow, 'meeting');
 		} catch (error) {
 			if (this.capture === capture) {
-				this.finishCapture(capture, 'paused');
+				const nextState = firstRecording && !this.get(id)?.segments.length ? 'idle' : 'paused';
+				this.finishCapture(capture, nextState);
 				if (!isCancellationError(error)) {
 					this.recordingError.set(toErrorMessage(error), undefined);
 				}
@@ -408,7 +418,7 @@ export class LocalMeetingsService extends Disposable implements ILocalMeetingsSe
 		}
 	}
 
-	private finishCapture(capture: ActiveCapture, nextState: 'paused' | 'ended'): void {
+	private finishCapture(capture: ActiveCapture, nextState: 'idle' | 'paused' | 'ended'): void {
 		this.speechListeners.clear();
 		if (this.capture === capture) {
 			this.capture = undefined;
@@ -420,6 +430,9 @@ export class LocalMeetingsService extends Disposable implements ILocalMeetingsSe
 		this.update(capture.meetingId, current => {
 			if (nextState === 'ended') {
 				return { ...current, state: 'ended', endedAt: now, openGapStartMs: undefined };
+			}
+			if (nextState === 'idle') {
+				return { ...current, state: 'idle', openGapStartMs: undefined };
 			}
 			return { ...current, state: 'paused', openGapStartMs: elapsed };
 		});

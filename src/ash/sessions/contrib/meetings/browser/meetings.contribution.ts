@@ -1,4 +1,4 @@
-import { getActiveElement, getWindow, isHTMLElement } from '../../../../base/browser/dom.js';
+import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -111,17 +111,14 @@ registerAction2(class StartLocalMeeting extends Action2 {
 	constructor() {
 		super({
 			id: START_LOCAL_MEETING_COMMAND,
-			title: localize2('sessions.meetings.startLocal', 'New Local Meeting'),
-			icon: Lxicon.mic,
+			title: localize2('sessions.meetings.startLocal', 'New Meeting'),
+			icon: Lxicon.addLarge,
 			f1: true,
 		});
 	}
 
 	override async run(accessor: ServicesAccessor): Promise<void> {
-		const meetings = accessor.get(IMeetingsService);
-		const local = accessor.get(ILocalMeetingsService);
-		const container = accessor.get(ILayoutService).activeContainer;
-		await meetings.startLocalMeeting(undefined, getWindow(container), local.canRecordAudio);
+		await accessor.get(IMeetingsService).startLocalMeeting();
 	}
 });
 
@@ -161,7 +158,7 @@ registerWorkbenchContribution('sessions.contrib.meetings', WorkbenchPhase.BlockR
 		category: 'meetings',
 		title: entry.kind === 'local' ? entry.title : entry.info.title,
 		description: entry.kind === 'local'
-			? localize('meetings.search.localDescription', 'Local meeting · {0}', entry.host)
+			? localize('meetings.search.description', 'Meeting · {0}', entry.host)
 			: localize('meetings.search.channelDescription', '#{0} · {1}', entry.channelName, entry.spaceName),
 		icon: entry.kind === 'local' ? Lxicon.mic : Lxicon.voiceMode,
 		target: {
@@ -205,7 +202,7 @@ for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 					if (type === AccessibleViewType.Help) {
 						return localize(
 							'sessions.meetings.help',
-							'Meetings hosts local solo meetings and shared collaboration space calls. In the catalog, type in Search to filter meetings, use Up and Down Arrow to move between meetings, Enter to open one, and F2 to rename a local meeting. Choose New Meeting to start a local meeting with live microphone transcription or manual transcript notes, or choose Join Call to connect to a team call. Inside a meeting workspace, use Record, Pause, and End Meeting to control transcription, generate cited AI minutes, turn action items into Ash tasks, or switch between Transcript, Ask Ash, and Details tabs with Left and Right Arrow. <keybinding:editor.action.accessibleView> reads the current view.',
+							'Meetings unifies personal meetings and shared collaboration calls. In the catalog, type in Search to filter meetings, use Up and Down Arrow to move between meetings, Enter to open one, and F2 to rename a meeting. Choose New Meeting to open a meeting workspace without starting the microphone automatically, or choose Join Call to connect to a team call with your microphone muted by default. Inside a meeting workspace, the bottom floating toolbar controls Mute or Unmute, Share Screen, Record or Transcript, Participants, Chat, Invite, and Leave or End Meeting, with additional options under More Actions. Use Left and Right Arrow to switch between Transcript, Ask Ash, and Details tabs. <keybinding:editor.action.accessibleView> reads the current view.',
 						);
 					}
 					return region?.innerText ?? '';

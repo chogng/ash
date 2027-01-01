@@ -19,7 +19,7 @@ export interface CallState {
 	readonly canManage: boolean;
 	readonly screenSharing: boolean;
 	readonly screenAllowed: boolean;
-	readonly participants: readonly { readonly id: string; readonly muted: boolean; }[];
+	readonly participants: readonly { readonly id: string; readonly name?: string; readonly muted: boolean; }[];
 	readonly documents: readonly CallDocument[];
 	readonly error: string | null;
 }

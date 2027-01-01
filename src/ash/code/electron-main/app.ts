@@ -2667,9 +2667,16 @@ export class AshApplication extends Disposable {
 		const wasOpen = this.windowsMainService.managedWindow(windowKey) !== undefined;
 		let restoreEntry = !startup.newWindow && (startup.restoreEntry || mode === 'code' || this.lifecycleMainService.wasRestarted || this.openedSessionsWindow);
 		let startupMode = mode;
+		// Agent Windows host live calls with HTML-in-Canvas window sharing.
+		const capturePreferences: Electron.WebPreferences = process.platform === 'darwin' || process.platform === 'win32'
+			? { enableBlinkFeatures: 'CanvasDrawElement' }
+			: {};
 		await this.windowsMainService.openManagedWindow(
 			windowKey,
-			options => new BrowserWindow(options),
+			options => new BrowserWindow({
+				...options,
+				webPreferences: { ...options.webPreferences, ...capturePreferences },
+			}),
 			{
 				title: `${AshWorkbenchName} Sessions`,
 				onWillReopen: () => this.cancelQuit(),
