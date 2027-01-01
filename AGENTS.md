@@ -11,7 +11,7 @@ When the user challenges your work, evaluate the feedback on its merits. If your
 - write docs and source code in English.
 - when you find the bug or other problems, try to find the root cause then fix it from here, rather than simply applying a patch or a symptom fix.
 - you should prioritize composing existing, mature high-level abstractions rather than re-implementing low-level interactions within each individual business module.
-
+- keep read the instructions when you modify the code like [best-practice instruction](.github\instructions\best-practices.instructions.md)
 ## core
 
 - **Experience First.** Product, UX, or feature-scope tradeoffs. Choose user delight over implementation convenience.
