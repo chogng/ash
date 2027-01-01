@@ -9,7 +9,6 @@ import {
 	formatCallInvitation,
 	IMeetingsService,
 	isValidCollabServerUrl,
-	parseCallInvitation,
 	parseSpaceInvitation,
 } from './meetings.js';
 
@@ -27,74 +26,6 @@ export class MeetingRoomActions {
 		@IClipboardService private readonly clipboard: IClipboardService,
 		@INotificationService private readonly notifications: INotificationService,
 	) { }
-
-	async promptJoinCall(): Promise<void> {
-		interface JoinOption extends IQuickPickItem {
-			readonly mode: 'invite' | 'channel' | 'server' | 'local' | 'space';
-			readonly channelId?: string;
-		}
-		const items: QuickPickEntry<JoinOption>[] = [
-			{
-				mode: 'invite',
-				label: localize('meetings.call.pasteInvite', 'Paste room link or invitation'),
-				description: localize('meetings.call.pasteInviteDesc', 'Paste a room invite link, invitation JSON, or server address'),
-			},
-		];
-
-		const channels = this.meetings.spaceChannels;
-		if (this.meetings.hasSpace && channels.length) {
-			items.push({ type: 'separator', label: localize('meetings.call.spaceChannelsGroup', 'Space · {0}', this.meetings.spaceName ?? '') });
-			for (const channel of channels) {
-				items.push({
-					mode: 'channel',
-					channelId: channel.id,
-					label: channel.direct ? channel.name : `#${channel.name}`,
-					description: localize('meetings.call.joinChannelDesc', 'Join or start channel call'),
-				});
-			}
-		}
-
-		items.push({ type: 'separator', label: localize('meetings.call.hostGroup', 'Start a new room') });
-		items.push({
-			mode: 'server',
-			label: localize('meetings.call.createServer', 'Host room on a call server'),
-			description: this.meetings.lastCallServerUrl ?? localize('meetings.call.createServerDesc', 'Create a shareable room with an administrator key'),
-		});
-		items.push({
-			mode: 'local',
-			label: localize('meetings.call.createLocal', 'Start local room (this computer)'),
-			description: localize('meetings.call.createLocalDesc', 'Local loopback audio and screen-sharing room on this device'),
-		});
-		if (this.meetings.canManageSpace) {
-			items.push({
-				mode: 'space',
-				label: this.meetings.hasSpace
-					? localize('meetings.call.manageSpace', 'Manage Team Space…')
-					: localize('meetings.call.connectSpace', 'Connect or create Team Space…'),
-				description: this.meetings.hasSpace
-					? this.meetings.spaceName
-					: localize('meetings.call.spaceDesc', 'Share permanent channels, calls, and meeting history'),
-			});
-		}
-
-		const picked = await this.quickInput.pick(items, {
-			title: localize('meetings.joinCall', 'Join Call'),
-			placeHolder: localize('meetings.joinCallPlaceholder', 'Paste an invite link, pick a channel, or start a room'),
-		});
-		if (!picked) return;
-
-		if (picked.mode === 'invite') {
-			await this.promptJoinWithInvitation();
-		} else if (picked.mode === 'channel' && picked.channelId) {
-			await this.meetings.joinChannelCall(picked.channelId);
-		} else if (picked.mode === 'server') {
-			await this.startServerRoomAndCopyInvite();
-		} else if (picked.mode === 'local') {
-			await this.startLocalRoomAndCopyInvite();
-		} else if (picked.mode === 'space') {
-			await this.promptSpaceMenu();
-		}
-	}
 
 	async promptInviteFromMeeting(): Promise<void> {
 		interface InviteOption extends IQuickPickItem {
@@ -331,34 +262,6 @@ export class MeetingRoomActions {
 		const message = localize('meetings.space.invitationCopied', 'Invitation for {0} copied to clipboard. Share it privately.', name.trim());
 		announceStatus(message);
 		this.notifications.info(message);
-	}
-
-	private async promptJoinWithInvitation(): Promise<void> {
-		const raw = await this.quickInput.input({
-			title: localize('meetings.call.pasteInvite', 'Paste room link or invitation'),
-			placeHolder: localize('meetings.call.pastePlaceholder', 'ash://call?url=…&key=… or server address'),
-			validateInput: async value => {
-				const trimmed = value.trim();
-				if (!trimmed) return localize('meetings.call.inviteRequired', 'Paste a room invite link, invitation JSON, or server URL.');
-				if (parseCallInvitation(trimmed)) return undefined;
-				if (isValidCollabServerUrl(trimmed.endsWith('/') ? trimmed : trimmed + '/')) return undefined;
-				return localize('meetings.call.invalidInvite', 'Enter a valid room invite link or HTTPS server URL.');
-			},
-		});
-		if (!raw?.trim()) return;
-		const parsed = parseCallInvitation(raw);
-		if (parsed) {
-			await this.meetings.startOrJoinCall({ type: 'invitation', url: parsed.url, credential: parsed.credential });
-			return;
-		}
-		const url = new URL(raw.trim()).origin;
-		const credential = await this.quickInput.input({
-			title: localize('meetings.call.inviteKey', 'Invitation key'),
-			password: true,
-			validateInput: async value => value.trim() ? undefined : localize('meetings.call.keyRequired', 'Enter the access key.'),
-		});
-		if (!credential?.trim()) return;
-		await this.meetings.startOrJoinCall({ type: 'invitation', url, credential: credential.trim() });
 	}
 
 	private async startServerRoomAndCopyInvite(): Promise<void> {

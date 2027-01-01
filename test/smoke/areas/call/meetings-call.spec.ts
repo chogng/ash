@@ -104,8 +104,8 @@ test('Meetings live call connects two Agent Windows with real display names, H.2
 
 		const aliceStage = alice.locator('.ash-meeting-call-layout');
 		const bobStage = bob.locator('.ash-meeting-call-layout');
-		const aliceBar = alice.locator('.ash-meeting-workspace .ash-floating-toolbar');
-		const bobBar = bob.locator('.ash-meeting-workspace .ash-floating-toolbar');
+		const aliceBar = alice.locator('.ash-meeting-workspace', { has: aliceStage }).locator('.ash-floating-toolbar');
+		const bobBar = bob.locator('.ash-meeting-workspace', { has: bobStage }).locator('.ash-floating-toolbar');
 
 		await alice.screenshot({ path: testInfo.outputPath('alice-joined.png') });
 		await bob.screenshot({ path: testInfo.outputPath('bob-joined.png') });
@@ -190,15 +190,17 @@ async function connectAndJoinMeeting(page: Page, url: string, credential: string
 	const catalog = page.locator('.ash-meetings-view');
 	await expect(catalog).toBeVisible();
 
-	await catalog.getByRole('button', { name: 'More meeting options', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Create or Join Team Space…', exact: true }).click();
+	await catalog.locator('.ash-meetings-toolbar-actions').getByRole('button', { name: 'New Meeting', exact: true }).click();
+	const toolbar = page.locator('.ash-meeting-workspace .ash-floating-toolbar');
+	await toolbar.getByRole('button', { name: 'Invite', exact: true }).click();
+	await page.getByRole('option', { name: /Create or join a Team Space…/ }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Join with Invitation', exact: true }).click();
 	const invitation = page.getByRole('textbox', { name: 'Join with Invitation', exact: true });
 	await invitation.fill(JSON.stringify({ serverUrl: url, credential }));
 	await invitation.press('Enter');
 	await expect(page.getByText(/Connected to Team Space/).first()).toBeVisible({ timeout: 15_000 });
 
-	await catalog.locator('.ash-meetings-toolbar-actions').getByRole('button', { name: 'Join Call', exact: true }).click();
+	await toolbar.getByRole('button', { name: 'Invite', exact: true }).click();
 	await page.getByRole('option', { name: new RegExp(`#${channelName}`) }).click();
 }
 

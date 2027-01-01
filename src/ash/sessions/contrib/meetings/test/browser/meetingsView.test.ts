@@ -21,12 +21,10 @@ suite('Meetings', () => {
 		await expect(page.locator('.ash-meetings-footer')).toHaveCount(0);
 		await expect(page.getByRole('heading', { name: 'No meetings yet', exact: true })).toBeVisible();
 
-		const moreButton = page.locator('.ash-meetings-view').getByRole('button', { name: 'More meeting options', exact: true });
-		await moreButton.click();
-		await expect(page.getByRole('menuitem', { name: 'Create or Join Team Space…', exact: true })).toBeVisible();
-		await expect(page.getByRole('menuitem', { name: 'Dictation Settings…', exact: true })).toBeVisible();
-		await page.keyboard.press('Escape');
-		await expect(moreButton).toBeFocused();
+		const catalog = page.locator('.ash-meetings-view');
+		await expect(catalog.locator('.ash-meetings-toolbar-actions').getByRole('button', { name: 'New Meeting', exact: true })).toBeVisible();
+		await expect(catalog.getByRole('button', { name: 'Join Call', exact: true })).toHaveCount(0);
+		await expect(catalog.getByRole('button', { name: 'More meeting options', exact: true })).toHaveCount(0);
 
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await expect(navigation.getByRole('button', { name: 'Meetings', exact: true })).toBeVisible();
@@ -127,12 +125,15 @@ suite('Meetings', () => {
 
 		const catalog = page.locator('.ash-meetings-view');
 		await expect(catalog).toBeVisible();
-		await catalog.locator('.ash-meetings-toolbar-actions').getByRole('button', { name: 'Join Call', exact: true }).click();
+		await expect(catalog.getByRole('button', { name: 'Join Call', exact: true })).toHaveCount(0);
+		await expect(catalog.getByRole('button', { name: 'More meeting options', exact: true })).toHaveCount(0);
+		await catalog.locator('.ash-meetings-toolbar-actions').getByRole('button', { name: 'New Meeting', exact: true }).click();
+		await page.locator('.ash-meeting-workspace .ash-floating-toolbar').getByRole('button', { name: 'Invite', exact: true }).click();
 		await page.getByRole('option', { name: /#general/ }).click();
 
 		const workspace = page.locator('.ash-meeting-call-layout');
 		await expect(workspace).toBeVisible();
-		const toolbar = page.locator('.ash-meeting-workspace .ash-floating-toolbar');
+		const toolbar = page.locator('.ash-meeting-workspace', { has: workspace }).locator('.ash-floating-toolbar');
 		await expectFloatingToolbarLayout(toolbar);
 
 		// Mic starts muted, remote participant display name renders, and mute toggles cleanly
@@ -204,6 +205,8 @@ suite('Meetings', () => {
 		await expect(catalog).toBeVisible();
 		await expect(catalog.getByRole('heading', { name: '暂无会议', exact: true })).toBeVisible();
 		await expect(catalog.locator('.ash-meetings-empty').getByRole('button', { name: '新建会议', exact: true })).toBeVisible();
+		await expect(catalog.getByRole('button', { name: '加入通话', exact: true })).toHaveCount(0);
+		await expect(catalog.getByRole('button', { name: '更多会议选项', exact: true })).toHaveCount(0);
 
 		await catalog.locator('.ash-meetings-empty').getByRole('button', { name: '新建会议', exact: true }).click();
 		const workspace = page.locator('.ash-meeting-workspace');

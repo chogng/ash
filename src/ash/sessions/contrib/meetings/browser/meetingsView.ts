@@ -3,7 +3,6 @@ import { status as announceStatus } from '../../../../base/browser/ui/aria/aria.
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
-import type { IAction } from '../../../../base/common/actions.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
@@ -11,9 +10,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, constObservable, observableValue } from '../../../../base/common/observable.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
@@ -27,7 +24,6 @@ import {
 	type ActiveMeetingSummary,
 	type MeetingEntry,
 } from './meetings.js';
-import { MeetingRoomActions } from './meetingRoomActions.js';
 import './media/meetingsView.css';
 
 export const meetingsFocusedContext = 'sessionsMeetingsFocused';
@@ -47,7 +43,6 @@ export class MeetingsView extends AbstractCustomView {
 	private readonly query = observableValue(this, '');
 	private readonly shortDate = new Intl.DateTimeFormat(getNLSLanguage(), { month: 'short', day: 'numeric' });
 	private readonly timeFormat = new Intl.DateTimeFormat(getNLSLanguage(), { hour: '2-digit', minute: '2-digit' });
-	private readonly roomActions: MeetingRoomActions;
 
 	private root!: HTMLElement;
 	private search!: InputBox;
@@ -62,14 +57,11 @@ export class MeetingsView extends AbstractCustomView {
 		@IMeetingsService private readonly meetings: IMeetingsService,
 		@ILocalMeetingsService private readonly localMeetings: ILocalMeetingsService,
 		@IContextKeyService private readonly contexts: IContextKeyService,
-		@IContextMenuService private readonly contextMenus: IContextMenuService,
 		@IQuickInputService private readonly quickInput: IQuickInputService,
 		@IDialogService private readonly dialogs: IDialogService,
 		@INotificationService private readonly notifications: INotificationService,
-		@IInstantiationService instantiation: IInstantiationService,
 	) {
 		super();
-		this.roomActions = instantiation.createInstance(MeetingRoomActions);
 	}
 
 	render(column: HTMLElement, { root, toolbar }: ICustomViewElements): void {
@@ -152,16 +144,6 @@ export class MeetingsView extends AbstractCustomView {
 		const actions = h(document, 'div', { className: 'ash-meetings-toolbar-actions' });
 		controls.append(actions);
 
-		if (this.meetings.canCall) {
-			const join = this._register(new Button(actions, {
-				...defaultButtonStyles,
-				presentation: 'secondary',
-				label: localize('meetings.joinCall', 'Join Call'),
-				icon: Lxicon.voiceMode,
-			}));
-			this._register(join.onDidClick(() => void this.runAction(() => this.roomActions.promptJoinCall())));
-		}
-
 		const create = this._register(new Button(actions, {
 			...defaultButtonStyles,
 			presentation: 'primary',
@@ -172,52 +154,6 @@ export class MeetingsView extends AbstractCustomView {
 			await this.meetings.startLocalMeeting();
 		})));
 
-		const more = this._register(new Button(actions, {
-			...defaultButtonStyles,
-			presentation: 'quiet',
-			iconOnly: true,
-			icon: Lxicon.ellipsis,
-			label: localize('meetings.moreActions', 'More meeting options'),
-			title: localize('meetings.moreActions', 'More meeting options'),
-		}));
-		more.element.setAttribute('aria-haspopup', 'menu');
-		more.element.setAttribute('aria-expanded', 'false');
-		this._register(more.onDidClick(() => this.showMoreMenu(more)));
-	}
-
-	private showMoreMenu(trigger: Button): void {
-		trigger.element.setAttribute('aria-expanded', 'true');
-		const actions: IAction[] = [
-			{
-				id: 'meetings.menu.space',
-				label: this.meetings.hasSpace
-					? localize('meetings.menu.manageSpace', 'Team Space…')
-					: localize('meetings.menu.connectSpace', 'Create or Join Team Space…'),
-				tooltip: '',
-				icon: Lxicon.collab,
-				menuHint: this.meetings.hasSpace ? this.meetings.spaceName : undefined,
-				enabled: true,
-				run: () => this.runAction(() => this.roomActions.promptSpaceMenu()),
-			},
-			{
-				id: 'meetings.menu.dictation',
-				label: localize('meetings.menu.dictationSettings', 'Dictation Settings…'),
-				tooltip: '',
-				icon: Lxicon.mic,
-				enabled: true,
-				run: () => this.runAction(() => this.meetings.openDictationSettings()),
-			},
-		];
-		this.contextMenus.showContextMenu({
-			getAnchor: () => trigger.element,
-			getActions: () => actions,
-			autoSelectItem: true,
-			menuTarget: { element: trigger.element },
-			onHide: wasCancelled => {
-				trigger.element.setAttribute('aria-expanded', 'false');
-				if (wasCancelled) trigger.focus();
-			},
-		});
 	}
 
 	private buildEmptyState(document: Document): HTMLElement {
@@ -236,15 +172,6 @@ export class MeetingsView extends AbstractCustomView {
 		this._register(start.onDidClick(() => void this.runAction(async () => {
 			await this.meetings.startLocalMeeting();
 		})));
-		if (this.meetings.canCall) {
-			const join = this._register(new Button(buttons, {
-				...defaultButtonStyles,
-				presentation: 'secondary',
-				label: localize('meetings.joinCall', 'Join Call'),
-				icon: Lxicon.voiceMode,
-			}));
-			this._register(join.onDidClick(() => void this.runAction(() => this.roomActions.promptJoinCall())));
-		}
 		container.append(iconWrap, heading, description, buttons);
 		container.hidden = true;
 		return container;
