@@ -8,6 +8,9 @@ import { appServerDaemonExecutablePath } from '../../app-server-daemon/node/appS
 import type { DevelopmentEvent, DevelopmentLaunch } from '../../debug/common/extensionHostDebug.js';
 import { validateDevelopmentEvent } from '../../debug/common/extensionHostDebugIpc.js';
 import { ExtensionHostDebugServer } from '../../debug/electron-main/extensionHostDebugServer.js';
+import type { IEnvironmentMainService } from '../../environment/electron-main/environmentMainService.js';
+
+export type ExtensionDevelopmentEnvironment = Pick<IEnvironmentMainService, 'appRoot' | 'isBuilt'>;
 
 /** One isolated Electron instance per owner, project and window target. A second
  * session reuses the instance but keeps its own debug console and stop action. */
@@ -21,7 +24,11 @@ export class ExtensionDevelopmentWindow {
 
 	readonly debug: ExtensionHostDebugServer;
 
-	constructor(readonly owner: number, private readonly project: DevelopmentLaunch) {
+	constructor(
+		readonly owner: number,
+		private readonly project: DevelopmentLaunch,
+		private readonly environment?: ExtensionDevelopmentEnvironment,
+	) {
 		this.debug = new ExtensionHostDebugServer(join(project.root, project.path), (kind, message) => this.report(kind, message));
 	}
 
@@ -63,13 +70,19 @@ export class ExtensionDevelopmentWindow {
 		for (const [id, listener] of this.listeners) listener({ id, kind, message });
 	}
 
-	private async start(): Promise<void> {
+	private async resolveEnvironment(): Promise<ExtensionDevelopmentEnvironment> {
+		if (this.environment) return this.environment;
 		const { app } = await import('electron');
+		return { appRoot: app.getAppPath(), isBuilt: app.isPackaged };
+	}
+
+	private async start(): Promise<void> {
+		const environment = await this.resolveEnvironment();
 		const launch = this.project;
 		const directory = await mkdtemp(join(tmpdir(), 'ash-extension-'));
 		const profile = join(directory, 'profile');
 		const args = [
-			...(app.isPackaged ? [] : [app.getAppPath()]),
+			...(environment.isBuilt ? [] : [environment.appRoot]),
 			'--user-data-dir=' + join(directory, 'data'), '--use-inmemory-secretstorage',
 			...(launch.target === 'agents' ? ['--agents-window'] : []),
 			'--folder=' + launch.root,
@@ -104,7 +117,7 @@ export class ExtensionDevelopmentWindow {
 			this.debug.close();
 			this.report('exit', String(code ?? ''));
 			this.listeners.clear();
-			void this.cleanup(app, directory, profile).finally(() => this.closed.complete());
+			void this.cleanup(environment, directory, profile).finally(() => this.closed.complete());
 		});
 		await new Promise<void>((resolve, reject) => {
 			child.once('spawn', resolve);
@@ -116,9 +129,9 @@ export class ExtensionDevelopmentWindow {
 		});
 	}
 
-	private async cleanup(app: Electron.App, directory: string, profile: string): Promise<void> {
+	private async cleanup(environment: ExtensionDevelopmentEnvironment, directory: string, profile: string): Promise<void> {
 		try {
-			const daemon = appServerDaemonExecutablePath({ appPath: app.getAppPath(), platform: process.platform, isPackaged: app.isPackaged, resourcesPath: process.resourcesPath });
+			const daemon = appServerDaemonExecutablePath({ appPath: environment.appRoot, platform: process.platform, isPackaged: environment.isBuilt, resourcesPath: process.resourcesPath });
 			await promisify(execFile)(daemon, ['stop'], { env: { ...process.env, ASH_HOME: profile }, windowsHide: true, timeout: 30000 });
 			await rm(directory, { recursive: true, force: true, maxRetries: 3 });
 		} catch (error) {

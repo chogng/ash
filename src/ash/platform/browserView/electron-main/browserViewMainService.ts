@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import type { BrowserWindow, WebContentsView, Session, ContextMenuParams } from 'electron/main';
 import { Disposable, DisposableMap, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import { Emitter } from '../../../base/common/event.js';
-import { developmentArtifactsPath } from '../../environment/node/developmentArtifacts.js';
+import { IEnvironmentMainService } from '../../environment/electron-main/environmentMainService.js';
 import { createServiceIdentifier, IInstantiationService } from '../../instantiation/common/instantiation.js';
 import {
 	BrowserViewStorageScope, getBrowserViewSessionNetwork, normalizeBrowserViewUrl,
@@ -65,14 +65,17 @@ function loadElectronMain(): typeof import('electron/main') {
 	return createRequire(import.meta.url)('electron') as typeof import('electron/main');
 }
 
-function createDefaultBrowserView(session: Session): WebContentsView {
+const BROWSER_VIEW_PRELOAD_RELATIVE_PATH = 'src/ash/platform/browserView/electron-browser/preload-browserView.js';
+
+function createDefaultBrowserView(session: Session, environment?: IEnvironmentMainService): WebContentsView {
 	const { app, WebContentsView } = loadElectronMain();
+	const preload = environment
+		? environment.resolvePreloadPath(BROWSER_VIEW_PRELOAD_RELATIVE_PATH)
+		: join(app.getAppPath(), app.isPackaged ? 'dist/preload' : '.build/desktop/preload', BROWSER_VIEW_PRELOAD_RELATIVE_PATH);
 	return new WebContentsView({
 		webPreferences: {
 			focusOnNavigation: false,
-			preload: app.isPackaged
-				? join(app.getAppPath(), 'dist/preload/src/ash/platform/browserView/electron-browser/preload-browserView.js')
-				: developmentArtifactsPath(app.getAppPath(), 'preload', 'src/ash/platform/browserView/electron-browser/preload-browserView.js'),
+			preload,
 			nodeIntegrationInSubFrames: true,
 			contextIsolation: true,
 			nodeIntegration: false,
@@ -249,11 +252,15 @@ export class BrowserViewMainService extends Disposable implements IBrowserViewMa
 	}
 
 	private createView(session: Session): WebContentsView {
-		return this.options.createView ? this.options.createView(session) : createDefaultBrowserView(session);
+		return this.options.createView
+			? this.options.createView(session)
+			: createDefaultBrowserView(session, this.instantiationService.getOptional(IEnvironmentMainService));
 	}
 
 	private getPersistentSessionIds(): Promise<readonly string[]> {
-		return this.options.getPersistentSessionIds ? this.options.getPersistentSessionIds() : getPersistentBrowserSessionIds();
+		return this.options.getPersistentSessionIds
+			? this.options.getPersistentSessionIds()
+			: getPersistentBrowserSessionIds(this.instantiationService.getOptional(IEnvironmentMainService)?.sessionDataPath);
 	}
 	public async disposeBrowserContext(contextId: string, threadId: string): Promise<void> {
 		const context = this.contexts.get(contextId);

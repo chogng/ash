@@ -24,6 +24,7 @@ import type { ICodeWindow, IWindowBounds, IWindowState } from '../../window/elec
 import { findWindowOnWorkspaceOrFolder } from './windowsFinder.js';
 import type { DevelopmentEvent, DevelopmentLaunch, DevelopmentRequest } from '../../debug/common/extensionHostDebug.js';
 import { ExtensionDevelopmentWindow } from './extensionDevelopmentWindow.js';
+import { IEnvironmentMainService } from '../../environment/electron-main/environmentMainService.js';
 
 export interface IWorkbenchWindow<TWindow> extends IFocusableWindow, ICodeWindowHandle<TWindow> {
 	readonly id: number;
@@ -322,7 +323,7 @@ export class WindowsMainService<TWindow extends IWorkbenchWindow<TWindow>> exten
 		const existing = windows.find(window => window.matches(owner, project));
 		if (existing) return existing.open(project.id, report);
 
-		const window = new ExtensionDevelopmentWindow(owner, project);
+		const window = new ExtensionDevelopmentWindow(owner, project, this.instantiationService.getOptional(IEnvironmentMainService));
 		this.developmentWindows.add(window);
 		void window.whenClosed.then(() => this.developmentWindows.delete(window));
 		await window.open(project.id, report);

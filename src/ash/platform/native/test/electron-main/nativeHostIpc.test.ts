@@ -463,6 +463,7 @@ test('NativeHostMainService restores and persists invitation history and wires p
 	const { IApplicationStorageMainService } = await import('../../../storage/electron-main/storageMainService.js');
 	const { StorageScope } = await import('../../../storage/common/storage.js');
 	const { ILogService, NullLoggerService } = await import('../../../log/common/log.js');
+	const { EnvironmentMainService, IEnvironmentMainService } = await import('../../../environment/electron-main/environmentMainService.js');
 	const { AGENT_HOST_EDITOR_STATE_CHANGED_CHANNEL } = await import('../../common/nativeHost.js');
 	const { EDITOR_AGENT_HOST_SESSIONS_STORAGE_KEY } = await import('../../../chat/common/agentsWindowInvitation.js');
 	const { buildOpenSessionLinkUri } = await import('../../../agentHost/common/openSessionLink.js');
@@ -489,6 +490,14 @@ test('NativeHostMainService restores and persists invitation history and wires p
 	services.registerInstance(IDialogMainService, dialogs);
 	services.registerInstance(IApplicationStorageMainService, storage);
 	services.registerInstance(ILogService, new NullLoggerService());
+	services.registerInstance(IEnvironmentMainService, new EnvironmentMainService({
+		appRoot: tmpdir(),
+		isBuilt: false,
+		userDataPath: tmpdir(),
+		profileRoot: tmpdir(),
+		rendererRoot: tmpdir(),
+		developmentLauncher: false,
+	}));
 
 	using onWillLoad = new Emitter<void>();
 	const sent: { channel: string; args: unknown[]; }[] = [];
@@ -505,7 +514,6 @@ test('NativeHostMainService restores and persists invitation history and wires p
 		setWindowMaterial: (options: unknown) => { materials.push(options); return options ? 'appkit-sidebar' as const : 'none' as const; },
 	};
 	using nativeHost = services.createInstance(NativeHostMainService, {
-		shellCommandInstallerDirectory: tmpdir(),
 		terminalTransferHost: { getWindow: () => undefined, openWindow: async () => 12 },
 		isWorkbenchWindow: id => id === 11,
 		getWindowHandle: id => id === 11 ? handle : undefined,

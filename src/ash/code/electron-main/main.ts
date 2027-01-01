@@ -2,7 +2,7 @@ import type { AshApplication, AppServerStartupMode } from './app.js';
 import { isCancellationError } from '../../base/common/errors.js';
 import { app } from 'electron/main';
 import { configureWindowsFontSmoothing } from './fontSmoothing.js';
-import { basename, dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { enableCompileCache } from 'node:module';
 import {
@@ -13,15 +13,15 @@ import {
 	AshUserDataFolderName,
 } from '../common/application.js';
 import { developmentArtifactsPath } from '../../platform/environment/node/developmentArtifacts.js';
+import { EnvironmentMainService, IEnvironmentMainService } from '../../platform/environment/electron-main/environmentMainService.js';
 import { getDefaultUserDataPath, getDevelopmentDataPath } from '../../platform/environment/node/userDataPath.js';
+import { createWaitMarkerFile, waitForMarkerDeletion } from '../../platform/environment/node/wait.js';
 import { resolveHome } from '../../platform/home/node/home.js';
 import { migrateLegacyLocalProfile } from '../../platform/profile/node/localProfile.js';
-import { existsSync, watch } from 'node:fs';
-import { parseMainProcessArgv, parseLaunchArguments } from '../../platform/environment/node/argvHelper.js';
+import { existsSync } from 'node:fs';
+import { parseLaunchArguments } from '../../platform/environment/node/argvHelper.js';
 import { INVALID_AGENTS_ARGUMENTS_MESSAGE, parseWindowLaunch } from '../../platform/launch/electron-main/launchMainService.js';
-import { tmpdir } from 'node:os';
-import { randomUUID } from 'node:crypto';
-import { access, writeFile } from 'node:fs/promises';
+import { parseProtocolUrl, type IProtocolUrl } from '../../platform/url/electron-main/url.js';
 import {
 	GPUProcessMainService,
 	IGPUProcessMainService,
@@ -32,10 +32,11 @@ import { SyncDescriptor } from '../../platform/instantiation/common/descriptors.
 
 /** Starts the Electron product and its fixed Workbench/Sessions entries. */
 export async function startElectronApplication(): Promise<void> {
-	const startupUrls: string[] = [];
+	const startupUrls: IProtocolUrl[] = [];
 	const captureStartupUrl = (event: Electron.Event, url: string): void => {
 		event.preventDefault();
-		startupUrls.push(url);
+		const parsed = parseProtocolUrl(url);
+		if (parsed) startupUrls.push(parsed);
 	};
 	app.on('open-url', captureStartupUrl);
 	const developmentLauncher = !app.isPackaged && process.env.ASH_DEV_LAUNCHER === '1';
@@ -89,24 +90,27 @@ export async function startElectronApplication(): Promise<void> {
 		const rendererRoot = app.isPackaged
 			? resolvePackagedRendererRoot(rendererBase)
 			: join(rendererBase, AshRendererDirectory);
+		const environment = new EnvironmentMainService({
+			appRoot: app.getAppPath(),
+			isBuilt: app.isPackaged,
+			userDataPath: app.getPath('userData'),
+			profileRoot,
+			rendererRoot,
+			logsHome: app.getPath('logs'),
+			sessionDataPath: app.getPath('sessionData'),
+			developmentLauncher,
+		});
+		mainServices.registerInstance(IEnvironmentMainService, environment);
 		const appServerStartupMode: AppServerStartupMode =
 			process.env.ASH_DESKTOP_UI_ONLY === '1' ? 'disabled' : 'required';
 
 		app.setName(AshApplicationName);
-		const initialLaunchArguments = parseMainProcessArgv({
-			arguments: process.argv,
-			packaging: app.isPackaged ? 'packaged' : 'development',
-			appPath: app.getAppPath(),
-		});
+		const initialLaunchArguments = environment.parseMainProcessArguments(process.argv);
 		const { args } = parseWindowLaunch(initialLaunchArguments, process.cwd(), INVALID_AGENTS_ARGUMENTS_MESSAGE);
 		const { AshApplication } = await applicationModule;
-		if (args.wait && !args.waitMarkerFilePath && !developmentLauncher) await addWaitMarker();
+		if (args.wait && !args.waitMarkerFilePath && !developmentLauncher) await appendWaitMarkerArgument();
 
-		const launchArguments = parseMainProcessArgv({
-			arguments: process.argv,
-			packaging: app.isPackaged ? 'packaged' : 'development',
-			appPath: app.getAppPath(),
-		});
+		const launchArguments = environment.parseMainProcessArguments(process.argv);
 		if (!app.requestSingleInstanceLock({ launchArguments, developmentLauncher })) {
 			if (developmentLauncher && process.connected && process.send) {
 				// A debugger may already have started the replacement while its previous
@@ -126,16 +130,15 @@ export async function startElectronApplication(): Promise<void> {
 		}
 		// Supervised retries must not create markers or open their arguments in
 		// the previous instance. Only the successful replacement owns this wait.
-		if (args.wait && !args.waitMarkerFilePath && developmentLauncher) await addWaitMarker();
+		if (args.wait && !args.waitMarkerFilePath && developmentLauncher) await appendWaitMarkerArgument();
 
+		app.removeListener('open-url', captureStartupUrl);
 		application = await AshApplication.create(
 			{
-				rendererRoot, appServerStartupMode, developmentLauncher,
+				appServerStartupMode, initialProtocolUrls: startupUrls,
 			},
 			mainServices,
 		);
-		app.removeListener('open-url', captureStartupUrl);
-		for (const url of startupUrls) application.handleLaunchArguments([`--open-url=${url}`], process.cwd());
 
 		void startup(application, developmentLauncher);
 	} finally {
@@ -220,37 +223,10 @@ async function acquirePackagedInstallationLease(profileRoot: string): Promise<()
 	return release;
 }
 
-async function addWaitMarker(): Promise<void> {
-	const marker = join(tmpdir(), `ash-wait-${randomUUID()}`);
-	await writeFile(marker, '', { flag: 'wx' });
+async function appendWaitMarkerArgument(): Promise<void> {
+	const marker = await createWaitMarkerFile();
 	const separator = process.argv.indexOf('--');
 	process.argv.splice(separator < 0 ? process.argv.length : separator, 0, `--waitMarkerFilePath=${marker}`);
-}
-
-async function waitForMarkerDeletion(marker: string): Promise<void> {
-	await new Promise<void>((resolve, reject) => {
-		const check = (): void => {
-			void access(marker).catch(error => {
-				watcher.close();
-				if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-					resolve();
-				} else {
-					reject(error);
-				}
-			});
-		};
-		const watcher = watch(dirname(marker), (_event, name) => {
-			if (name?.toString() === basename(marker)) {
-				check();
-			}
-		});
-		watcher.on('error', error => {
-			watcher.close();
-			reject(error);
-		});
-		// Subscribe first, then check: the primary may already have completed the request.
-		check();
-	});
 }
 
 async function startup(application: AshApplication, developmentLauncher: boolean): Promise<void> {

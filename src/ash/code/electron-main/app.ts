@@ -37,6 +37,10 @@ import { IInstantiationService } from '../../platform/instantiation/common/insta
 import { URLHandlerChannel, URLHandlerChannelClient } from '../../platform/url/common/urlIpc.js';
 import { IURLService, type IOpenURLOptions } from '../../platform/url/common/url.js';
 import { NativeURLService } from '../../platform/url/common/urlService.js';
+import { ElectronURLListener } from '../../platform/url/electron-main/electronUrlListener.js';
+import { parseProtocolUrl, type IProtocolUrl } from '../../platform/url/electron-main/url.js';
+import { IEnvironmentMainService } from '../../platform/environment/electron-main/environmentMainService.js';
+import { ISharedProcess, SharedProcess } from '../../platform/sharedProcess/electron-main/sharedProcess.js';
 import { isArtifactLink, parseArtifactLink } from '../../platform/artifactIntegrations/common/artifactLink.js';
 import { pdfLocalRasterRoute } from '../../platform/pdf/electron-main/pdfLocalRaster.js';
 import { IThemeMainService } from '../../platform/theme/electron-main/themeMainService.js';
@@ -119,7 +123,6 @@ import {
 	type IContextMenuWindowPresentation,
 	type INativeContextMenuRequest,
 } from '../../base/parts/contextmenu/common/contextmenu.js';
-import { developmentArtifactsPath } from '../../platform/environment/node/developmentArtifacts.js';
 import { normalizeExternalUrl } from '../../platform/opener/common/opener.js';
 import { ElectronOpenerService } from '../../platform/opener/electron-main/electronOpenerService.js';
 import { NativeKeyboardLayoutMainService, keyboardLayoutChannel } from '../../platform/keyboardLayout/electron-main/nativeKeyboardLayoutMainService.js';
@@ -146,7 +149,6 @@ import { IStateService } from '../../platform/state/node/state.js';
 import { IWorkspacesHistoryMainService, WorkspacesHistoryMainService, workspacesHistoryChannel } from '../../platform/workspaces/electron-main/workspacesHistoryMainService.js';
 import { recentWorkspaceUri, type IRecent } from '../../platform/workspaces/common/workspaces.js';
 import { Schemas } from '../../base/common/network.js';
-import { resolveHome } from '../../platform/home/node/home.js';
 import { DiskFileSystemProviderChannel } from '../../platform/files/electron-main/diskFileSystemProviderServer.js';
 import { URI } from '../../base/common/uri.js';
 import { extUriBiasedIgnorePathCase } from '../../base/common/resources.js';
@@ -196,7 +198,7 @@ import { hostLogExecutable, hostIntegrityExecutable, imageOpenerExecutable } fro
 import { LoggerChannel } from '../../platform/log/electron-main/logIpc.js';
 import { disposableTimeout, TimeoutTimer } from '../../base/common/async.js';
 import { WorkspaceOpenTargetKind } from '../../platform/environment/common/argv.js';
-import { parseLaunchArguments, parseMainProcessArgv, windowsCommandLine } from '../../platform/environment/node/argvHelper.js';
+import { parseLaunchArguments, windowsCommandLine } from '../../platform/environment/node/argvHelper.js';
 import { INVALID_AGENTS_ARGUMENTS_MESSAGE, LaunchMainService, parseWindowLaunch, type IStartArguments } from '../../platform/launch/electron-main/launchMainService.js';
 import { RemoteTunnelService } from '../../platform/remoteTunnel/node/remoteTunnelService.js';
 import { mobileAccessChannel } from '../../platform/remoteTunnel/common/mobileAccess.js';
@@ -216,32 +218,19 @@ import { NLS_CONFIGURATION_CHANNEL, NLS_ACTIVATE_CHANNEL } from '../../platform/
 import { HOST_RESTART_CHANNEL, OPEN_IDE_SESSION_CHANNEL, validateOpenIdeSessionRequest, WINDOW_OPEN_EXTERNAL_URI_CHANNEL, WINDOW_TERMINAL_TRANSFER_STARTUP_CHANNEL } from '../../platform/window/common/window.js';
 import { parseOpenSessionLinkUri } from '../../platform/agentHost/common/openSessionLink.js';
 
-// Packaged Main can be bundled independently of the native helpers and utility entries.
-const mainOutput = app.isPackaged
-	? join(app.getAppPath(), 'dist', 'main')
-	: developmentArtifactsPath(app.getAppPath(), 'main');
-const utilityOutput = join(mainOutput, 'src', 'ash', 'code', 'electron-utility');
-
 export type AppServerStartupMode = 'required' | 'disabled';
 
 export interface AshApplicationOptions {
-	readonly rendererRoot: string;
 	/** Selects whether this Electron process starts the App Server before opening its window. */
 	readonly appServerStartupMode: AppServerStartupMode;
-	/** The development supervisor owns replacement processes through its IPC lifetime. */
-	readonly developmentLauncher: boolean;
+	/** Protocol URLs received by Electron before the application finished initializing. */
+	readonly initialProtocolUrls?: readonly IProtocolUrl[];
 }
 
 interface PersistentServices {
 	readonly state: StateService;
 	readonly configuration: ConfigurationService;
 	readonly userKeyboardLayout: UserKeyboardLayoutMainService;
-}
-
-interface RendererEntry {
-	readonly file: string;
-	readonly url: string;
-	readonly useDevelopmentUrl: boolean;
 }
 
 interface WorkbenchWindowRecord {
@@ -311,29 +300,26 @@ const agentWindowRetentionMs = 120_000;
 
 /** Owns the Electron application's persistent services, Workbench windows, IPC, and shutdown. */
 export class AshApplication extends Disposable {
-	private readonly rendererRoot: string;
 	private readonly appServerStartupMode: AppServerStartupMode;
-	private readonly developmentLauncher: boolean;
+	private readonly initialProtocolUrls: IProtocolUrl[];
+	private readonly preInitOpenUrlListener = this._register(new MutableDisposable<IDisposable>());
 	private readonly disposableTracker: DisposableTracker | undefined;
 	private readonly tracking: globalThis.Disposable | undefined;
 	private readonly trustedIpcRouter: TrustedIpcRouter;
 	private readonly mainProcessIpcServer = this._register(new MainProcessIPCServer());
-	private readonly opener = new ElectronOpenerService(imageOpenerExecutable ? join(mainOutput, imageOpenerExecutable) : undefined);
+	private readonly opener: ElectronOpenerService;
 	private remoteConnections: RemoteConnections | undefined;
 	private readonly wslHosts = new WSLRemoteAgentHostService();
 	private readonly remoteTunnel = this._register(new MutableDisposable<RemoteTunnelService>());
 	private readonly windowPortForwarding = new Map<string, SshPortForwardingService>();
 	private readonly browserChannels = new Map<string, { readonly view: IServerChannel<string>; readonly host: IServerChannel<string>; }>();
 	private readonly secretChannels = new Map<string, IServerChannel<string>>();
-	private readonly sharedProcess = this._register(new UtilityProcess({
-		name: 'Ash Browser Automation',
-		entryPoint: join(utilityOutput, 'sharedProcess', 'sharedProcessMain.js'),
-	}));
+	private readonly sharedProcess: SharedProcess;
 	private updateMainService!: UpdateMainService;
 	private readonly nativeKeyboardLayout: NativeKeyboardLayoutMainService;
 	private readonly globalKeybindings: GlobalKeybindingsMainService;
 	private readonly nativeMenubar: NativeMenubarMainService | undefined;
-	private readonly profileRoot: string;
+	private get profileRoot(): string { return this.environmentMainService.profileRoot; }
 	private profileFileSystem!: DiskFileSystemProvider;
 	private readonly localizationChanged = this._register(new Emitter<void>());
 	private languageActivationSequence = 0;
@@ -351,12 +337,12 @@ export class AshApplication extends Disposable {
 	private sessionsWindowOpenQueue = Promise.resolve();
 	private openedSessionsWindow = false;
 	private readonly sessionsApplicationBadges = new Map<number, number>();
-	private readonly packageLocation = {
-		appPath: app.getAppPath(),
-		expectedVersion: app.getVersion(),
-		isPackaged: app.isPackaged,
-		platform: process.platform,
-		resourcesPath: process.resourcesPath,
+	private readonly packageLocation: {
+		readonly appPath: string;
+		readonly expectedVersion: string;
+		readonly isPackaged: boolean;
+		readonly platform: NodeJS.Platform;
+		readonly resourcesPath: string;
 	};
 	private readonly appServices: InstantiationService;
 	private readonly auxiliaryWindowsMainService: IAuxiliaryWindowsMainService;
@@ -368,6 +354,7 @@ export class AshApplication extends Disposable {
 	}));
 	private themeMainService!: ThemeMainService;
 	private urlService!: NativeURLService;
+	private urlListener: ElectronURLListener | undefined;
 	private nativeHostMainService: NativeHostMainService | undefined;
 	private readonly lifecycleMainService: LifecycleMainService<BrowserWindow>;
 	private startupWindowOpeningStarted = false;
@@ -377,24 +364,9 @@ export class AshApplication extends Disposable {
 	private workspacesHistory!: WorkspacesHistoryMainService;
 	private workspaces: WorkspacesManagementMainService | undefined;
 	private persistentServices: PersistentServices | undefined;
-	private readonly storageMainService = this._register(new StorageMainService(join(app.getPath('userData'), 'User')));
-	private readonly loggerService = this._register(new LoggerService({
-		logsHome: app.getPath('logs'),
-		start: () => spawn(join(mainOutput, hostLogExecutable), [], { stdio: 'pipe', windowsHide: true }),
-		appServerLog: async () => {
-			if (this.appServerStartupMode === 'disabled') return undefined;
-			const connection = createAppServerDaemonLauncher({
-				packageLocation: this.packageLocation,
-				sourceEnvironment: process.env, profileRoot: this.profileRoot, electronExecutable: process.execPath, role: 'workbench',
-			});
-			try { return await connection.launcher.getLogPath(); }
-			catch (error) {
-				this.logService.warn('logs', 'Could not resolve the Local App Server diagnostic log', error);
-				return undefined;
-			} finally { connection.launcher.dispose(); }
-		},
-	}));
-	private readonly logService = this._register(this.loggerService.createLogger('main'));
+	private readonly storageMainService: StorageMainService;
+	private readonly loggerService: LoggerService;
+	private readonly logService: ReturnType<LoggerService['createLogger']>;
 	private readonly maintenance = this._register(new MutableDisposable<IDisposable>());
 	private extensionHostDebug!: ElectronExtensionHostDebugBroadcastChannel;
 	private artifactStorage?: { connection: AppServerProfileConnection; storage: AppServerArtifactStorage; };
@@ -413,11 +385,38 @@ export class AshApplication extends Disposable {
 		private readonly stateService: StateService,
 		disposableTracker: DisposableTracker | undefined,
 		tracking: globalThis.Disposable | undefined,
+		@IEnvironmentMainService private readonly environmentMainService: IEnvironmentMainService,
 		@IGPUProcessMainService gpuProcessMainService: IGPUProcessMainService,
 		@IInstantiationService mainServices: IInstantiationService,
 	) {
 		super();
 		this._register(mainServices);
+		this.opener = new ElectronOpenerService(imageOpenerExecutable ? join(environmentMainService.mainOutputPath, imageOpenerExecutable) : undefined);
+		this.packageLocation = {
+			appPath: environmentMainService.appRoot,
+			expectedVersion: app.getVersion(),
+			isPackaged: environmentMainService.isBuilt,
+			platform: process.platform,
+			resourcesPath: process.resourcesPath,
+		};
+		this.storageMainService = this._register(new StorageMainService(environmentMainService.userHome));
+		this.loggerService = this._register(new LoggerService({
+			logsHome: environmentMainService.logsHome,
+			start: () => spawn(join(environmentMainService.mainOutputPath, hostLogExecutable), [], { stdio: 'pipe', windowsHide: true }),
+			appServerLog: async () => {
+				if (this.appServerStartupMode === 'disabled') return undefined;
+				const connection = createAppServerDaemonLauncher({
+					packageLocation: this.packageLocation,
+					sourceEnvironment: process.env, profileRoot: this.profileRoot, electronExecutable: process.execPath, role: 'workbench',
+				});
+				try { return await connection.launcher.getLogPath(); }
+				catch (error) {
+					this.logService.warn('logs', 'Could not resolve the Local App Server diagnostic log', error);
+					return undefined;
+				} finally { connection.launcher.dispose(); }
+			},
+		}));
+		this.logService = this._register(this.loggerService.createLogger('main'));
 		this.appServices = this._register(mainServices.createChild(new ServiceCollection(
 			[IAuxiliaryWindowsMainService, new SyncDescriptor(AuxiliaryWindowsMainService, [
 				(contents: Electron.WebContents) => BrowserWindow.fromWebContents(contents),
@@ -489,11 +488,17 @@ export class AshApplication extends Disposable {
 		this._register(gpuProcessMainService.onDidExitProcess(({ reason }) => {
 			this.logService.warn('gpu', 'GPU process exited', { reason });
 		}));
-		this.rendererRoot = options.rendererRoot;
 		this.appServerStartupMode = options.appServerStartupMode;
-		this.developmentLauncher = options.developmentLauncher;
+		this.initialProtocolUrls = [...(options.initialProtocolUrls ?? [])];
 		this.disposableTracker = disposableTracker;
 		this.tracking = tracking;
+		const capturePreInitUrl = (event: ElectronEvent, url: string): void => {
+			event.preventDefault();
+			const parsed = parseProtocolUrl(url);
+			if (parsed) this.initialProtocolUrls.push(parsed);
+		};
+		app.on('open-url', capturePreInitUrl);
+		this.preInitOpenUrlListener.value = toDisposable(() => app.removeListener('open-url', capturePreInitUrl));
 		this.trustedIpcRouter = this._register(new TrustedIpcRouter(ipcMain));
 		this.nativeKeyboardLayout = this._register(new NativeKeyboardLayoutMainService());
 		this.globalKeybindings = this._register(new GlobalKeybindingsMainService({
@@ -517,10 +522,9 @@ export class AshApplication extends Disposable {
 		this.nativeMenubar = process.platform === 'darwin'
 			? this._register(new NativeMenubarMainService(createElectronMenubarHost()))
 			: undefined;
-		this.profileRoot = resolveHome();
 		// Development uses the stock Electron executable; a Windows package must embed this icon in its executable.
-		this.windowIconPath = process.platform === 'win32' && !app.isPackaged
-			? join(app.getAppPath(), 'resources', 'win32', 'ash.ico')
+		this.windowIconPath = process.platform === 'win32' && !this.environmentMainService.isBuilt
+			? join(this.environmentMainService.appRoot, 'resources', 'win32', 'ash.ico')
 			: undefined;
 
 		this.lifecycleMainService = this._register(new LifecycleMainService<BrowserWindow>(async (window, failure) => {
@@ -552,6 +556,11 @@ export class AshApplication extends Disposable {
 			}
 		}));
 		this.appServices.registerInstance(ILifecycleMainService, this.lifecycleMainService);
+		this.sharedProcess = this._register(this.appServices.createInstance(SharedProcess, {
+			name: 'Ash Browser Automation',
+			entryPoint: join(this.environmentMainService.utilityOutputPath, 'sharedProcess', 'sharedProcessMain.js'),
+		}));
+		this.appServices.registerInstance(ISharedProcess, this.sharedProcess);
 		this._register(this.lifecycleMainService.onWillShutdown(event => {
 			event.join('maintenance', () => this.maintenance.clear());
 			event.join('extensionDevelopment', () => this.windowsMainService.closeExtensionDevelopmentWindows());
@@ -573,13 +582,11 @@ export class AshApplication extends Disposable {
 
 		app.on('second-instance', this.onSecondInstance);
 		app.on('open-file', this.onOpenFile);
-		app.on('open-url', this.onOpenUrl);
 		app.on('activate', this.onActivate);
 		app.on('window-all-closed', this.onWindowAllClosed);
 		this._register(toDisposable(() => {
 			app.removeListener('second-instance', this.onSecondInstance);
 			app.removeListener('open-file', this.onOpenFile);
-			app.removeListener('open-url', this.onOpenUrl);
 			app.removeListener('activate', this.onActivate);
 			app.removeListener('window-all-closed', this.onWindowAllClosed);
 		}));
@@ -594,8 +601,9 @@ export class AshApplication extends Disposable {
 	}
 
 	static async create(options: AshApplicationOptions, mainServices: IInstantiationService): Promise<AshApplication> {
-		const state = await StateService.create(join(app.getPath('userData'), 'User', 'globalStorage', 'storage.json'));
-		const disposableTracker = app.isPackaged
+		const environment = mainServices.get(IEnvironmentMainService);
+		const state = await StateService.create(environment.stateResource.fsPath);
+		const disposableTracker = environment.isBuilt
 			? undefined
 			: new DisposableTracker();
 		const tracking = disposableTracker
@@ -622,11 +630,11 @@ export class AshApplication extends Disposable {
 		if (!app.isReady()) {
 			throw new Error('Ash application startup requires Electron to be ready');
 		}
-		this._register(new WebviewProtocolProvider(this.rendererRoot, process.env.ASH_RENDERER_URL));
+		this._register(new WebviewProtocolProvider(this.environmentMainService.rendererRoot, process.env.ASH_RENDERER_URL));
 		if (process.platform !== 'darwin') {
 			clearElectronApplicationMenu();
 		}
-		const themesDirectoryReady = mkdir(join(this.profileRoot, 'themes'), { recursive: true });
+		const themesDirectoryReady = mkdir(this.environmentMainService.themesHome, { recursive: true });
 		void themesDirectoryReady.catch(() => undefined);
 
 		const launch = parseLaunchArguments(this.workspaceLaunchArguments(process.argv));
@@ -646,7 +654,7 @@ export class AshApplication extends Disposable {
 	private async configureStartupLogging(launch: ReturnType<typeof parseLaunchArguments>): Promise<LoggerChannel> {
 		let savedLevels: unknown;
 		try {
-			const document = parseJsonc(await readFile(join(this.profileRoot, 'argv.json'), 'utf8'), 'argv.json');
+			const document = parseJsonc(await readFile(this.environmentMainService.argvResource.fsPath, 'utf8'), 'argv.json');
 			if (!isRecord(document)) throw new TypeError(localize('logs.invalidArgv', 'The startup configuration must be a JSON object.'));
 			savedLevels = document['log-level'];
 		} catch (error) {
@@ -684,14 +692,14 @@ export class AshApplication extends Disposable {
 			get executable() { return remoteHostExecutablePath(packageLocation); },
 			get backendExecutable() { return join(dirname(remoteHostExecutablePath(packageLocation)), process.platform === 'win32' ? 'ash-app-server.exe' : 'ash-app-server'); },
 			sshExecutable: process.env.ASH_SSH_PATH ?? 'ssh',
-			assets: this.rendererRoot,
+			assets: this.environmentMainService.rendererRoot,
 			environment: { ...process.env, ASH_HOME: this.profileRoot },
 		}));
 		this.appServices.registerInstance(ITunnelProcessCoordinator, coordinator);
-		const phoneService = app.isPackaged
+		const phoneService = this.environmentMainService.isBuilt
 			? typeof __ASH_CLOUD_MOBILE_ORIGIN__ === 'string' ? __ASH_CLOUD_MOBILE_ORIGIN__ : undefined
 			: process.env.ASH_CLOUD_MOBILE_ORIGIN;
-		const mobile = this._register(new DesktopMobileAccess(this.rendererRoot, context => this.mobileHost(context), process.env, coordinator, phoneService));
+		const mobile = this._register(new DesktopMobileAccess(this.environmentMainService.rendererRoot, context => this.mobileHost(context), process.env, coordinator, phoneService));
 		const remoteTunnel = this.appServices.createInstance(RemoteTunnelService);
 		this.remoteTunnel.value = remoteTunnel;
 
@@ -732,7 +740,6 @@ export class AshApplication extends Disposable {
 		this.appServices.registerInstance(IApplicationStorageMainService, storage);
 		if (this.appServerStartupMode !== 'disabled') this.startArtifactStorage(artifactFiles);
 		const nativeHostMainService = this.nativeHostMainService = this._register(this.appServices.createInstance(NativeHostMainService, {
-			shellCommandInstallerDirectory: app.isPackaged ? join(app.getAppPath(), 'resources', 'cli') : join(app.getAppPath(), 'build', 'code'),
 			terminalTransferHost: {
 				getWindow: windowId => {
 					const record = this.workbenchWindowData.get(windowId);
@@ -758,7 +765,7 @@ export class AshApplication extends Disposable {
 		this.appServices.registerInstance(IEncryptionMainService, encryption);
 		const cloud = this.appServices.createInstance(CloudMainService, !!launch.useInMemorySecretStorage);
 		const deviceHelper = new CloudDeviceProcess(() => {
-			if (!app.isPackaged && process.env.ASH_CLOUD_DEVICE_BIN) return process.env.ASH_CLOUD_DEVICE_BIN;
+			if (!this.environmentMainService.isBuilt && process.env.ASH_CLOUD_DEVICE_BIN) return process.env.ASH_CLOUD_DEVICE_BIN;
 			return join(dirname(remoteHostExecutablePath(packageLocation)), process.platform === 'win32' ? 'ash-cloud-device.exe' : 'ash-cloud-device');
 		});
 		const devices = this.cloudDevices = this._register(new CloudDeviceService(deviceHelper, {
@@ -819,7 +826,7 @@ export class AshApplication extends Disposable {
 		this.remoteConnections = this.createRemoteConnections(workspaces);
 		this.extensionHostDebug = this.appServices.createInstance(ElectronExtensionHostDebugBroadcastChannel);
 		this.launchMainService = this._register(this.appServices.createInstance(LaunchMainService));
-		this.urlService = this._register(new NativeURLService('ash'));
+		this.urlService = this._register(new NativeURLService(this.environmentMainService.urlProtocol));
 		this.appServices.registerInstance(IURLService, this.urlService);
 		this._register(this.urlService.registerHandler({
 			handleURL: async uri => {
@@ -830,6 +837,11 @@ export class AshApplication extends Disposable {
 		}));
 		this._register(this.urlService.registerHandler({
 			handleURL: (uri, options) => this.handleApplicationProtocolUrl(uri, options),
+		}));
+		this.preInitOpenUrlListener.clear();
+		this.urlListener = this._register(this.appServices.createInstance(ElectronURLListener, {
+			initialProtocolUrls: this.initialProtocolUrls.splice(0),
+			onError: error => void this.reportWindowOpenFailure(error),
 		}));
 		if (process.platform === 'darwin') {
 			this._register(this.appServices.createInstance(Menubar, () => this.mainLocalizationMessages()['taskbar.newWindow']!, this.localizationChanged.event));
@@ -856,7 +868,7 @@ export class AshApplication extends Disposable {
 			meteredConnection, mobile, remoteTunnel, artifactFiles, projectMaterialFiles,
 			cloud, devices, browserPasswords, browserDownloads, compositing,
 		} = services;
-		const workbenchStatePath = join(app.getPath('userData'), 'User', 'globalStorage', 'state.vscdb');
+		const workbenchStatePath = join(this.environmentMainService.globalStorageHome, 'state.vscdb');
 		const sessionFolderKey = 'sessions.storage.chatFolder';
 		const chatFolderRoot = () => {
 			const root = this.services.state.getItem(sessionFolderKey);
@@ -905,10 +917,10 @@ export class AshApplication extends Disposable {
 		this.mainProcessIpcServer.registerChannel(BrowserDownloadsChannel, browserDownloadsChannel(browserDownloads));
 		this.mainProcessIpcServer.registerChannel('storage', new StorageDatabaseChannel(this.storageMainService));
 		this.mainProcessIpcServer.registerChannel(desktopStorageChannelName, this._register(new DesktopStorageChannel(
-			app.getPath('userData'), workbenchStatePath,
+			this.environmentMainService.userDataPath, workbenchStatePath,
 			async () => [
 				electronSession.defaultSession,
-				...(await getPersistentBrowserSessionIds()).map(id => electronSession.fromPartition('persist:ash-browser-' + id)),
+				...(await getPersistentBrowserSessionIds(this.environmentMainService.sessionDataPath)).map(id => electronSession.fromPartition('persist:ash-browser-' + id)),
 			],
 			context => this.isSessionsWindowContext(context),
 			() => artifactFiles.directory,
@@ -933,7 +945,11 @@ export class AshApplication extends Disposable {
 		this.mainProcessIpcServer.registerChannel('gpuCompositing', gpuCompositingChannel(compositing));
 		this.mainProcessIpcServer.registerChannel('colorScheme', colorSchemeChannel(this.themeMainService));
 		this.mainProcessIpcServer.registerChannel('powerMonitor', powerMonitorChannel(powerMonitor));
-		this.mainProcessIpcServer.registerChannel('checksum', checksumChannel(app.getAppPath(), app.isPackaged, this._register(new ChecksumService(join(mainOutput, hostIntegrityExecutable)))));
+		this.mainProcessIpcServer.registerChannel('checksum', checksumChannel(
+			this.environmentMainService.appRoot,
+			this.environmentMainService.isBuilt,
+			this._register(new ChecksumService(join(this.environmentMainService.mainOutputPath, hostIntegrityExecutable))),
+		));
 		this.mainProcessIpcServer.registerChannel('url', new URLHandlerChannel({ handleURL: (uri, options) => this.urlService.open(uri, options) }));
 	}
 
@@ -951,9 +967,9 @@ export class AshApplication extends Disposable {
 		}
 		// The prepared development bundle already declares ash.icns. Replacing
 		// it synchronously blocks the renderer's startup IPC on the Main thread.
-		if (process.platform === 'darwin' && !app.isPackaged && !existsSync(join(process.resourcesPath, 'ash.icns'))) {
+		if (process.platform === 'darwin' && !this.environmentMainService.isBuilt && !existsSync(join(process.resourcesPath, 'ash.icns'))) {
 			assertDefined(app.dock, 'macOS Dock API is unavailable');
-			app.dock.setIcon(join(app.getAppPath(), 'resources', 'darwin', 'ash.png'));
+			app.dock.setIcon(join(this.environmentMainService.appRoot, 'resources', 'darwin', 'ash.png'));
 		}
 		await this.windowSessionStateHandler.saveSession();
 		this.maintenance.value = disposableTimeout(() => {
@@ -963,7 +979,7 @@ export class AshApplication extends Disposable {
 			void this.storageMainService.cleanUpStorage(protectedIds).catch(error => this.logService.error('storage', 'Failed to clean up Desktop storage', error));
 			void this.loggerService.cleanUpLogs().catch(error => this.logService.error('logs', 'Failed to clean up Desktop logs', error));
 		}, 30_000);
-		if (app.isPackaged && (process.platform === 'win32' || process.platform === 'darwin')) {
+		if (this.environmentMainService.isBuilt && (process.platform === 'win32' || process.platform === 'darwin')) {
 			const configuration = this.services.configuration;
 			const updateLoginItem = (): void => {
 				try {
@@ -979,12 +995,13 @@ export class AshApplication extends Disposable {
 		}
 		this.createTray();
 		await this.drainPendingWindowLaunches();
+		await this.urlListener?.flush();
 		if (process.platform === 'win32') {
 			this._register(this.workspacesHistory.startWindowsJumpListSync(() => {
 				const messages = this.mainLocalizationMessages();
 				return {
 					executable: process.execPath,
-					launchArguments: this.shellLaunchArguments(),
+					launchArguments: this.environmentMainService.shellLaunchArguments(),
 					iconPath: this.windowIconPath ?? process.execPath,
 					recentProjectsTitle: messages['shell.recentProjects']!,
 					tasks: [
@@ -1018,14 +1035,14 @@ export class AshApplication extends Disposable {
 			});
 		}
 		if (args.paths.length > 0 || args.newWindow || args.reuseWindow || args.wait || args.workspace) {
-			if (app.isPackaged || process.env.ASH_DEV_AGENTS_WINDOW !== '1') {
+			if (this.environmentMainService.isBuilt || process.env.ASH_DEV_AGENTS_WINDOW !== '1') {
 				await this.restoreWindowSession(workspaces, true, wasUpdated);
 				await this.launchMainService.start({ args, cwd: process.cwd() });
 				return;
 			}
 		}
 		const launch = await this.resolveWorkspace();
-		if (!app.isPackaged && process.env.ASH_DEV_AGENTS_WINDOW === '1') {
+		if (!this.environmentMainService.isBuilt && process.env.ASH_DEV_AGENTS_WINDOW === '1') {
 			await this.openSessionsWindow(launch.workspace, await workspaces.resolveWorkspace(launch.workspace), undefined, { promptForWorkspaceTrust: launch.explicit });
 			return;
 		}
@@ -1112,7 +1129,7 @@ export class AshApplication extends Disposable {
 
 	private createTray(): void {
 		if (process.platform !== 'win32' && process.platform !== 'darwin' && !this.artifactStorage) return;
-		const iconDirectory = join(app.getAppPath(), 'resources', 'tray');
+		const iconDirectory = join(this.environmentMainService.appRoot, 'resources', 'tray');
 		const iconSize = process.platform === 'darwin' ? 18 : 16;
 		const loadIcon = (color: 'black' | 'white') => {
 			const icon = nativeImage.createFromPath(join(iconDirectory, `ash-${color}-${iconSize}.png`));
@@ -1188,7 +1205,7 @@ export class AshApplication extends Disposable {
 	private readonly onSecondInstance = (_event: ElectronEvent, arguments_: string[], cwd: string, data: unknown): void => {
 		// A supervised replacement retries the lock until this instance exits;
 		// forwarding each attempt would repeatedly open its files and windows here.
-		if (!app.isPackaged && isRecord(data) && data.developmentLauncher === true) return;
+		if (!this.environmentMainService.isBuilt && isRecord(data) && data.developmentLauncher === true) return;
 		if (data && typeof data === 'object' && 'launchArguments' in data) {
 			if (!Array.isArray(data.launchArguments) || !data.launchArguments.every((argument: unknown) => typeof argument === 'string')) {
 				throw new TypeError('Invalid launch arguments from another process');
@@ -1201,10 +1218,6 @@ export class AshApplication extends Disposable {
 	private readonly onOpenFile = (event: ElectronEvent, file: string): void => {
 		event.preventDefault();
 		this.handleLaunchArguments([`--file-uri=${pathToFileURL(file)}`], process.cwd());
-	};
-	private readonly onOpenUrl = (event: ElectronEvent, url: string): void => {
-		event.preventDefault();
-		this.handleLaunchArguments([`--open-url=${url}`], process.cwd());
 	};
 	private readonly onActivate = (): void => { this.handleActivate(); };
 	private readonly onWindowAllClosed = (): void => { this.handleWindowAllClosed(); };
@@ -1323,7 +1336,7 @@ export class AshApplication extends Disposable {
 	private configureWindowsTaskbar(): void {
 		const iconPath = this.windowIconPath ?? process.execPath;
 		// Shell shortcuts run outside the dev launcher: retain the entry and Electron data directory.
-		const launchArguments = this.shellLaunchArguments();
+		const launchArguments = this.environmentMainService.shellLaunchArguments();
 		const configureWindow = (_event: ElectronEvent, window: BrowserWindow): void => {
 			window.setAppDetails({
 				appId: AshApplicationId,
@@ -1335,12 +1348,6 @@ export class AshApplication extends Disposable {
 		};
 		app.on('browser-window-created', configureWindow);
 		this._register(toDisposable(() => app.removeListener('browser-window-created', configureWindow)));
-	}
-
-	private shellLaunchArguments(): string[] {
-		const arguments_ = app.isPackaged ? [] : [app.getAppPath()];
-		arguments_.push(`--user-data-dir=${app.getPath('userData')}`);
-		return arguments_;
 	}
 
 	private recentProjectLabel(recent: IRecent): string {
@@ -1393,7 +1400,7 @@ export class AshApplication extends Disposable {
 	}
 
 	private createProfileWatcherClient(): MessagePortClient {
-		const entryPoint = join(utilityOutput, 'fileWatcher', 'fileWatcherMain.js');
+		const entryPoint = join(this.environmentMainService.utilityOutputPath, 'fileWatcher', 'fileWatcherMain.js');
 		if (process.platform === 'darwin') {
 			// Node joins worker threads during exit. An FSEvents call can still
 			// block after every window and shutdown participant has finished.
@@ -1511,11 +1518,7 @@ export class AshApplication extends Disposable {
 	}
 
 	private workspaceLaunchArguments(arguments_: readonly string[]): string[] {
-		return parseMainProcessArgv({
-			arguments: arguments_,
-			packaging: app.isPackaged ? 'packaged' : 'development',
-			appPath: app.getAppPath(),
-		});
+		return this.environmentMainService.parseMainProcessArguments(arguments_);
 	}
 
 	private async drainPendingWindowLaunches(): Promise<void> {
@@ -1803,7 +1806,7 @@ export class AshApplication extends Disposable {
 						? new RemoteRuntimeProvisioner({
 							source: packagedRemoteRuntimeCatalogSource(
 								this.packageLocation,
-								join(app.getPath('userData'), 'remote-runtime-downloads'),
+								this.environmentMainService.remoteRuntimeDownloadsPath,
 							),
 							remoteExecutable,
 							sshExecutable,
@@ -1826,8 +1829,8 @@ export class AshApplication extends Disposable {
 		resources.add(new ElectronRemoteRuntimeInstallWindow({
 			productName: AshWorkbenchName,
 			icon: this.windowIconPath,
-			rendererEntry: this.resolveRendererEntry('remoteRuntimeInstall'),
-			webPreferences: this.createSandboxWebPreferences(),
+			rendererEntry: this.environmentMainService.resolveRendererEntry('remoteRuntimeInstall'),
+			webPreferences: this.environmentMainService.createSandboxWebPreferences(),
 			trustedIpcRouter: this.trustedIpcRouter,
 			progress: bootstrap.installProgress,
 		}));
@@ -1938,7 +1941,7 @@ export class AshApplication extends Disposable {
 		const titleBarStyle = this.titleBarStyle;
 		// Offscreen rendering is fixed at window creation. Limit this mode to a
 		// dedicated development workbench so a visible window is never replaced.
-		const textureSource = !app.isPackaged && process.argv.includes('--ash-offscreen-workbench');
+		const textureSource = !this.environmentMainService.isBuilt && process.argv.includes('--ash-offscreen-workbench');
 		// Only workbench pages need HTML-in-Canvas. The renderer also checks
 		// for the experimental API before offering the interactive source.
 		const capturePreferences: Electron.WebPreferences = textureSource ? {
@@ -1964,7 +1967,7 @@ export class AshApplication extends Disposable {
 			workspace: workspaceContext.getWorkspace(),
 			state: windowState,
 			titleBarStyle,
-			webPreferences: this.createSandboxWebPreferences(),
+			webPreferences: this.environmentMainService.createSandboxWebPreferences(),
 			title: AshWorkbenchName,
 			tabbingIdentifier: process.platform === 'darwin' ? 'ash-workbench' : undefined,
 			icon: this.windowIconPath,
@@ -1995,7 +1998,7 @@ export class AshApplication extends Disposable {
 		});
 		this.windowSessionStateHandler.windowOpened();
 
-		const rendererEntry = this.resolveRendererEntry('workbench');
+		const rendererEntry = this.environmentMainService.resolveRendererEntry('workbench');
 
 		const windowDisposables = resources;
 		const workspaceHost = windowDisposables.add(new RendererWorkspaceHost(window.webContents));
@@ -2390,7 +2393,7 @@ export class AshApplication extends Disposable {
 				contents.off('render-process-gone', invalidate);
 				return lifetime.add(new ScreenshotMainService(window, {
 					agentWindow: agentThemeScope !== undefined,
-					entry: this.resolveRendererEntry('screenshot'), webPreferences: this.createSandboxWebPreferences(),
+					entry: this.environmentMainService.resolveRendererEntry('screenshot'), webPreferences: this.environmentMainService.createSandboxWebPreferences(),
 					router: this.trustedIpcRouter, localization: () => this.activeLanguagePack,
 				}));
 			}).catch(error => {
@@ -2494,11 +2497,9 @@ export class AshApplication extends Disposable {
 		// when automation first reads or acts on a page, preserving window ownership.
 		const playwright = new Lazy<IPlaywrightService>(() => {
 			if (windowDisposables.isDisposed) { throw new Error('BrowserCapabilityUnavailable'); }
-			const browserPort = this.sharedProcess.connect(context);
-			const browserClient = browserConnection.add(new ElectronMainMessagePortClient(browserPort, context));
-			browserClient.registerChannel('browserViewGroup', ProxyChannel.fromService(browserGroups, browserConnection));
 			// A worker crash retires its debugger leases, while the user's live pages remain in Main.
-			browserPort.once('close', () => browserGroups.dispose());
+			const browserClient = this.sharedProcess.createClient(context, browserConnection, () => browserGroups.dispose());
+			browserClient.registerChannel('browserViewGroup', ProxyChannel.fromService(browserGroups, browserConnection));
 			return ProxyChannel.toService<IPlaywrightService>(browserClient.getChannel('playwright'));
 		});
 		browserServices.registerInstance(IPlaywrightService, {
@@ -2656,7 +2657,7 @@ export class AshApplication extends Disposable {
 			if (!startup.newWindow) this.sessionsWindow.value = sessions;
 		}
 		const session = sessions;
-		const sessionsEntry = this.resolveRendererEntry('sessions');
+		const sessionsEntry = this.environmentMainService.resolveRendererEntry('sessions');
 		const sessionsWindowState = this.createWindowsStateHandler(UNKNOWN_EMPTY_WINDOW_WORKSPACE, {
 			storageKey: 'sessionsWindowState',
 			// Agents uses the user-requested 1200 × 800 workspace default even before a project is selected.
@@ -2678,7 +2679,7 @@ export class AshApplication extends Disposable {
 				isSessionsWindow: true,
 				icon: this.windowIconPath,
 				state: this.windowsMainService.getNewWindowState(sessionsWindowState, this.windowConfigurationValues(), this.lifecycleMainService.wasRestarted),
-				webPreferences: this.createSandboxWebPreferences(),
+				webPreferences: this.environmentMainService.createSandboxWebPreferences(),
 				initialize: async (window, windowDisposables) => {
 					const tracking = windowDisposables.add(sessionsWindowState.trackWindow(window));
 					session.windowState = { window, workspaceId: session.workspaceId, handler: sessionsWindowState, tracking };
@@ -2925,45 +2926,6 @@ export class AshApplication extends Disposable {
 		return true;
 	}
 
-	private resolveRendererEntry(kind: 'workbench' | 'sessions' | 'remoteRuntimeInstall' | 'screenshot'): RendererEntry {
-		const entry = kind === 'screenshot' ? 'screenshot' : kind === 'workbench'
-			? 'workbench'
-			: kind === 'sessions'
-				? 'sessions'
-				: 'remoteRuntimeInstall';
-		const directory = kind === 'remoteRuntimeInstall' ? 'remote-runtime-install' : kind;
-		const relativePath = kind === 'sessions'
-			? `sessions/electron-browser/${entry}.html`
-			: `electron-browser/${directory}/${entry}.html`;
-		const file = join(
-			this.rendererRoot,
-			relativePath,
-		);
-		const rendererUrl = process.env.ASH_RENDERER_URL;
-		const useDevelopmentUrl = !app.isPackaged && rendererUrl !== undefined;
-		const baseUrl = useDevelopmentUrl
-			? new URL(`/${relativePath}`, rendererUrl).href
-			: pathToFileURL(file).href;
-		return {
-			file,
-			url: baseUrl,
-			useDevelopmentUrl,
-		};
-	}
-
-	private createSandboxWebPreferences() {
-		return {
-			contextIsolation: true,
-			nodeIntegration: false,
-			sandbox: true,
-			v8CacheOptions: 'bypassHeatCheck' as const,
-			preload: app.isPackaged
-				? join(app.getAppPath(), 'dist/preload/src/ash/base/parts/sandbox/electron-browser/preload.cjs')
-				: developmentArtifactsPath(app.getAppPath(), 'preload', 'src/ash/base/parts/sandbox/electron-browser/preload.cjs'),
-			additionalArguments: app.isPackaged ? ['--ash-is-built'] : [],
-		};
-	}
-
 	private createWorkspaceTransitionRuntime(
 		supervisor: AppServerConnectionRelay,
 		workspaceHost: RendererWorkspaceHost,
@@ -3114,7 +3076,7 @@ export class AshApplication extends Disposable {
 	private readonly onWillQuit = (event: ElectronEvent): void => {
 		if (this.quitAfterServicesClosed) {
 			// Schedule the new process only after every window accepted shutdown and state was saved.
-			if (this.restartRequested && this.developmentLauncher) {
+			if (this.restartRequested && this.environmentMainService.developmentLauncher) {
 				event.preventDefault();
 				this.restartRequested = false;
 				// The watcher owns replacement and cleanup. Electron's detached

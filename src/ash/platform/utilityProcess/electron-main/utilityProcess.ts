@@ -1,5 +1,10 @@
-import { MessageChannelMain, utilityProcess, type MessagePortMain, type UtilityProcess as ElectronUtilityProcess } from 'electron/main';
+import { createRequire } from 'node:module';
+import type { MessagePortMain, UtilityProcess as ElectronUtilityProcess } from 'electron/main';
 import { Disposable, toDisposable } from '../../../base/common/lifecycle.js';
+
+function loadElectronMain(): typeof import('electron/main') {
+	return createRequire(import.meta.url)('electron') as typeof import('electron/main');
+}
 
 export interface IUtilityProcessConfiguration {
 	readonly name: string;
@@ -17,6 +22,7 @@ export class UtilityProcess extends Disposable {
 		this.assertNotDisposed();
 		if (this.failed) { throw new Error('Utility process unavailable'); }
 		if (!this.child) {
+			const { utilityProcess } = loadElectronMain();
 			const child = utilityProcess.fork(this.configuration.entryPoint, [...(this.configuration.args ?? [])], { serviceName: this.configuration.name });
 			this.child = child;
 			const exit = (): void => {
@@ -27,6 +33,7 @@ export class UtilityProcess extends Disposable {
 			child.on('exit', exit);
 			this._register(toDisposable(() => { child.off('exit', exit); child.kill(); }));
 		}
+		const { MessageChannelMain } = loadElectronMain();
 		const { port1, port2 } = new MessageChannelMain();
 		this.ports.add(port1);
 		port1.once('close', () => this.ports.delete(port1));

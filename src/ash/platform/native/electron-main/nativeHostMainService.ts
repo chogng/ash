@@ -30,6 +30,8 @@ import {
 	type IAgentHostEditorState,
 } from '../../chat/common/agentsWindowInvitation.js';
 import { IDialogMainService } from '../../dialogs/electron-main/dialogMainService.js';
+import { IEnvironmentMainService } from '../../environment/electron-main/environmentMainService.js';
+import { IInstantiationService } from '../../instantiation/common/instantiation.js';
 import { ILogService } from '../../log/common/log.js';
 import { StorageScope, StorageTarget } from '../../storage/common/storage.js';
 import { IApplicationStorageMainService } from '../../storage/electron-main/storageMainService.js';
@@ -351,7 +353,7 @@ export interface NativeHostWindowHandle {
 }
 
 export interface NativeHostMainServiceOptions {
-	readonly shellCommandInstallerDirectory: string;
+	readonly shellCommandInstallerDirectory?: string;
 	readonly terminalTransferHost: {
 		getWindow(windowId: number): TerminalTransferWindow | undefined;
 		openWindow(sourceWindowId: number): Promise<number>;
@@ -385,9 +387,15 @@ export class NativeHostMainService extends Disposable {
 		@IDialogMainService private readonly dialogs: IDialogMainService<BrowserWindow>,
 		@IApplicationStorageMainService private readonly storage: IApplicationStorageMainService,
 		@ILogService private readonly logService: ILogService,
+		@IInstantiationService instantiationService: IInstantiationService,
 	) {
 		super();
-		this.shellCommands = createShellCommandService(options.shellCommandInstallerDirectory);
+		const installerDirectory = options.shellCommandInstallerDirectory
+			?? instantiationService.getOptional(IEnvironmentMainService)?.shellCommandInstallerDirectory;
+		if (!installerDirectory) {
+			throw new Error('NativeHostMainService requires shellCommandInstallerDirectory or IEnvironmentMainService');
+		}
+		this.shellCommands = createShellCommandService(installerDirectory);
 		this.terminalWindowTransfers = this._register(new TerminalWindowTransferHost(options.terminalTransferHost));
 	}
 
