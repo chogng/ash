@@ -10,6 +10,8 @@ import { IEncryptionMainService } from '../../../encryption/common/encryptionSer
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { EventEmitter } from 'node:events';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BrowserWindow, WebContentsView } from 'electron/main';
 import { suite, test } from 'mocha';
@@ -19,7 +21,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/c
 import { InstantiationService } from '../../../instantiation/common/instantiationService.js';
 import { ServiceCollection } from '../../../instantiation/common/serviceCollection.js';
 import { BrowserViewStorageScope, type BrowserViewEvent } from '../../common/browserView.js';
-import { BrowserViewMainService, IBrowserViewMainService } from '../../electron-main/browserViewMainService.js';
+import { BrowserViewMainService, getPersistentBrowserSessionIds, IBrowserViewMainService } from '../../electron-main/browserViewMainService.js';
 import { AppServerBrowserHost } from '../../../agentHost/electron-main/appServerBrowserHost.js';
 import { IPlaywrightService } from '../../common/playwrightService.js';
 import type { IBrowserViewObservation } from '../../common/browserView.js';
@@ -1238,5 +1240,24 @@ suite('Browser webpage context menu', () => {
 		assert.equal(f.contents.listenerCount('context-menu'), 1);
 		await f.manager.destroyBrowserView(id);
 		assert.equal(f.contents.listenerCount('context-menu'), 0);
+	});
+
+	test('getPersistentBrowserSessionIds enumerates only 64-hex Ash partition directories', async () => {
+		const sessionData = await mkdtemp(join(tmpdir(), 'ash-browser-partitions-'));
+		try {
+			assert.deepEqual(await getPersistentBrowserSessionIds(sessionData), []);
+			const partitions = join(sessionData, 'Partitions');
+			const first = 'a'.repeat(64);
+			const second = '0123456789abcdef'.repeat(4);
+			await mkdir(join(partitions, 'ash-browser-' + first), { recursive: true });
+			await mkdir(join(partitions, 'ash-browser-' + second), { recursive: true });
+			await mkdir(join(partitions, 'ash-browser-short'), { recursive: true });
+			await mkdir(join(partitions, 'ash-browser-' + 'A'.repeat(64)), { recursive: true });
+			await mkdir(join(partitions, 'other'), { recursive: true });
+			await writeFile(join(partitions, 'ash-browser-' + 'b'.repeat(64)), 'not-a-dir');
+			assert.deepEqual([...(await getPersistentBrowserSessionIds(sessionData))].sort(), [second, first]);
+		} finally {
+			await rm(sessionData, { recursive: true, force: true });
+		}
 	});
 });

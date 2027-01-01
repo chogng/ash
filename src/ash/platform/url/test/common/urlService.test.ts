@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { URI, type UriComponents } from '../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
-import { AbstractURLService } from '../../common/urlService.js';
+import { AbstractURLService, NativeURLService } from '../../common/urlService.js';
 import { URLHandlerChannel, URLHandlerChannelClient } from '../../common/urlIpc.js';
 
 class TestURLService extends AbstractURLService {
@@ -53,5 +53,12 @@ suite('URL service', () => {
 		await assert.rejects(channel.call('window:1', 'other'), /Unknown URL operation/);
 		const invalid = new URLHandlerChannelClient({ call: async <T>() => 'true' as T, listen: () => { throw new Error('No events'); } });
 		await assert.rejects(invalid.handleURL(uri), /Invalid URL response/);
+	});
+
+	test('NativeURLService formats protocol URIs with leading slashes when authority and path are present', () => {
+		using service = new NativeURLService('ash');
+		assert.equal(service.create({ authority: 'extension.id', path: 'callback', query: 'ok=1' }).toString(), 'ash://extension.id/callback?ok=1');
+		assert.equal(service.create({ authority: 'file', path: '/tmp/test.ts' }).toString(), 'ash://file/tmp/test.ts');
+		assert.equal(service.create().toString(), 'ash:');
 	});
 });

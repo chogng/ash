@@ -7,7 +7,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/c
 import { colorSchemeChannel } from '../../electron-main/nativeHostIpc.js';
 import type { IColorScheme } from '../../../window/common/window.js';
 import { WINDOW_ALWAYS_ON_TOP_CHANGED_CHANNEL, type IWindowAlwaysOnTopChangedEvent } from '../../../window/common/window.js';
-import { isAdmin } from '../../electron-main/nativeHostMainService.js';
+import { isAdmin, NativeHostMainService } from '../../electron-main/nativeHostMainService.js';
 import { nativeHostIpcRoutes, type INativeHostMainService } from '../../electron-main/nativeHostIpc.js';
 import { NATIVE_HOST_SET_WINDOW_MATERIAL_CHANNEL, NATIVE_HOST_IS_ADMIN_CHANNEL, NATIVE_HOST_OPEN_AGENTS_WINDOW_CHANNEL, NATIVE_HOST_OPEN_WORKSPACE_CHANNEL } from '../../common/nativeHost.js';
 import type { BrowserWindow } from 'electron';
@@ -454,4 +454,103 @@ test('a claimed terminal handoff completes after the source window exits without
 	transfers.resetWindow(1);
 	assert.doesNotThrow(() => transfers.complete(2, { id: terminalTransfer.id }));
 	await moving;
+});
+
+test('NativeHostMainService restores and persists invitation history and wires per-window host controls', async () => {
+	const { DisposableStore } = await import('../../../../base/common/lifecycle.js');
+	const { InstantiationService } = await import('../../../instantiation/common/instantiationService.js');
+	const { IDialogMainService } = await import('../../../dialogs/electron-main/dialogMainService.js');
+	const { IApplicationStorageMainService } = await import('../../../storage/electron-main/storageMainService.js');
+	const { StorageScope } = await import('../../../storage/common/storage.js');
+	const { ILogService, NullLoggerService } = await import('../../../log/common/log.js');
+	const { AGENT_HOST_EDITOR_STATE_CHANGED_CHANNEL } = await import('../../common/nativeHost.js');
+	const { EDITOR_AGENT_HOST_SESSIONS_STORAGE_KEY } = await import('../../../chat/common/agentsWindowInvitation.js');
+	const { buildOpenSessionLinkUri } = await import('../../../agentHost/common/openSessionLink.js');
+	const { tmpdir } = await import('node:os');
+
+	const entries: Record<string, { value: string; target: number; }> = {
+		[EDITOR_AGENT_HOST_SESSIONS_STORAGE_KEY]: { value: '2', target: 1 },
+	};
+	const storage = {
+		_serviceBrand: undefined,
+		getItems: async () => ({ identity: { scope: StorageScope.APPLICATION, id: 'application' }, revision: 1, isNew: false, entries: { ...entries } }),
+		updateItems: async (_identity: unknown, key: string, item: { value: string; target: number; } | null) => {
+			if (item === null) delete entries[key];
+			else entries[key] = item;
+			return { revision: 2 };
+		},
+	} as unknown as import('../../../storage/electron-main/storageMainService.js').IApplicationStorageMainService;
+	using dialogs = new DialogMainService({
+		showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+		showSaveDialog: async () => ({ canceled: true, filePath: '' }),
+		showMessageBox: async () => ({ response: 0, checkboxChecked: false }),
+	});
+	using services = new InstantiationService();
+	services.registerInstance(IDialogMainService, dialogs);
+	services.registerInstance(IApplicationStorageMainService, storage);
+	services.registerInstance(ILogService, new NullLoggerService());
+
+	using onWillLoad = new Emitter<void>();
+	const sent: { channel: string; args: unknown[]; }[] = [];
+	const controlUpdates: unknown[] = [];
+	const materials: unknown[] = [];
+	const revealed: string[] = [];
+	let devToolsToggles = 0;
+	const webContents = Object.assign(new EventEmitter(), { toggleDevTools: () => { devToolsToggles++; } });
+	const window = { id: 11, webContents, isDestroyed: () => false, isFocused: () => true } as unknown as BrowserWindow;
+	const handle = {
+		onWillLoad: onWillLoad.event,
+		send: (channel: string, ...args: unknown[]) => { sent.push({ channel, args }); },
+		updateWindowControls: (options: unknown) => { controlUpdates.push(options); },
+		setWindowMaterial: (options: unknown) => { materials.push(options); return options ? 'appkit-sidebar' as const : 'none' as const; },
+	};
+	using nativeHost = services.createInstance(NativeHostMainService, {
+		shellCommandInstallerDirectory: tmpdir(),
+		terminalTransferHost: { getWindow: () => undefined, openWindow: async () => 12 },
+		isWorkbenchWindow: id => id === 11,
+		getWindowHandle: id => id === 11 ? handle : undefined,
+		isAccessibilitySupportEnabled: () => true,
+		revealFile: path => { revealed.push(path); },
+	});
+	using windowDisposables = new DisposableStore();
+	const overrides = {
+		getTitleBarStyle: () => 'custom' as const,
+		openWindow: async () => { },
+		openWorkspace: async () => { },
+		openAgentsWindow: async () => { },
+		syncSystemWideKeybindings: () => ({ failed: [] }),
+	};
+	assert.throws(() => nativeHost.createWindowHost(window, windowDisposables, overrides), /not initialized/);
+	await nativeHost.initialize();
+
+	const host = nativeHost.createWindowHost(window, windowDisposables, overrides);
+	assert.equal(host.getAgentHostEditorState().editorSessionCount, 2);
+	const resourceUri = buildOpenSessionLinkUri('session', 'thread', 'local');
+	const resource = resourceUri.toJSON();
+	await host.updateAgentHostEditorState({ kind: 'request', resource, isNewSession: true, requestSequence: 1 });
+	await host.updateAgentHostEditorState({ kind: 'sessions', sessions: [{ resource, inProgress: true, needsInput: false }] });
+	assert.equal(host.getAgentHostEditorState().editorSessionCount, 3);
+	assert.equal(entries[EDITOR_AGENT_HOST_SESSIONS_STORAGE_KEY]?.value, '3');
+	assert.ok(sent.some(entry => entry.channel === AGENT_HOST_EDITOR_STATE_CHANGED_CHANNEL));
+
+	const claim = host.claimAgentsWindowInvitation(resourceUri);
+	assert.equal(claim?.windowId, 11);
+	onWillLoad.fire();
+	assert.equal(host.getAgentHostEditorState().invitation, undefined);
+
+	assert.throws(() => host.revealFile('relative/path.txt'), TypeError);
+	host.revealFile(tmpdir());
+	assert.deepEqual(revealed, [tmpdir()]);
+	assert.equal(host.isAccessibilitySupportEnabled(), true);
+	host.setWindowTheme({ backgroundColor: '#111111', symbolColor: '#eeeeee', backdropColor: '#222222' });
+	host.setWindowDimmed(true);
+	assert.equal(host.setWindowMaterial({ sidebarWidth: 240, dark: true }), 'appkit-sidebar');
+	host.toggleDeveloperTools();
+	assert.deepEqual(controlUpdates, [{ backgroundColor: '#111111', foregroundColor: '#eeeeee', backdropColor: '#222222' }, { dimmed: true }]);
+	assert.deepEqual(materials, [{ sidebarWidth: 240, dark: true }]);
+	assert.equal(devToolsToggles, 1);
+
+	await nativeHost.flushInvitations();
+	windowDisposables.dispose();
+	assert.equal(webContents.listenerCount('render-process-gone'), 0);
 });

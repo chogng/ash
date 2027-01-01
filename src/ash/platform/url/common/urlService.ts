@@ -1,6 +1,6 @@
 import { LinkedList } from '../../../base/common/linkedList.js';
 import { Disposable, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
-import type { URI, UriComponents } from '../../../base/common/uri.js';
+import { URI, type UriComponents } from '../../../base/common/uri.js';
 import type { IOpenURLOptions, IURLHandler, IURLService } from './url.js';
 
 /** A window owns its handler registrations; dispatch stops at the first accepted link. */
@@ -30,5 +30,19 @@ export abstract class AbstractURLService extends Disposable implements IURLServi
 	public registerHandler(handler: IURLHandler): IDisposable {
 		this.assertNotDisposed();
 		return toDisposable(this.handlers.push(handler));
+	}
+}
+
+export class NativeURLService extends AbstractURLService {
+	constructor(private readonly scheme: string) {
+		super();
+	}
+
+	public create(options?: Partial<UriComponents>): URI {
+		let { authority, path, query, fragment } = options ?? {};
+		if (authority && path && !path.startsWith('/')) {
+			path = `/${path}`;
+		}
+		return URI.from({ scheme: this.scheme, authority, path, query, fragment });
 	}
 }

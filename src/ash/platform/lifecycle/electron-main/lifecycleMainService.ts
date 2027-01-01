@@ -1,7 +1,8 @@
 import { Disposable, DisposableMap, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
-import { raceCancellationError } from '../../../base/common/async.js';
+import { DeferredPromise, raceCancellationError, TimeoutTimer } from '../../../base/common/async.js';
 import { CancellationTokenSource, throwIfCancelled, type CancellationToken } from '../../../base/common/cancellation.js';
 import { isCancellationError } from '../../../base/common/errors.js';
+import { Emitter, type Event } from '../../../base/common/event.js';
 import type { IpcRoute } from '../../ipc/electron-main/trustedIpcRouter.js';
 import type { IStateService } from '../../state/node/state.js';
 import { createDecorator } from '../../instantiation/common/instantiation.js';
@@ -36,12 +37,32 @@ interface ILifecycleWindow {
 	};
 }
 
+export enum ShutdownReason {
+	QUIT = 1,
+	KILL = 2,
+}
+
+export interface ShutdownEvent {
+	readonly reason: ShutdownReason;
+	join(id: string, operation: Promise<void> | (() => Promise<void> | void)): void;
+}
+
+export interface ShutdownOptions {
+	readonly slowShutdownDelayMs?: number;
+	readonly onSlowShutdown?: (pending: readonly string[]) => void;
+	readonly onParticipantStart?: (id: string) => void;
+	readonly onParticipantSettled?: (id: string) => void;
+	readonly onError?: (error: unknown) => void;
+}
+
 export interface ILifecycleMainService<TWindow = Electron.BrowserWindow> {
 	readonly _serviceBrand: undefined;
 	readonly wasRestarted: boolean;
 	readonly isStarting: boolean;
-	startup(ready: Promise<void>, initialize: (token: CancellationToken) => Promise<void>, preparations?: readonly Promise<void>[]): Promise<void>;
+	readonly onWillShutdown: Event<ShutdownEvent>;
+	startup(ready: Promise<void>, initialize: (token: CancellationToken) => Promise<void>, preparations?: readonly (Promise<void> | (() => Promise<void>))[]): Promise<void>;
 	stopStartup(): Promise<void>;
+	shutdown(reason?: ShutdownReason, options?: ShutdownOptions): Promise<void>;
 	prepareUpdateRestart(version: string): Promise<void>;
 	registerWindow(window: TWindow, tryHide?: () => boolean): IDisposable;
 	registerAuxWindow(auxWindow: IAuxiliaryWindow): void;
@@ -51,16 +72,20 @@ export interface ILifecycleMainService<TWindow = Electron.BrowserWindow> {
 
 export const ILifecycleMainService = createDecorator<ILifecycleMainService>('lifecycleMainService');
 
-/** Owns startup cancellation and the close handshake for Workbench and Sessions windows. */
+/** Owns startup cancellation, window close handshakes, and application shutdown joiners. */
 export class LifecycleMainService<TWindow extends ILifecycleWindow> extends Disposable implements ILifecycleMainService<TWindow> {
 	declare readonly _serviceBrand: undefined;
 	private static readonly updateRestartStateKey = 'updateRestartVersion';
+	private readonly _onWillShutdown = this._register(new Emitter<ShutdownEvent>());
+	public readonly onWillShutdown = this._onWillShutdown.event;
 	private readonly windowRegistrations = this._register(new DisposableMap<TWindow, IDisposable>());
 	private readonly auxiliaryWindowRegistrations = this._register(new DisposableMap<number, IDisposable>());
 	private readonly closeStates = new Map<TWindow, WindowCloseState>();
+	private readonly slowShutdown = this._register(new TimeoutTimer());
 	private nextCloseToken = 0;
 	private readonly startupCancellation = this._register(new CancellationTokenSource());
 	private startupTask: Promise<void> | undefined;
+	private shutdownPromise: Promise<void> | undefined;
 	private starting = false;
 	public readonly wasRestarted: boolean;
 	public get isStarting(): boolean { return this.starting; }
@@ -78,22 +103,35 @@ export class LifecycleMainService<TWindow extends ILifecycleWindow> extends Disp
 		if (this.wasRestarted) stateService.removeItem(LifecycleMainService.updateRestartStateKey);
 	}
 
-	public startup(ready: Promise<void>, initialize: (token: CancellationToken) => Promise<void>, preparations: readonly Promise<void>[] = []): Promise<void> {
+	public startup(
+		ready: Promise<void>,
+		initialize: (token: CancellationToken) => Promise<void>,
+		preparations: readonly (Promise<void> | (() => Promise<void>))[] = [],
+	): Promise<void> {
 		this.assertNotDisposed();
 		if (this.startupTask) { throw new Error('Desktop startup has already started'); }
 		this.starting = true;
-		this.startupTask = (async () => {
+		// Publish the startup task before starting preparations so a synchronous quit inside one joins it.
+		const task = new DeferredPromise<void>();
+		this.startupTask = task.p;
+		const startedPreparations = preparations.map(preparation => typeof preparation === 'function'
+			? Promise.resolve().then(preparation)
+			: preparation);
+		void (async () => {
 			try {
 				// Quit may bypass Electron readiness, but must join every writer we
 				// already started, even if another one failed to initialize.
-				const results = await Promise.allSettled([raceCancellationError(ready, this.startupCancellation.token), ...preparations]);
+				const results = await Promise.allSettled([raceCancellationError(ready, this.startupCancellation.token), ...startedPreparations]);
 				for (const result of results) if (result.status === 'rejected') throw result.reason;
 				throwIfCancelled(this.startupCancellation.token);
 				await initialize(this.startupCancellation.token);
 			} finally {
 				this.starting = false;
 			}
-		})();
+		})().then(
+			() => task.complete(),
+			error => task.error(error),
+		);
 		return this.startupTask;
 	}
 
@@ -102,6 +140,57 @@ export class LifecycleMainService<TWindow extends ILifecycleWindow> extends Disp
 		this.startupCancellation.cancel();
 		try { await this.startupTask; }
 		catch (error) { if (!isCancellationError(error)) { throw error; } }
+	}
+
+	/** Runs all registered shutdown joiners once and aggregates any failures. */
+	public shutdown(reason: ShutdownReason = ShutdownReason.QUIT, options: ShutdownOptions = {}): Promise<void> {
+		if (this.shutdownPromise) return this.shutdownPromise;
+		const pending = new Set<string>();
+		const joiners: Promise<{ readonly error: unknown; } | undefined>[] = [];
+		const track = (id: string, operation: Promise<void> | (() => Promise<void> | void)): Promise<{ readonly error: unknown; } | undefined> => {
+			pending.add(id);
+			options.onParticipantStart?.(id);
+			const task = typeof operation === 'function'
+				? Promise.resolve().then(operation)
+				: Promise.resolve(operation);
+			return task.then(
+				() => undefined,
+				error => ({ error }),
+			).finally(() => {
+				pending.delete(id);
+				options.onParticipantSettled?.(id);
+			});
+		};
+		// Publish the barrier before any synchronous listener or disposer can reenter shutdown.
+		const ready = new DeferredPromise<void>();
+		this.shutdownPromise = ready.p.then(() => Promise.all(joiners)).then(results => {
+			const failures = results.flatMap(result => result ? [result.error] : []);
+			for (const error of failures) options.onError?.(error);
+			if (failures.length > 0) {
+				throw new AggregateError(failures, 'Failed to close persistent services');
+			}
+		}).finally(() => {
+			this.slowShutdown.cancel();
+		});
+		if (options.onSlowShutdown) {
+			this.slowShutdown.cancelAndSet(() => {
+				options.onSlowShutdown?.([...pending]);
+			}, options.slowShutdownDelayMs ?? 3_000);
+		}
+		const event: ShutdownEvent = {
+			reason,
+			join: (id, operation) => {
+				joiners.push(track(id, operation));
+			},
+		};
+		try {
+			this._onWillShutdown.fire(event);
+		} catch (error) {
+			joiners.push(Promise.resolve({ error }));
+		} finally {
+			void ready.complete();
+		}
+		return this.shutdownPromise;
 	}
 
 	public async prepareUpdateRestart(version: string): Promise<void> {

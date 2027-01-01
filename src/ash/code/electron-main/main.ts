@@ -18,8 +18,7 @@ import { resolveHome } from '../../platform/home/node/home.js';
 import { migrateLegacyLocalProfile } from '../../platform/profile/node/localProfile.js';
 import { existsSync, watch } from 'node:fs';
 import { parseMainProcessArgv, parseLaunchArguments } from '../../platform/environment/node/argvHelper.js';
-import { parseWindowLaunch } from '../../platform/launch/electron-main/launchMainService.js';
-import { localize2 } from '../../nls.js';
+import { INVALID_AGENTS_ARGUMENTS_MESSAGE, parseWindowLaunch } from '../../platform/launch/electron-main/launchMainService.js';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { access, writeFile } from 'node:fs/promises';
@@ -74,71 +73,7 @@ export async function startElectronApplication(): Promise<void> {
 		const applicationModule = import('./app.js');
 		void applicationModule.catch(() => undefined);
 		if (app.isPackaged) {
-			// Record the actual paths before profile migration creates them.
-			// The shared maintenance host protects profiles used by another product.
-			const installation =
-				process.platform === 'darwin' ? resolve(process.resourcesPath, '..', '..') : dirname(process.execPath);
-			const lease = spawn(
-				join(
-					process.resourcesPath,
-					'bin',
-					process.platform === 'win32' ? 'ash-app-server-daemon.exe' : 'ash-app-server-daemon',
-				),
-				[
-					'installation',
-					'lease',
-					'--product',
-					'desktop',
-					'--root',
-					installation,
-					'--profile',
-					profileRoot,
-					'--user-data',
-					app.getPath('userData'),
-				],
-				{ windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] },
-			);
-			let closing = false;
-			releaseInstallation = () => {
-				closing = true;
-				lease.stdin.end();
-			};
-			// will-quit can be prevented while Main flushes state and closes its
-			// services. Keep ownership until that shutdown has actually completed.
-			app.once('quit', releaseInstallation);
-			lease.stdin.on('error', error => {
-				if (!closing) {
-					console.error('Installation lease disconnected', error);
-					app.quit();
-				}
-			});
-			await new Promise<void>((done, fail) => {
-				const timeout = setTimeout(() => {
-					lease.kill();
-					fail(new Error('Installation registration timed out'));
-				}, 30_000);
-				let output = '';
-				let errors = '';
-				lease.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-					output = (output + chunk).slice(-4096);
-					if (output === 'ready\n') {
-						clearTimeout(timeout);
-						done();
-					}
-				});
-				lease.stderr.setEncoding('utf8').on('data', (chunk: string) => {
-					errors = (errors + chunk).slice(-4096);
-				});
-				lease.once('error', error => {
-					clearTimeout(timeout);
-					fail(error);
-				});
-				lease.once('exit', code => {
-					clearTimeout(timeout);
-					fail(new Error(`Installation registration exited with ${code}: ${errors}`));
-					if (!closing && output === 'ready\n') app.quit();
-				});
-			});
+			releaseInstallation = await acquirePackagedInstallationLease(profileRoot);
 		}
 		const migrationConflict = await migrateLegacyLocalProfile({
 			legacyUserDataRoot: app.getPath('userData'),
@@ -163,14 +98,7 @@ export async function startElectronApplication(): Promise<void> {
 			packaging: app.isPackaged ? 'packaged' : 'development',
 			appPath: app.getAppPath(),
 		});
-		const { args } = parseWindowLaunch(
-			initialLaunchArguments,
-			process.cwd(),
-			localize2(
-				'taskbar.invalidAgentsArguments',
-				'Use --agents-window to open the Agents window. Add --new-window for a separate window or --folder or --workspace to select a project. File, reuse and wait options are unavailable.',
-			).original,
-		);
+		const { args } = parseWindowLaunch(initialLaunchArguments, process.cwd(), INVALID_AGENTS_ARGUMENTS_MESSAGE);
 		const { AshApplication } = await applicationModule;
 		if (args.wait && !args.waitMarkerFilePath && !developmentLauncher) await addWaitMarker();
 
@@ -221,6 +149,75 @@ export async function startElectronApplication(): Promise<void> {
 			mainServices.dispose();
 		}
 	}
+}
+
+async function acquirePackagedInstallationLease(profileRoot: string): Promise<() => void> {
+	// Record the actual paths before profile migration creates them.
+	// The shared maintenance host protects profiles used by another product.
+	const installation =
+		process.platform === 'darwin' ? resolve(process.resourcesPath, '..', '..') : dirname(process.execPath);
+	const lease = spawn(
+		join(
+			process.resourcesPath,
+			'bin',
+			process.platform === 'win32' ? 'ash-app-server-daemon.exe' : 'ash-app-server-daemon',
+		),
+		[
+			'installation',
+			'lease',
+			'--product',
+			'desktop',
+			'--root',
+			installation,
+			'--profile',
+			profileRoot,
+			'--user-data',
+			app.getPath('userData'),
+		],
+		{ windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] },
+	);
+	let closing = false;
+	const release = (): void => {
+		closing = true;
+		lease.stdin.end();
+	};
+	// will-quit can be prevented while Main flushes state and closes its
+	// services. Keep ownership until that shutdown has actually completed.
+	app.once('quit', release);
+	lease.stdin.on('error', error => {
+		if (!closing) {
+			console.error('Installation lease disconnected', error);
+			app.quit();
+		}
+	});
+	await new Promise<void>((done, fail) => {
+		const timeout = setTimeout(() => {
+			lease.kill();
+			fail(new Error('Installation registration timed out'));
+		}, 30_000);
+		let output = '';
+		let errors = '';
+		lease.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+			output = (output + chunk).slice(-4096);
+			if (output === 'ready\n') {
+				clearTimeout(timeout);
+				done();
+			}
+		});
+		lease.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+			errors = (errors + chunk).slice(-4096);
+		});
+		lease.once('error', error => {
+			clearTimeout(timeout);
+			fail(error);
+		});
+		lease.once('exit', code => {
+			clearTimeout(timeout);
+			fail(new Error(`Installation registration exited with ${code}: ${errors}`));
+			if (!closing && output === 'ready\n') app.quit();
+		});
+	});
+	return release;
 }
 
 async function addWaitMarker(): Promise<void> {

@@ -75,3 +75,37 @@ test('recent local folders normalize dot segments and reject credentials', () =>
 	assert.equal(recentWorkspaceUri(restore('file:///parent/child/../repo').workspaces[0]).path, '/parent/repo');
 	assert.throws(() => restore('file://user@host/share'), TypeError);
 });
+
+test('recordWorkspace records file-backed folders and workspace files while ignoring non-file workspaces', async () => {
+	const directory = await mkdtemp(join(tmpdir(), 'ash-history-'));
+	try {
+		const state = await StateService.create(join(directory, 'state.json'));
+		using services = new InstantiationService();
+		services.registerInstance(IStateService, state);
+		using history = services.createInstance(WorkspacesHistoryMainService);
+		const folderUri = URI.file(join(directory, 'project'));
+		const configPath = URI.file(join(directory, 'team.code-workspace'));
+		await history.recordWorkspace({
+			id: 'single-folder',
+			folders: [{ uri: folderUri, name: 'project', index: 0, id: 'folder-0' }],
+		});
+		await history.recordWorkspace({
+			id: 'multi-root',
+			name: 'Team',
+			configuration: configPath,
+			folders: [{ uri: folderUri, name: 'project', index: 0, id: 'folder-0' }],
+		});
+		await history.recordWorkspace({
+			id: 'remote-only',
+			remoteAuthority: 'ssh+dev',
+			folders: [{ uri: URI.parse('ash-remote://ssh+dev/repo'), name: 'repo', index: 0, id: 'remote-0' }],
+		});
+		assert.deepEqual(await history.getRecentlyOpened(), {
+			workspaces: [
+				{ workspace: { id: 'multi-root', configPath }, label: 'Team' },
+				{ folderUri, label: 'project' },
+			],
+		});
+		await state.close();
+	} finally { await rm(directory, { recursive: true, force: true }); }
+});

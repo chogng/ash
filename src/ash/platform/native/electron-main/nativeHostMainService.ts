@@ -1,15 +1,38 @@
 import { execFile } from 'node:child_process';
-import { access, constants, readlink } from 'node:fs/promises';
+import { access, constants, readlink, stat } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { delimiter, isAbsolute, join, relative } from 'node:path';
 import { promisify } from 'node:util';
 import { TaskQueue } from '../../../base/common/async.js';
+import type { Event } from '../../../base/common/event.js';
 import { localize } from '../../../nls.js';
 import { SCREENSHOT_MAX_BYTES, SCREENSHOT_MAX_PIXELS, type INativeAppWindows, type IAppWindowOptions, type DesktopScreenshot } from '../common/native.js';
 import type { BrowserWindow } from 'electron/main';
 import type { IRectangle } from '../../window/common/window.js';
-import { Disposable, toDisposable } from '../../../base/common/lifecycle.js';
-import type { IShellCommandService, ITerminalWindowTransfer, ITerminalWindowTransferResult } from '../common/nativeHost.js';
+import { Disposable, DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
+import {
+	AGENT_HOST_EDITOR_STATE_CHANGED_CHANNEL,
+	validateAgentHostEditorState,
+	type IShellCommandService,
+	type ITerminalWindowTransfer,
+	type ITerminalWindowTransferResult,
+	type IWindowMaterialOptions,
+	type WindowMaterial,
+} from '../common/nativeHost.js';
+import type { INativeHostMainService } from './nativeHostIpc.js';
+import {
+	AgentsWindowInvitationState,
+	AGENTS_WINDOW_INVITATION_IMPRESSION_STORAGE_KEY,
+	AGENTS_WINDOW_LAST_SESSION_CREATED_STORAGE_KEY,
+	AGENTS_WINDOW_TOTAL_SESSIONS_STORAGE_KEY,
+	EDITOR_AGENT_HOST_SESSIONS_STORAGE_KEY,
+	type IAgentHostEditorState,
+} from '../../chat/common/agentsWindowInvitation.js';
+import { IDialogMainService } from '../../dialogs/electron-main/dialogMainService.js';
+import { ILogService } from '../../log/common/log.js';
+import { StorageScope, StorageTarget } from '../../storage/common/storage.js';
+import { IApplicationStorageMainService } from '../../storage/electron-main/storageMainService.js';
 import { VSBuffer } from '../../../base/common/buffer.js';
 
 /** Main owns the sender's capture target and converts CSS coordinates to window DIPs. */
@@ -318,4 +341,187 @@ export async function captureAppWindow(sourceId: string): Promise<VSBuffer | und
 	const bytes = await captureMacWindow(sourceId);
 	const { validatePngImage } = await import('../../imageResize/common/imageData.js');
 	return VSBuffer.wrap(new Uint8Array(validatePngImage(bytes)));
+}
+
+export interface NativeHostWindowHandle {
+	readonly onWillLoad: Event<unknown>;
+	send(channel: string, ...args: unknown[]): void;
+	updateWindowControls(options: { readonly backgroundColor?: string; readonly foregroundColor?: string; readonly backdropColor?: string; readonly dimmed?: boolean; }): void;
+	setWindowMaterial(options: IWindowMaterialOptions | null): WindowMaterial;
+}
+
+export interface NativeHostMainServiceOptions {
+	readonly shellCommandInstallerDirectory: string;
+	readonly terminalTransferHost: {
+		getWindow(windowId: number): TerminalTransferWindow | undefined;
+		openWindow(sourceWindowId: number): Promise<number>;
+	};
+	readonly isWorkbenchWindow: (windowId: number) => boolean;
+	readonly getWindowHandle: (windowId: number) => NativeHostWindowHandle | undefined;
+	readonly isAccessibilitySupportEnabled?: () => boolean;
+	readonly revealFile?: (path: string) => void;
+}
+
+export type WindowNativeHostOverrides = Pick<
+	INativeHostMainService,
+	'getTitleBarStyle' | 'openWindow' | 'openWorkspace' | 'openAgentsWindow' | 'syncSystemWideKeybindings'
+>;
+
+const invitationStorage = { scope: StorageScope.APPLICATION, id: 'application' } as const;
+
+function loadElectron(): typeof import('electron') {
+	return createRequire(import.meta.url)('electron') as typeof import('electron');
+}
+
+/** Owns main-process native window operations, CLI shell commands, terminal window handoffs, and invitation history. */
+export class NativeHostMainService extends Disposable {
+	public readonly shellCommands: IShellCommandService;
+	public readonly terminalWindowTransfers: TerminalWindowTransferHost;
+	private agentsWindowInvitations: AgentsWindowInvitationState | undefined;
+	private invitationPersistence: Promise<void> = Promise.resolve();
+
+	constructor(
+		private readonly options: NativeHostMainServiceOptions,
+		@IDialogMainService private readonly dialogs: IDialogMainService<BrowserWindow>,
+		@IApplicationStorageMainService private readonly storage: IApplicationStorageMainService,
+		@ILogService private readonly logService: ILogService,
+	) {
+		super();
+		this.shellCommands = createShellCommandService(options.shellCommandInstallerDirectory);
+		this.terminalWindowTransfers = this._register(new TerminalWindowTransferHost(options.terminalTransferHost));
+	}
+
+	public async initialize(): Promise<void> {
+		if (this.agentsWindowInvitations) return;
+		const snapshot = await this.storage.getItems(invitationStorage);
+		if (this.isDisposed) return;
+		const invitationItems = snapshot.entries;
+		let invitationHistory: Pick<IAgentHostEditorState, 'editorSessionCount' | 'lastShown' | 'agentsWindowSessionCount' | 'lastAgentsWindowSessionCreated'> = {
+			editorSessionCount: 0, lastShown: undefined, agentsWindowSessionCount: 0, lastAgentsWindowSessionCreated: undefined,
+		};
+		try {
+			const number = (key: string): number | undefined => invitationItems[key] ? JSON.parse(invitationItems[key]!.value) as number : undefined;
+			const restored = validateAgentHostEditorState({
+				...invitationHistory, revision: 0, sessions: [], invitation: undefined,
+				editorSessionCount: number(EDITOR_AGENT_HOST_SESSIONS_STORAGE_KEY) ?? 0,
+				agentsWindowSessionCount: number(AGENTS_WINDOW_TOTAL_SESSIONS_STORAGE_KEY) ?? 0,
+				lastAgentsWindowSessionCreated: number(AGENTS_WINDOW_LAST_SESSION_CREATED_STORAGE_KEY),
+				lastShown: invitationItems[AGENTS_WINDOW_INVITATION_IMPRESSION_STORAGE_KEY] ? JSON.parse(invitationItems[AGENTS_WINDOW_INVITATION_IMPRESSION_STORAGE_KEY]!.value) : undefined,
+			});
+			invitationHistory = {
+				editorSessionCount: restored.editorSessionCount,
+				lastShown: restored.lastShown,
+				agentsWindowSessionCount: restored.agentsWindowSessionCount,
+				lastAgentsWindowSessionCreated: restored.lastAgentsWindowSessionCreated,
+			};
+		} catch (error) {
+			this.logService.error('windowInvitation', 'Ignoring invalid invitation history', error);
+		}
+		const invitations = this.agentsWindowInvitations = this._register(new AgentsWindowInvitationState(Date.now, invitationHistory));
+		this._register(invitations.onDidChange(state => {
+			const history = {
+				editorSessionCount: state.editorSessionCount,
+				lastShown: state.lastShown,
+				agentsWindowSessionCount: state.agentsWindowSessionCount,
+				lastAgentsWindowSessionCreated: state.lastAgentsWindowSessionCreated,
+			};
+			if (JSON.stringify(history) === JSON.stringify(invitationHistory)) return;
+			const previousHistory = invitationHistory;
+			invitationHistory = history;
+			this.invitationPersistence = this.invitationPersistence.catch(() => { }).then(async () => {
+				for (const [key, value] of [
+					[EDITOR_AGENT_HOST_SESSIONS_STORAGE_KEY, history.editorSessionCount],
+					[AGENTS_WINDOW_TOTAL_SESSIONS_STORAGE_KEY, history.agentsWindowSessionCount],
+					[AGENTS_WINDOW_LAST_SESSION_CREATED_STORAGE_KEY, history.lastAgentsWindowSessionCreated],
+					[AGENTS_WINDOW_INVITATION_IMPRESSION_STORAGE_KEY, history.lastShown],
+				] as const) {
+					await this.storage.updateItems(invitationStorage, key, value === undefined ? null : { value: JSON.stringify(value), target: StorageTarget.MACHINE });
+				}
+			});
+			void this.invitationPersistence.catch(error => {
+				if (invitationHistory === history) invitationHistory = previousHistory;
+				this.logService.error('windowInvitation', 'Could not persist invitation history', error);
+			});
+		}));
+	}
+
+	public flushInvitations(): Promise<void> {
+		return this.invitationPersistence.catch(() => { });
+	}
+
+	public createWindowHost(
+		window: BrowserWindow,
+		windowDisposables: DisposableStore,
+		overrides: WindowNativeHostOverrides,
+	): INativeHostMainService {
+		const invitations = this.requireInvitations();
+		const contents = window.webContents;
+		const resetRendererState = (): void => {
+			invitations.resetWindow(window.id);
+			this.terminalWindowTransfers.resetWindow(window.id);
+		};
+		const handle = this.options.getWindowHandle(window.id);
+		if (handle) windowDisposables.add(handle.onWillLoad(resetRendererState));
+		contents.on('render-process-gone', resetRendererState);
+		windowDisposables.add(invitations.onDidChange(state => {
+			this.options.getWindowHandle(window.id)?.send(AGENT_HOST_EDITOR_STATE_CHANGED_CHANNEL, state);
+		}));
+		windowDisposables.add(toDisposable(() => {
+			contents.off('render-process-gone', resetRendererState);
+			resetRendererState();
+		}));
+		return {
+			...overrides,
+			moveTerminalToWindow: (transfer, targetWindowId) => this.terminalWindowTransfers.move(window.id, transfer, targetWindowId),
+			takeTerminalTransfer: () => this.terminalWindowTransfers.take(window.id),
+			completeTerminalTransfer: result => this.terminalWindowTransfers.complete(window.id, result),
+			getAgentHostEditorState: () => invitations.getState(),
+			updateAgentHostEditorState: async update => {
+				// The router binds this closure to the sender; renderer payloads never choose a window ID.
+				if (this.options.isWorkbenchWindow(window.id)) invitations.update(window.id, update);
+				else if (update.kind === 'request') invitations.update(undefined, update);
+				await this.invitationPersistence;
+			},
+			claimAgentsWindowInvitation: resource => !window.isDestroyed() && window.isFocused() && this.options.isWorkbenchWindow(window.id)
+				? invitations.claim(window.id, resource)
+				: undefined,
+			markAgentsWindowInvitationShown: async id => {
+				if (!window.isDestroyed() && window.isFocused()) invitations.markShown(window.id, id);
+				await this.invitationPersistence;
+			},
+			releaseAgentsWindowInvitation: id => invitations.release(window.id, id),
+			isAdmin,
+			...this.shellCommands,
+			performDialogOperation: operation => this.dialogs.perform(window, operation),
+			pickFolder: async () => {
+				const result = await this.dialogs.showOpenDialog({ title: 'Add Directory', properties: ['openDirectory'] }, window);
+				return result.canceled ? undefined : result.filePaths[0];
+			},
+			showOpenDialog: options => this.dialogs.showOpenDialog(options, window),
+			showSaveDialog: options => this.dialogs.showSaveDialog(options, window),
+			previewFile: async path => {
+				if (process.platform !== 'darwin' || !isAbsolute(path)) throw new TypeError('Quick Look requires a local macOS file');
+				if ((await stat(path)).isFile() && !window.isDestroyed()) window.previewFile(path);
+			},
+			revealFile: path => {
+				if (!isAbsolute(path)) throw new TypeError('File path to reveal must be absolute');
+				if (this.options.revealFile) this.options.revealFile(path);
+				else loadElectron().shell.showItemInFolder(path);
+			},
+			isAccessibilitySupportEnabled: () => this.options.isAccessibilitySupportEnabled
+				? this.options.isAccessibilitySupportEnabled()
+				: loadElectron().app.isAccessibilitySupportEnabled(),
+			setWindowTheme: theme => this.options.getWindowHandle(window.id)!.updateWindowControls({
+				backgroundColor: theme.backgroundColor, foregroundColor: theme.symbolColor, backdropColor: theme.backdropColor,
+			}),
+			setWindowMaterial: options => this.options.getWindowHandle(window.id)!.setWindowMaterial(options),
+			setWindowDimmed: dimmed => this.options.getWindowHandle(window.id)!.updateWindowControls({ dimmed }),
+			toggleDeveloperTools: () => window.webContents.toggleDevTools(),
+		};
+	}
+
+	private requireInvitations(): AgentsWindowInvitationState {
+		if (!this.agentsWindowInvitations) throw new Error('NativeHostMainService is not initialized');
+		return this.agentsWindowInvitations;
+	}
 }

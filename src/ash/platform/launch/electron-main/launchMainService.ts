@@ -4,6 +4,7 @@ import { unlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { URI } from '../../../base/common/uri.js';
 import { Disposable, DisposableMap, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
+import { localize2 } from '../../../nls.js';
 import { WorkspaceOpenTargetKind, type IParsedLaunchArguments } from '../../environment/common/argv.js';
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
 import { IWindowsMainService } from '../../windows/electron-main/windows.js';
@@ -94,8 +95,13 @@ export class LaunchMainService extends Disposable implements ILaunchMainService 
 	}
 }
 
+export const INVALID_AGENTS_ARGUMENTS_MESSAGE = localize2(
+	'taskbar.invalidAgentsArguments',
+	'Use --agents-window to open the Agents window. Add --new-window for a separate window or --folder or --workspace to select a project. File, reuse and wait options are unavailable.',
+).original;
+
 /** Validates product window selection before startup can create a wait marker or acquire the instance lock. */
-export function parseWindowLaunch(arguments_: readonly string[], cwd: string, invalidAgentsArgumentsMessage: string): IStartArguments {
+export function parseWindowLaunch(arguments_: readonly string[], cwd: string, invalidAgentsArgumentsMessage = INVALID_AGENTS_ARGUMENTS_MESSAGE): IStartArguments {
 	const separator = arguments_.indexOf('--');
 	const switches = separator < 0 ? arguments_ : arguments_.slice(0, separator);
 	const args = parseLaunchArguments(arguments_);

@@ -10,7 +10,7 @@ import { isCancellationError } from '../../../../base/common/errors.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { WINDOW_CLOSE_RESPONSE_CHANNEL, WINDOW_PREPARE_CLOSE_CHANNEL, WINDOW_PREPARE_QUIT_CHANNEL, WINDOW_PREPARE_LOAD_CHANNEL, WINDOW_PREPARE_RELOAD_CHANNEL } from '../../../window/common/window.js';
 import type { IStateService } from '../../../state/node/state.js';
-import { LifecycleMainService, windowCloseResponseIpcRoute } from '../../electron-main/lifecycleMainService.js';
+import { LifecycleMainService, ShutdownReason, windowCloseResponseIpcRoute } from '../../electron-main/lifecycleMainService.js';
 
 class TestWindow {
 	readonly messages: { channel: string; token: number; }[] = [];
@@ -508,5 +508,98 @@ suite('Desktop startup shutdown', () => {
 		await writer.complete();
 		await failure;
 		assert.equal(service.isStarting, false);
+	});
+
+	test('quit triggered synchronously inside a preparation callback joins the preparation and skips initialization', async () => {
+		using service = new LifecycleMainService<TestWindow>(() => { }, () => { }, createStateService(), '1.0.0');
+		const finishPreparation = new DeferredPromise<void>();
+		let stopping: Promise<void> | undefined;
+		const events: string[] = [];
+		const startup = service.startup(Promise.resolve(), async () => assert.fail('Unexpected initialization'), [
+			async () => {
+				events.push('initializing');
+				assert.equal(service.isStarting, true);
+				stopping = service.stopStartup().then(() => { events.push('stopped'); });
+				await finishPreparation.p;
+				events.push('initialized');
+			},
+		]);
+		const cancelled = assert.rejects(startup, isCancellationError);
+		await new Promise(resolve => setImmediate(resolve));
+		assert.ok(stopping);
+		assert.equal(service.isStarting, true);
+		await finishPreparation.complete();
+		await stopping;
+		await cancelled;
+		assert.equal(service.isStarting, false);
+		assert.deepEqual(events, ['initializing', 'initialized', 'stopped']);
+	});
+});
+
+suite('Application shutdown', () => {
+	ensureNoDisposablesAreLeakedInTestSuite();
+
+	test('shutdown runs all joiners once, handles reentrant calls, and emits slow-shutdown diagnostics', async () => {
+		mock.timers.enable({ apis: ['setTimeout'] });
+		try {
+			using service = new LifecycleMainService<TestWindow>(() => { }, () => { }, createStateService(), '1.0.0');
+			const slowGate = new DeferredPromise<void>();
+			const started: string[] = [];
+			const settled: string[] = [];
+			const slowReports: (readonly string[])[] = [];
+			const reasons: ShutdownReason[] = [];
+			let reentrantPromise: Promise<void> | undefined;
+			let firings = 0;
+
+			using registration = service.onWillShutdown(event => {
+				firings++;
+				reasons.push(event.reason);
+				reentrantPromise = service.shutdown(ShutdownReason.KILL);
+				event.join('slow-service', slowGate.p);
+				event.join('sync-service', () => { });
+			});
+
+			const first = service.shutdown(ShutdownReason.QUIT, {
+				slowShutdownDelayMs: 3_000,
+				onParticipantStart: id => started.push(id),
+				onParticipantSettled: id => settled.push(id),
+				onSlowShutdown: pending => slowReports.push(pending),
+			});
+			const second = service.shutdown(ShutdownReason.KILL);
+			assert.equal(first, second);
+			assert.equal(reentrantPromise, first);
+			assert.equal(firings, 1);
+			assert.deepEqual(reasons, [ShutdownReason.QUIT]);
+
+			await new Promise(resolve => setImmediate(resolve));
+			mock.timers.tick(3_000);
+			assert.deepEqual(slowReports, [['slow-service']]);
+
+			await slowGate.complete();
+			await first;
+			assert.deepEqual(started, ['slow-service', 'sync-service']);
+			assert.deepEqual([...settled].sort(), ['slow-service', 'sync-service']);
+			mock.timers.tick(10_000);
+			assert.equal(slowReports.length, 1);
+		} finally { mock.timers.reset(); }
+	});
+
+	test('shutdown isolates sync and async failures and aggregates all errors while draining other participants', async () => {
+		using service = new LifecycleMainService<TestWindow>(() => { }, () => { }, createStateService(), '1.0.0');
+		let healthyCompleted = false;
+		const reported: unknown[] = [];
+
+		using registration = service.onWillShutdown(event => {
+			event.join('sync-fail', () => { throw new Error('sync boom'); });
+			event.join('async-fail', Promise.reject(new Error('async boom')));
+			event.join('healthy', new Promise<void>(resolve => setImmediate(() => { healthyCompleted = true; resolve(); })));
+		});
+
+		await assert.rejects(
+			service.shutdown(ShutdownReason.QUIT, { onError: error => reported.push(error) }),
+			error => error instanceof AggregateError && error.errors.length === 2,
+		);
+		assert.equal(healthyCompleted, true);
+		assert.deepEqual(reported.map(error => (error as Error).message).sort(), ['async boom', 'sync boom']);
 	});
 });

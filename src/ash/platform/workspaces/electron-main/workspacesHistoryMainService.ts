@@ -1,11 +1,13 @@
 import { Emitter, type Event } from '../../../base/common/event.js';
 import type { IServerChannel } from '../../../base/parts/ipc/common/ipc.js';
-import { Disposable, toDisposable } from '../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import { TaskQueue } from '../../../base/common/async.js';
 import { Schemas } from '../../../base/common/network.js';
 import { extUriBiasedIgnorePathCase } from '../../../base/common/resources.js';
 import type { URI } from '../../../base/common/uri.js';
+import { createDecorator } from '../../instantiation/common/instantiation.js';
 import { IStateService } from '../../state/node/state.js';
+import { getWorkspacePrimaryFolderUri, type IWorkspace } from '../../workspace/common/workspace.js';
 import { mergeRecentlyOpened, recentWorkspaceUri, restoreRecentlyOpened, toStoreData, RECENTLY_OPENED_STORAGE_KEY, type IRecent, type IRecentlyOpened, type IWorkspacesService } from '../common/workspaces.js';
 import { basename } from 'node:path';
 import type { JumpListCategory } from 'electron';
@@ -44,18 +46,45 @@ export interface IWindowsJumpListOptions {
 	readonly tasks: readonly { readonly title: string; readonly description: string; readonly argument: string; }[];
 }
 
+export interface IWorkspacesHistoryMainService extends IWorkspacesService {
+	recordWorkspace(workspace: IWorkspace): Promise<void>;
+	updateWindowsJumpList(options: IWindowsJumpListOptions): Promise<void>;
+	updateMacOSRecentDocuments(): Promise<void>;
+	startMacOSRecentDocumentsSync(onError?: (error: unknown) => void): IDisposable;
+	startWindowsJumpListSync(getOptions: () => IWindowsJumpListOptions, sources?: readonly Event<unknown>[], onError?: (error: unknown) => void): IDisposable;
+	getWorkspaceLaunchArguments(recent: IRecent): string[];
+}
+
+export const IWorkspacesHistoryMainService = createDecorator<IWorkspacesHistoryMainService>('workspacesHistoryMainService');
+
 /** Owns the Desktop history shared by every window, the taskbar, and the tray. */
-export class WorkspacesHistoryMainService extends Disposable implements IWorkspacesService {
+export class WorkspacesHistoryMainService extends Disposable implements IWorkspacesHistoryMainService {
 	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChangeRecentlyOpened = this.changed.event;
 	private recentlyOpened: IRecentlyOpened;
 	private readonly macOSRecentDocumentsUpdates = new TaskQueue();
+	private readonly windowsJumpListUpdates = new TaskQueue();
 
 	constructor(@IStateService private readonly state: IStateService) {
 		super();
 		this.recentlyOpened = restoreRecentlyOpened(state.getItem(RECENTLY_OPENED_STORAGE_KEY));
-		this._register(toDisposable(() => this.macOSRecentDocumentsUpdates.clearPending()));
+		this._register(toDisposable(() => {
+			this.macOSRecentDocumentsUpdates.clearPending();
+			this.windowsJumpListUpdates.clearPending();
+		}));
+	}
+
+	public async recordWorkspace(workspace: IWorkspace): Promise<void> {
+		let recent: IRecent;
+		if (workspace.configuration?.scheme === Schemas.file) {
+			recent = { workspace: { id: workspace.id, configPath: workspace.configuration }, label: workspace.name ?? basename(workspace.configuration.fsPath) };
+		} else {
+			const primary = getWorkspacePrimaryFolderUri(workspace);
+			if (primary?.scheme !== Schemas.file) return;
+			recent = { folderUri: primary, label: workspace.folders[0]!.name };
+		}
+		await this.addRecentlyOpened([recent]);
 	}
 
 	public async getRecentlyOpened(): Promise<IRecentlyOpened> {
@@ -141,6 +170,35 @@ export class WorkspacesHistoryMainService extends Disposable implements IWorkspa
 			// macOS places the last added item nearest the Dock, so add the newest last.
 			for (const path of paths.reverse()) app.addRecentDocument(path);
 		});
+	}
+
+	public startMacOSRecentDocumentsSync(onError: (error: unknown) => void = error => console.error('Failed to update Dock recent projects', error)): IDisposable {
+		if (process.platform !== 'darwin') return Disposable.None;
+		const sync = (): void => {
+			void this.updateMacOSRecentDocuments().catch(onError);
+		};
+		const subscription = this.onDidChangeRecentlyOpened(sync);
+		sync();
+		return subscription;
+	}
+
+	public startWindowsJumpListSync(
+		getOptions: () => IWindowsJumpListOptions,
+		sources: readonly Event<unknown>[] = [],
+		onError: (error: unknown) => void = error => console.error('Failed to update Windows Jump List', error),
+	): IDisposable {
+		if (process.platform !== 'win32') return Disposable.None;
+		const disposables = new DisposableStore();
+		const sync = (): void => {
+			void this.windowsJumpListUpdates.scheduleSkipIfCleared(async () => {
+				if (this.isDisposed || disposables.isDisposed) return;
+				await this.updateWindowsJumpList(getOptions());
+			}).catch(onError);
+		};
+		disposables.add(this.onDidChangeRecentlyOpened(sync));
+		for (const source of sources) disposables.add(source(sync));
+		sync();
+		return disposables;
 	}
 
 	public getWorkspaceLaunchArguments(recent: IRecent): string[] {

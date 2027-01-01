@@ -2,11 +2,15 @@ import { IApplicationStorageMainService } from '../../storage/electron-main/stor
 import { StorageScope } from '../../storage/common/storage.js';
 import { IBrowserPasswordMainService, type BrowserPasswordMainService } from './browserPasswordMainService.js';
 import type { IPermissionCategoryState } from '../common/browserPermissions.js';
-import type { BrowserWindow, WebContentsView, Session, ContextMenuParams } from 'electron/main';
-import { addAbortListener } from 'node:events';
 import { createHash, randomUUID } from 'node:crypto';
+import { addAbortListener } from 'node:events';
+import { readdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import type { BrowserWindow, WebContentsView, Session, ContextMenuParams } from 'electron/main';
 import { Disposable, DisposableMap, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import { Emitter } from '../../../base/common/event.js';
+import { developmentArtifactsPath } from '../../environment/node/developmentArtifacts.js';
 import { createServiceIdentifier, IInstantiationService } from '../../instantiation/common/instantiation.js';
 import {
 	BrowserViewStorageScope, getBrowserViewSessionNetwork, normalizeBrowserViewUrl,
@@ -47,14 +51,50 @@ export interface BrowserViewMainServiceOptions {
 	readonly window: BrowserWindow;
 	readonly findAuxiliaryWindow?: (name: string) => BrowserWindow | undefined;
 	readonly getWorkspaceId: () => string;
-	readonly createSession: (partition: string) => Session;
-	readonly getPersistentSessionIds: () => Promise<readonly string[]>;
-	readonly createView: (session: Session) => WebContentsView;
+	readonly createSession?: (partition: string) => Session;
+	readonly getPersistentSessionIds?: () => Promise<readonly string[]>;
+	readonly createView?: (session: Session) => WebContentsView;
 	readonly readPublicFavicon: (url: URL, signal: AbortSignal) => Promise<string | undefined>;
 	readonly getWindowNetwork: () => IBrowserViewNetwork | undefined;
 	readonly getRemoteNetwork: (network: IBrowserViewNetwork) => BrowserViewRemoteNetwork | undefined | Promise<BrowserViewRemoteNetwork | undefined>;
 	readonly contextMenu: ElectronContextMenu;
 	readonly getNlsMessages: () => Readonly<Record<string, string>>;
+}
+
+function loadElectronMain(): typeof import('electron/main') {
+	return createRequire(import.meta.url)('electron') as typeof import('electron/main');
+}
+
+function createDefaultBrowserView(session: Session): WebContentsView {
+	const { app, WebContentsView } = loadElectronMain();
+	return new WebContentsView({
+		webPreferences: {
+			focusOnNavigation: false,
+			preload: app.isPackaged
+				? join(app.getAppPath(), 'dist/preload/src/ash/platform/browserView/electron-browser/preload-browserView.js')
+				: developmentArtifactsPath(app.getAppPath(), 'preload', 'src/ash/platform/browserView/electron-browser/preload-browserView.js'),
+			nodeIntegrationInSubFrames: true,
+			contextIsolation: true,
+			nodeIntegration: false,
+			sandbox: true,
+			webviewTag: false,
+			session,
+		},
+	});
+}
+
+/** Enumerates persisted Ash browser partition hashes stored under Electron's sessionData directory. */
+export async function getPersistentBrowserSessionIds(sessionDataPath?: string): Promise<readonly string[]> {
+	const base = sessionDataPath ?? (await import('electron/main')).app.getPath('sessionData');
+	try {
+		const partitions = await readdir(join(base, 'Partitions'), { withFileTypes: true });
+		return partitions
+			.filter(entry => entry.isDirectory() && /^ash-browser-[a-f0-9]{64}$/u.test(entry.name))
+			.map(entry => entry.name.slice('ash-browser-'.length));
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+		throw error;
+	}
 }
 /** The window manager is the sole table of live pages; each page owns its own disposal. */
 export class BrowserViewMainService extends Disposable implements IBrowserViewMainService {
@@ -199,9 +239,21 @@ export class BrowserViewMainService extends Disposable implements IBrowserViewMa
 		const owned = [...this.targets].map(([, view]) => view.getInfo()).find(info => info.owner.type === 'agent' && info.owner.sessionId === threadId);
 		const network = owned ? getBrowserViewSessionNetwork(owned.session) : this.options.getWindowNetwork();
 		const identity = this.sessionIdentity({ scope: BrowserViewStorageScope.Agent, affinity, network });
-		const session = BrowserSession.getOrCreate(identity, BrowserViewStorageScope.Agent, this.options.createSession('ash-browser-' + identity));
+		const session = BrowserSession.getOrCreate(identity, BrowserViewStorageScope.Agent, this.createSession('ash-browser-' + identity));
 		this.contexts.set(identity, { threadId, affinity, session, network });
 		return identity;
+	}
+
+	private createSession(partition: string): Session {
+		return this.options.createSession ? this.options.createSession(partition) : loadElectronMain().session.fromPartition(partition);
+	}
+
+	private createView(session: Session): WebContentsView {
+		return this.options.createView ? this.options.createView(session) : createDefaultBrowserView(session);
+	}
+
+	private getPersistentSessionIds(): Promise<readonly string[]> {
+		return this.options.getPersistentSessionIds ? this.options.getPersistentSessionIds() : getPersistentBrowserSessionIds();
 	}
 	public async disposeBrowserContext(contextId: string, threadId: string): Promise<void> {
 		const context = this.contexts.get(contextId);
@@ -315,7 +367,7 @@ export class BrowserViewMainService extends Disposable implements IBrowserViewMa
 			const storage = options.session;
 			const contextId = this.sessionIdentity(storage, id);
 			const persistent = storage.scope === BrowserViewStorageScope.Global || storage.scope === BrowserViewStorageScope.Workspace;
-			const electronSession = this.options.createSession((persistent ? 'persist:' : '') + 'ash-browser-' + contextId);
+			const electronSession = this.createSession((persistent ? 'persist:' : '') + 'ash-browser-' + contextId);
 			const session = BrowserSession.getOrCreate(contextId, storage.scope, electronSession);
 			network = remoteNetwork ? await session.acquireRemote(remoteNetwork.tunnels, signal) : undefined;
 			signal.throwIfAborted();
@@ -329,7 +381,7 @@ export class BrowserViewMainService extends Disposable implements IBrowserViewMa
 			}
 			view = this.instantiationService.createInstance(BrowserView, {
 				remoteAuthority: remoteNetwork?.authority,
-				id, window: this.options.window, view: this.options.createView(electronSession), initialUrl, network, creation: options, session, history,
+				id, window: this.options.window, view: this.createView(electronSession), initialUrl, network, creation: options, session, history,
 				readPublicFavicon: this.options.readPublicFavicon,
 				openContextMenu: (target: BrowserView, params: ContextMenuParams) => {
 					void this.showContextMenu(target, params).catch(error => this.log.error('Could not open browser context menu', error));
@@ -376,7 +428,7 @@ export class BrowserViewMainService extends Disposable implements IBrowserViewMa
 		// Persisted partitions include pages that have no live tab in this window.
 		const application = { scope: StorageScope.APPLICATION, id: 'application' };
 		const snapshot = await this.storage.getItems(application);
-		const persistent = new Set(await this.options.getPersistentSessionIds());
+		const persistent = new Set(await this.getPersistentSessionIds());
 		for (const key of Object.keys(snapshot.entries)) {
 			const match = /^browser\.history\.(?:entries|favicons)\.([a-f0-9]{64})$/u.exec(key);
 			if (match) persistent.add(match[1]!);
@@ -384,7 +436,7 @@ export class BrowserViewMainService extends Disposable implements IBrowserViewMa
 		for (const id of persistent) {
 			if (!/^[a-f0-9]{64}$/u.test(id)) throw new TypeError('Invalid browser storage identity');
 			sessions.add(BrowserSession.getOrCreate(id, BrowserViewStorageScope.Workspace,
-				this.options.createSession('persist:ash-browser-' + id)));
+				this.createSession('persist:ash-browser-' + id)));
 		}
 		for (const session of sessions) session.cancelAuthentication();
 		for (const [, view] of this.targets) await view.clearAuthentication();
