@@ -159,7 +159,7 @@ export class MeetingsView extends AbstractCustomView {
 	private buildEmptyState(document: Document): HTMLElement {
 		const container = h(document, 'div', { className: 'ash-meetings-empty' });
 		const iconWrap = h(document, 'div', { className: 'ash-meetings-empty-icon', attributes: { 'aria-hidden': 'true' } });
-		appendIcon(Lxicon.calendarLarge, iconWrap);
+		appendIcon(Lxicon.meetings, iconWrap);
 		const heading = h(document, 'h2', {}, localize('meetings.emptyTitle', 'No meetings yet'));
 		const description = h(document, 'p', {}, localize('meetings.emptyDescription', 'Start a meeting to collaborate live, share your screen, capture transcripts, and generate AI minutes.'));
 		const buttons = h(document, 'div', { className: 'ash-meetings-empty-actions' });

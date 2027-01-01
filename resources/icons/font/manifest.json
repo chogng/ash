@@ -562,7 +562,8 @@
     "projects-remove": "E234",
     "chat-versions": "E235",
     "shape-comment-filled": "E236",
-    "hand-filled": "E237"
+    "hand-filled": "E237",
+    "meetings": "E238"
   },
   "sources": {
     "ide": {
@@ -1015,6 +1016,7 @@
       "map": "084238fdb40fd2a7683a59a597cb75e3a66de79c6548f916dcab657d490b1189",
       "markdown": "004cd0a7b24cf8c58117d1bf25981c9c2de26cc7fc6d40e4a07cd8cfbcd3fe3a",
       "maximize": "62f60b16575206e3e14840bc40575cd1f9946b0c8f4f74933065f05cb62e4f60",
+      "meetings": "a103c9f504d85361bbe231c8a00a5c976998867c36279d7a71d29c284b29d527",
       "memory": "53b7d4af23017e343b34f992759bdce6438696336af8cdee1112cd0c45235305",
       "menu-large": "c5c19c0e7ee9f0bbceda29504e1cbc19ef03d83c9e0334e71c6b620bac3586ee",
       "menu": "5a8fbb76ecf8b4230b4a5895a2ccab70a4ffe3f123f81a3dafc3fe7b5ee2ad89",

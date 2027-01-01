@@ -2475,6 +2475,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "meetings",
+      "files": {
+        "20": "agent-window/meetings.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "memory",
       "files": {
         "20": "agent-window/memory.svg"

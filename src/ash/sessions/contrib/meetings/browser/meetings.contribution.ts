@@ -90,8 +90,8 @@ registerAction2(class OpenMeetings extends Action2 {
 		super({
 			id: OPEN_MEETINGS_COMMAND,
 			title: meetingsTitle,
-			icon: Lxicon.calendar,
-			toggled: { condition: MeetingsPageContext.isEqualTo(true), icon: Lxicon.calendar },
+			icon: Lxicon.meetings,
+			toggled: MeetingsPageContext.isEqualTo(true),
 			f1: true,
 			menu: { id: Menus.ActivityBar, group: 'navigation', order: 25 },
 		});
