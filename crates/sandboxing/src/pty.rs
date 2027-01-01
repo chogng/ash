@@ -11,7 +11,6 @@ use std::io::Read;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 impl ProcessHandle {
     /// Starts a previously authorized command with the shared platform PTY launcher.
@@ -187,7 +186,9 @@ impl Drop for PtyProcess {
         self.session.terminate();
         self.stdout.take();
         if let Some(runtime) = self.runtime.take() {
-            runtime.shutdown_timeout(Duration::from_secs(1));
+            // The last owner can be an async connection handler. The process
+            // and streams are already terminated, so never block that runtime.
+            runtime.shutdown_background();
         }
     }
 }
