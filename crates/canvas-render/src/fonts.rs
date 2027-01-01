@@ -14,9 +14,9 @@ pub(super) fn database() -> Arc<Database> {
             include_bytes!("../../../resources/fonts/runtime/AshSans-Medium.ttf"),
             include_bytes!("../../../resources/fonts/runtime/AshSans-SemiBold.ttf"),
             include_bytes!("../../../resources/fonts/runtime/AshSansSC-Regular.ttf"),
-            include_bytes!("../../../resources/fonts/reference/AshSerif-Regular.ttf"),
-            include_bytes!("../../../resources/fonts/reference/AshSerif-Medium.ttf"),
-            include_bytes!("../../../resources/fonts/reference/AshMono-Regular.ttf"),
+            include_bytes!("../../../resources/fonts/runtime/AshSerif-Regular.ttf"),
+            include_bytes!("../../../resources/fonts/runtime/AshSerif-Medium.ttf"),
+            include_bytes!("../../../resources/fonts/runtime/AshMono-Regular.ttf"),
         ];
         for &face in faces {
             db.load_font_source(Source::Binary(Arc::new(face)));

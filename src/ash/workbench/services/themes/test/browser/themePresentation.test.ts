@@ -169,16 +169,72 @@ suite('themes browser component', () => {
 		await expect(root).not.toHaveClass(/\b(?:hc-black|hc-light|ash-high-contrast)\b/);
 	});
 
-	test('Ash Sans and Ash Sans SC load a distinct face for each interface weight', async () => {
+	test('Ash text faces align symbols and keep descenders inside the caret', async () => {
 		const { page } = browserTests;
 		await page.goto('/themes.html?backend=offline');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		for (const [family, sample] of [['Ash Sans', 'Ash'], ['Ash Sans SC', '浏览器']] as const) {
-			const weights = await page.evaluate(({ family, sample }) => Promise.all([400, 500, 600].map(async weight => {
-				const faces = await document.fonts.load(`${weight} 14px "${family}"`, sample);
-				return faces.map(face => face.weight);
-			})), { family, sample });
-			expect(weights, family).toEqual([['400'], ['500'], ['600']]);
+		for (const [family, weights] of [
+			['Ash Sans', [400, 500, 600]], ['Ash Sans SC', [400, 500, 600]],
+			['Ash Serif', [400, 500]], ['Ash Serif SC', [400]],
+			['Ash Mono', [400]], ['Ash Mono SC', [400]],
+		] as const) {
+			const metrics = await page.evaluate(({ family, weights }) => Promise.all(weights.map(async weight => {
+				// Measure at 100px so one pixel corresponds to one percent of the em.
+				const font = `${weight} 100px "${family}"`;
+				const faces = await document.fonts.load(font, family.endsWith(' SC') ? '伽橘钴' : 'Ash');
+				const context = document.createElement('canvas').getContext('2d')!;
+				context.font = font;
+				const at = context.measureText('@');
+				const center = (at.fontBoundingBoxAscent - at.fontBoundingBoxDescent) / 2;
+				const symbols = '@+−×÷=' + (family.endsWith(' SC') ? '≈←↑→↓↔' : '');
+				return {
+					weights: faces.map(face => face.weight),
+					offsets: [...symbols].map(symbol => {
+						const ink = context.measureText(symbol);
+						return { symbol, offset: (ink.actualBoundingBoxAscent - ink.actualBoundingBoxDescent) / 2 - center };
+					}),
+					overhang: context.measureText('@gjpqy').actualBoundingBoxDescent - at.fontBoundingBoxDescent,
+					accents: context.measureText('ǗǙǛǺ').actualBoundingBoxAscent - at.fontBoundingBoxAscent,
+				};
+			})), { family, weights });
+			expect(metrics.map(face => face.weights), family).toEqual(weights.map(weight => [String(weight)]));
+			for (const face of metrics) {
+				const name = `${family} ${face.weights[0]}`;
+				for (const { symbol, offset } of face.offsets) {
+					expect(Math.abs(offset), `${name} ${symbol}`).toBeLessThanOrEqual(6);
+				}
+				expect(face.overhang, `${name} descenders`).toBeLessThanOrEqual(0);
+				if (family.startsWith('Ash Mono')) expect(face.accents, name).toBeLessThanOrEqual(0);
+			}
+		}
+	});
+
+	test('Ash Sans offers equal-width tabular digits without changing proportional text', async () => {
+		const { page } = browserTests;
+		await page.goto('/themes.html?backend=offline');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		for (const family of ['Ash Sans', 'Ash Sans SC']) {
+			for (const weight of [400, 500, 600]) {
+				const counts = await page.evaluate(async ({ family, weight }) => {
+					const span = document.createElement('span');
+					span.style.font = `${weight} 32px "${family}"`;
+					await document.fonts.load(span.style.font, '0123456789');
+					document.body.append(span);
+					try {
+						return ['normal', 'tabular-nums'].map(variant => {
+							span.style.fontVariantNumeric = variant;
+							return new Set(Array.from('0123456789', digit => {
+								span.textContent = digit;
+								return span.getBoundingClientRect().width;
+							})).size;
+						});
+					} finally {
+						span.remove();
+					}
+				}, { family, weight });
+				expect(counts[0], family).toBeGreaterThan(1);
+				expect(counts[1], family).toBe(1);
+			}
 		}
 	});
 

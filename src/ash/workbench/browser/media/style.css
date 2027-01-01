@@ -48,7 +48,7 @@
 
 @font-face {
 	font-family: "Ash Serif";
-	src: url("../../../../../resources/fonts/reference/AshSerif-Regular.ttf")
+	src: url("../../../../../resources/fonts/runtime/AshSerif-Regular.ttf")
 		format("truetype");
 	font-weight: 400;
 	font-display: swap;
@@ -56,7 +56,7 @@
 
 @font-face {
 	font-family: "Ash Serif";
-	src: url("../../../../../resources/fonts/reference/AshSerif-Medium.ttf")
+	src: url("../../../../../resources/fonts/runtime/AshSerif-Medium.ttf")
 		format("truetype");
 	font-weight: 500;
 	font-display: swap;
@@ -72,7 +72,7 @@
 
 @font-face {
 	font-family: "Ash Mono";
-	src: url("../../../../../resources/fonts/reference/AshMono-Regular.ttf")
+	src: url("../../../../../resources/fonts/runtime/AshMono-Regular.ttf")
 		format("truetype");
 	font-weight: 400;
 	font-display: swap;

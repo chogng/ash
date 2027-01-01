@@ -500,12 +500,19 @@ fn paragraphs_use_run_metrics_list_counters_indent_and_grapheme_truncation() -> 
     assert!(!body.contains("More"));
     let mut label = json!({"kind":"text","id":"t","text":"ASH","fill":"#ffffff","width":100,"height":100,
         "x":0,"y":0,"fontSize":20,"rotation":0,"textVerticalAlign":"bottom","paragraphIndent":12});
+    // Ash Sans has a 1,000-unit ascender and a 250-unit descender per em.
+    let layout = super::text::measure_text(&serde_json::from_value(label.clone())?)?;
+    assert_eq!(layout.height, 25.);
     let bottom = raster(json!([label]))?;
     label["textVerticalAlign"] = json!("top");
     let top = raster(json!([label]))?;
     assert_eq!(top.pixel(0, 10).unwrap().alpha(), 0);
     assert!(top.pixels().iter().any(|p| p.alpha() > 0));
-    assert_eq!(&top.data()[..20 * 400], &bottom.data()[80 * 400..]);
+    let line_bytes = layout.height as usize * top.width() as usize * 4;
+    assert_eq!(
+        &top.data()[..line_bytes],
+        &bottom.data()[bottom.data().len() - line_bytes..]
+    );
     Ok(())
 }
 

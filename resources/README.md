@@ -143,15 +143,15 @@ explains layer replacement and platform previews.
 `fonts/*.sfd` contains editable FontForge projects. The original nine projects
 were imported from the Ash Type System v2.1 TTF bundle using FontForge 20230101.
 `fonts/reference/` retains the unmodified input TTFs for comparison. Edit the
-`.sfd` projects and keep trial exports in `.build/fonts/`. Approved Ash Sans
-exports ship from `fonts/runtime/`.
+`.sfd` projects and keep trial exports in the system temporary directory.
+The workbench and canvas renderer load approved exports from `fonts/runtime/`.
 
 The Simplified Chinese families ship as WOFF2 from `fonts/runtime/`. To
 refresh an export, use `python -m fontTools.ttLib.woff2 compress <source.ttf> -o <target.woff2>`
-with FontTools and Brotli. Use the matching Ash Sans SC project export or the
-approved Regular TTF in `fonts/runtime/`. For Ash Serif SC and Ash Mono SC, use
-the TTFs in `fonts/reference/`. Preserve the full glyph set and compare the
-decoded font tables with the source TTF.
+with FontTools and Brotli. Use the matching SC project export. Ash Sans SC
+Regular also ships as a TTF for the canvas renderer. Preserve the full glyph
+set and compare the decoded outlines, advances and layout tables with the
+source TTF.
 
 | Family       | Projects                                                                  | Weights       |
 | ------------ | ------------------------------------------------------------------------- | ------------- |
@@ -164,38 +164,39 @@ decoded font tables with the source TTF.
 
 Open the relevant `.sfd` in FontForge, then double-click a glyph to edit its
 outline or metrics. Save changes to the `.sfd`. Use **File > Generate Fonts**
-with the TrueType format to export a TTF into the ignored `.build/fonts/`
-directory; enable OpenType layout and retain the imported TrueType instructions
-when exporting an unedited project. These projects are editing sources; runtime
-font loading belongs to each product host.
+with the TrueType format to export a trial TTF. Enable OpenType layout and
+retain the imported instructions for unchanged outlines. Compare the result
+with the approved font before replacing the runtime files.
 
-Ash Sans and Ash Sans SC share a 900-unit ascender and 100-unit descender on a
-1000-unit em. Keep the `hhea` and `OS/2` typographic metrics in sync across
-weights. Both families ship distinct Regular, Medium and SemiBold outlines for
+Ash Sans and Ash Sans SC use a 1000-unit em. FontForge splits it at 875/125.
+The `hhea` and `OS/2` typographic metrics add 125 units above and below
+that em for an ascender of 1000, a descender of −250 and zero line gap.
+This gives the caret room for descenders while keeping capitals and Han
+characters near the line center. The Windows clipping bounds cover the
+tallest accents across all weights (1102 above and 257 below the baseline).
+Keep these metrics in sync across both families and all weights.
+
+Both families ship distinct Regular, Medium and SemiBold outlines for
 400, 500 and 600. Ash Sans SC uses the Latin outlines, advances and OpenType
 kerning of the corresponding Ash Sans weight. The Latin faces use a double-storey
-`a`. Only `a` and its accented forms, `f`, `j`, `r` and `t` have different
-advances from the reference fonts.
+`a`. Both families keep proportional digits by default. The OpenType `tnum`
+feature centers each digit in a 680-unit advance. The arithmetic operators,
+comparison signs and horizontal arrows share an axis near 365 units above the
+baseline across weights.
 
-The Chinese outlines use [Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/notosanssc)
+The Ash Sans SC Chinese outlines use [Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/notosanssc)
 2.004 as the base. The starting weights on its `wght` axis are 430, 500 and
 560 respectively, tuned for mixed Chinese and Latin text at interface sizes.
-Keep the 1000-unit advances for Han characters and full-width punctuation.
+Additional Han characters in Ash Mono SC use the same base at 400. Ash Serif
+SC additions use [Noto Serif SC](https://github.com/google/fonts/tree/main/ofl/notoserifsc)
+2.003 at 400. Keep the 1000-unit advances for Han characters and full-width
+punctuation. Ash Mono SC uses 600 units for Latin text, arrows and the check mark.
 
-Saving and reopening the SFDs preserves the imported quadratic outlines,
-available layout lookups and TrueType instructions. Re-export checks retain the
-original Unicode mappings, explicit advance widths and line metrics. FontForge
-reconciles outline origins with side bearings during import and recalculates
-composite bounding boxes during export; regenerated TTFs are not byte-identical
-to the supplied binaries.
-`AshSerif-Medium.ttf` contained 362 composite glyphs whose `USE_MY_METRICS`
-bindings disagreed with their explicit `hmtx` advances. Those conflicting
-bindings were disabled in `AshSerif-Medium.sfd` so saving and reopening the
-project preserves the explicit source widths. This changes the component-metrics
-binding and can affect hinted spacing, which needs review before using a
-regenerated Medium font. The other projects retain their original bindings.
-Mono SC retains the supplied 600-unit Latin and 1000-unit CJK advances. Compare
-new exports with the reference fonts before adopting them in a product host.
+Ash Serif uses an additional pair positioning lookup to leave clearance after
+overhanging letters such as `f`. In the Medium face, 362 composite glyphs have
+the conflicting `USE_MY_METRICS` flag cleared so their explicit `hmtx` advances
+apply. Check these advances after exporting. FontForge can recalculate outline
+origins and composite bounds during a round trip.
 
 The supplied Ash and upstream copyright notices are retained in
 [`fonts/OFL-LICENSE.txt`](fonts/OFL-LICENSE.txt), with the complete SIL Open Font
