@@ -2,6 +2,7 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ArtifactPresentationToolbar } from '../../artifact/browser/artifactPresentationToolbar.js';
 import { CanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { CanvasEditorMode, CanvasTool } from '../../canvasEditor/common/canvasEditorModes.js';
@@ -19,7 +20,8 @@ export class WhiteboardWorkspace extends CanvasWorkspace {
 	private frameToolbar?: ArtifactPresentationToolbar;
 	get tools(): WhiteboardTools { return this.editor.getContribution(WhiteboardTools)!; }
 
-	protected override createModeContent(): void {
+	protected override createModeContent(instantiation: IInstantiationService): void {
+		this.mountBottomToolbar(instantiation);
 		this.editor.setMode(CanvasEditorMode.Draw);
 		this.editor.setTool(CanvasTool.Select);
 	}
@@ -84,7 +86,7 @@ export class WhiteboardWorkspace extends CanvasWorkspace {
 		const canConnect = CanConnectSelection.bindTo(contextKeys);
 		const canPreview = CanPreviewBoard.bindTo(contextKeys);
 		this.editorToolbarOptions = {
-			contextKeyService: contextKeys, responsiveBehavior: { enabled: true },
+			contextKeyService: contextKeys,
 			presentationMenu: {
 				commandId: whiteboardPresentationId, id: whiteboardPresentationId + '.modes',
 				label: localize('sessions.artifacts.whiteboard.previewMode', 'Choose preview mode'),

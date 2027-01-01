@@ -1,5 +1,5 @@
 import { type MenuId, Action2, type IAction2Options, registerAction2 } from '../../../../platform/actions/common/actions.js';
-import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { IContextKeyService, type IScopedContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ArtifactLinkProperties } from './artifactProperties.js';
 import type { IShareSource } from '../../share/browser/share.js';
 import type { ArtifactVersionTarget } from './artifactVersionHistory.js';
@@ -58,6 +58,7 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 	protected abstract createWidget(document: Document, title: string, source: W['source']): W;
 	protected abstract versions(store: IArtifactDraftService, source: W['source']): ArtifactVersionTarget;
 	private body!: HTMLElement;
+	private scope!: IScopedContextKeyService;
 	protected artifactEditorToolbar!: ArtifactEditorToolbar;
 	private readonly assets = this._register(new MutableDisposable<ArtifactAssetMount>());
 	private readonly widget = this._register(new MutableDisposable<W>());
@@ -80,6 +81,7 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 		@IArtifactDraftService private readonly store: IArtifactDraftService,
 		@IArtifactPinService private readonly pins: IArtifactPinService,
 		@IEditorPartsService private readonly editorParts: IEditorPartsService,
+		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@IThemeService theme: IThemeService,
 		@IStorageService storage: IStorageService,
 	) {
@@ -92,8 +94,10 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 		this.body = h(parent.ownerDocument, 'div', { className: 'ash-artifact-draft-pane ash-artifact-surface' });
 		parent.append(this.body);
 		super.create(this.body);
+		this.scope = this._register(this.contextKeys.createScoped(this.body));
 		this.artifactEditorToolbar = this._register(this.instantiation.createInstance(ArtifactEditorToolbar, parent.ownerDocument, {
-			kind: this.kind, toolbarOptions: this.editorToolbarOptions, ariaLabel: localize('sessions.artifacts.workspaceActions', 'Workspace actions'),
+			kind: this.kind, toolbarOptions: { ...this.editorToolbarOptions, contextKeyService: this.scope },
+			ariaLabel: localize('sessions.artifacts.workspaceActions', 'Workspace actions'),
 		}));
 		this.createEditorToolbar(this.artifactEditorToolbar.domNode, parent, this.body);
 		panes.set(this.body, this);
@@ -135,6 +139,7 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 		this.body.classList.add(draftCodec(source.kind).paneClass);
 		const document = this.body.ownerDocument;
 		const title = this.getDocumentTitle(source);
+		this.scope.setContext(ArtifactKindContext.key, source.kind);
 		const widget = this.widget.value = this.createWidget(document, title, source);
 		this.body.append(widget.domNode);
 		this.assets.value = this.instantiation.createInstance(ArtifactAssetMount, widget, this.body, {
@@ -147,7 +152,6 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 		} satisfies IAssetPickerTarget);
 		this.artifactEditorToolbar.toolbar.context = widget;
 		this.artifactEditorToolbar.setShareSource(widget.shareSource);
-		this.artifactEditorToolbar.scope.setContext(ArtifactKindContext.key, source.kind);
 		widget.layout?.(this.body.clientWidth - 48);
 		this.titleObserver.value = autorun(reader => {
 			source.title.read(reader);

@@ -1,5 +1,6 @@
 import type { ArtifactEditorToolbarOptions } from '../../artifact/browser/artifactEditorToolbar.js';
 import type { ArtifactPresentation } from '../../artifact/browser/artifactPresentation.js';
+import { artifactDropdownProvider } from '../../artifact/browser/artifactContextMenu.js';
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { getCanvasDocumentOptions } from './canvasDocumentOptions.js';
 import type { IAssetPickerTarget } from '../../assets/browser/assetPickerWidget.js';
@@ -9,9 +10,12 @@ import { addDisposableListener, h, type IDimension } from '../../../../base/brow
 import { Disposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Event } from '../../../../base/common/event.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
+import { localize, onDidChangeLanguage } from '../../../../nls.js';
 import { Action2, type IAction2Options, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { FloatingToolbar, type IFloatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { RawContextKey, type ContextKeyExpression, type IContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { Constructor } from '../../../../platform/instantiation/common/descriptors.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
@@ -65,6 +69,8 @@ export class CanvasWorkspace extends Disposable {
 	protected editor!: CanvasEditorWidget;
 	protected assetPicker!: ArtifactAssetMount;
 	protected readonly openDocumentMenu: MenuId | undefined = Menus.ArtifactFloatingToolbar;
+	private bottomToolbar: FloatingToolbar | undefined;
+	public get toolbar(): FloatingToolbar | undefined { return this.bottomToolbar; }
 	public get canvasEditor(): CanvasEditorWidget { return this.editor; }
 	public get comments() { return this.editor.comments.view; }
 	protected contentDomNode!: HTMLElement;
@@ -125,6 +131,7 @@ export class CanvasWorkspace extends Disposable {
 		container.append(this.domNode);
 		const scope = this._register(this.contextKeys.createScoped(this.domNode));
 		ArtifactKindContext.bindTo(scope).set(this.artifactKind);
+		this.editorToolbarOptions = { contextKeyService: scope };
 		this.activeWorkspace = ActiveArtifactWorkspace.bindTo(scope);
 		const canEdit = ArtifactWorkspaceCanEdit.bindTo(scope);
 		const scopedInstantiation = this._register(this.instantiation.createChild(new ServiceCollection([IContextKeyService, scope])));
@@ -165,6 +172,41 @@ export class CanvasWorkspace extends Disposable {
 			this._register(this.editor.onDidChangeView(updateContext));
 		}
 		updateContext();
+	}
+
+	protected mountBottomToolbar(instantiation: IInstantiationService, options: {
+		readonly menuId?: MenuId;
+		readonly ariaLabel?: () => string;
+		readonly useToolActions?: boolean;
+		readonly moreActionsPlacement?: IFloatingToolbarOptions['moreActionsPlacement'];
+		readonly actionViewItemProvider?: IFloatingToolbarOptions['actionViewItemProvider'];
+		readonly responsiveBehavior?: IFloatingToolbarOptions['responsiveBehavior'];
+	} = {}): FloatingToolbar {
+		const contextMenuProvider = artifactDropdownProvider(instantiation.get(IContextMenuService), { getCheckedActionsRepresentation: () => 'radio' });
+		const getLabel = options.ariaLabel ?? (() => localize('sessions.artifacts.canvasTools', 'Canvas tools'));
+		const toolOptions = options.useToolActions === false
+			? {
+				contextKeyService: this.editor.contextKeys,
+				actionViewItemProvider: options.actionViewItemProvider,
+				responsiveBehavior: options.responsiveBehavior,
+			}
+			: this.editor.toolActions.toolbarOptions(contextMenuProvider, instantiation.get(IContextViewService), () => this.editor.focus(), {
+				actionViewItemProvider: options.actionViewItemProvider,
+				responsiveBehavior: options.responsiveBehavior,
+			});
+		const toolbar = this.bottomToolbar = this._register(instantiation.createInstance(FloatingToolbar, this.editor.stageDomNode, {
+			menuId: options.menuId ?? Menus.ArtifactFloatingToolbar,
+			position: 'bottom-center',
+			...toolOptions,
+			moreActionsPlacement: options.moreActionsPlacement,
+			actionContext: this.editor,
+			ariaLabel: getLabel(),
+			contextMenuProvider,
+		}));
+		this._register(this.editor.setBottomInset(() => ({ top: toolbar.element.offsetTop, height: toolbar.element.offsetHeight })));
+		this._register(this.editor.onDidHideView(() => toolbar.actions.hideDropdown()));
+		this._register(onDidChangeLanguage(() => toolbar.actions.setAriaLabel(getLabel())));
+		return toolbar;
 	}
 
 	protected revealAssets(): boolean { return false; }

@@ -78,7 +78,7 @@ export class ArtifactEditorToolbar extends Disposable {
 		appendArtifactIcon(kind, titleIcon);
 		this.titleText = h(document, 'h1', { className: 'ash-artifact-title-text' });
 		heading.append(titleIcon, this.titleText);
-		const responsiveBehavior = toolbarOptions?.responsiveBehavior;
+		const responsiveBehavior = toolbarOptions?.responsiveBehavior ?? { enabled: true };
 		const presentationMenu = toolbarOptions?.presentationMenu;
 		const getTitleActions = () => this.getTitleActions?.() ?? [];
 		this._register(addDisposableListener(this.titleText, 'dblclick', () => this.beginRename()));

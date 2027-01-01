@@ -12,6 +12,7 @@ import { CanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { CanvasWorkspaceId } from '../../canvas/common/canvasKinds.js';
 import { canvasShapeCommand, canvasToolCommands, canEditCanvas, currentTool } from '../../canvasEditor/browser/canvasEditorActions.js';
 import { MenuRegistry } from '../../../../platform/actions/common/actions.js';
+import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { CanvasPropertiesViewPane, registerCanvasProperties } from '../../canvasEditor/browser/canvasPropertiesView.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { registerCanvasObjectAction } from '../../canvasEditor/browser/controller/canvasObjectActions.js';
@@ -80,10 +81,25 @@ registerCanvasTextTool('motion', {
 	bar.context.focus();
 });
 
+class MotionWorkspace extends CanvasWorkspace {
+	protected override createModeContent(instantiation: IInstantiationService): void {
+		const ensureToolbar = () => {
+			if (this.toolbar || this.editor.presentedFrame) return;
+			this.mountBottomToolbar(instantiation, {
+				menuId: motionSceneMenu,
+				ariaLabel: () => localize('sessions.motion.sceneEditor', 'Motion scene'),
+				useToolActions: false,
+			});
+		};
+		this._register(this.editor.onDidChangeView(ensureToolbar));
+		ensureToolbar();
+	}
+}
+
 registerCanvasSource('motion');
 registerCanvasWorkspace(CanvasWorkspaceId.Motion, {
 	shapes,
-	workspace: { ctor: CanvasWorkspace, help: localize('sessions.motion.sceneHelp', 'Choose a scene in the storyboard to edit its artwork or keyframes. Back to film returns to playback.') },
+	workspace: { ctor: MotionWorkspace, help: localize('sessions.motion.sceneHelp', 'Choose a scene in the storyboard to edit its artwork or keyframes. Back to film returns to playback.') },
 	publicHtmlLayout: { animate: true },
 	assetDropTarget: 'editor',
 	toolView: motionToolView,

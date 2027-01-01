@@ -1,15 +1,9 @@
 import { addDisposableListener, h, svg } from '../../../../base/browser/dom.js';
-import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
-import { artifactChatButton, artifactChatInputCommand } from '../../artifact/browser/artifactChatInput.js';
-import { MenuItemAction, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
-import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
-import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { artifactDropdownProvider } from '../../artifact/browser/artifactContextMenu.js';
 import type { CanvasBounds } from '../../canvas/common/canvasGeometry.js';
 import type { CanvasRenderContext, ICanvasEditor, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
@@ -25,17 +19,13 @@ const insertionStep = 20;
 
 export class SlidesTools extends Disposable implements ICanvasEditorContribution {
 
-	readonly toolMenu: ICanvasEditorContribution['toolMenu'];
 	readonly videos: CanvasVideos;
 	private pages?: Pick<CanvasFrameNavigator, 'selectedFrame' | 'isPresenting'>;
 	private updateOverlay?: (entries: readonly ShapeEntry[]) => void;
 	private readonly placeholder: SVGForeignObjectElement;
 	private visible = false;
 
-	constructor(
-		readonly context: ICanvasEditor,
-		@IContextMenuService menus: IContextMenuService,
-	) {
+	constructor(readonly context: ICanvasEditor) {
 		super();
 		this.videos = this._register(new CanvasVideos(context));
 		const image = h(context.ownerDocument, 'button', { className: 'ash-slide-import-image', properties: { type: 'button' } });
@@ -43,7 +33,6 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		this.placeholder = svg(context.ownerDocument, 'foreignObject', image);
 		this._register(addDisposableListener(image, 'pointerdown', event => event.stopPropagation()));
 		this._register(addDisposableListener(image, 'click', () => { if (this.enabled) { void this.insertMedia('image'); } }));
-		this.toolMenu = createSlidesToolMenu(menus);
 	}
 
 	bindPage(pages: Pick<CanvasFrameNavigator, 'selectedFrame' | 'isPresenting'>, updateOverlay: (entries: readonly ShapeEntry[]) => void): void {
@@ -182,20 +171,4 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 			this.context.focus();
 		}
 	}
-}
-
-function createSlidesToolMenu(menus: IContextMenuService): ICanvasEditorContribution['toolMenu'] {
-	return {
-		actionViewItemProvider: (action, options) => {
-			if (action instanceof SubmenuItemAction && action.item.submenu === Menus.SlidesMedia) {
-				return new DropdownMenuActionViewItem(action, action.actions, artifactDropdownProvider(menus), {
-					...options, iconOnly: true, indicator: 'visible', compactIndicator: true,
-				});
-			}
-			if (action instanceof MenuItemAction && action.id === artifactChatInputCommand.id) {
-				return artifactChatButton(action, options);
-			}
-			return undefined;
-		},
-	};
 }

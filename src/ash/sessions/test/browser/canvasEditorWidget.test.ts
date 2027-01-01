@@ -324,8 +324,7 @@ class DesignEditorFixture extends Disposable {
 		this.layersDomNode = ownerDocument.createElement('section');
 		this.layersDomNode.dataset.part = 'sidebar';
 		ownerDocument.body.append(editorHost, this.propertiesDomNode, this.layersDomNode);
-		this.pane = this._register(child.createInstance(CanvasWorkspace, copies.getDocument(CanvasWorkspaceId.Design)));
-		this.pane.create(editorHost);
+		this.pane = this._register(CanvasWorkspace.mount(child, editorHost, copies.getDocument(CanvasWorkspaceId.Design)));
 		this._register(createPropertiesPane(child, this.propertiesDomNode, 'design'));
 		const layers = this._register(child.createInstance(CanvasLayersViewPane, this.layersDomNode, { id: 'design.layers', title: 'Layers' }));
 		layers.setVisible(true);
@@ -1612,8 +1611,7 @@ test('Motion properties return the same keyframe controls to the timeline when c
 	using accessibility = new AccessibilityService({ root: host, configurationService: preferences, contextKeyService: contextKeys });
 	child.registerInstance(IAccessibilityService, accessibility);
 	using pane = createPropertiesPane(child, host, 'motion');
-	using canvas = child.createInstance(CanvasWorkspace, copies.createArtifactDocument('motion', []));
-	canvas.create(host);
+	using canvas = CanvasWorkspace.mount(child, host, copies.createArtifactDocument('motion', []));
 	const samples = canvas.domNode.querySelector<HTMLButtonElement>('.ash-motion-dots .ash-button')!;
 	assert.equal(samples.getAttribute('aria-label'), 'Pause samples');
 	await preferences.updateValue(AccessibilityConfiguration.reduceMotion, 'on');
@@ -1632,6 +1630,7 @@ test('Motion properties return the same keyframe controls to the timeline when c
 	editor.workingCopy.model.applyEdit(createMotionTemplate({ template: motionTemplates()[4], seconds: 5, ratio: '16:9' }));
 	editor.setMode(CanvasEditorMode.Scene);
 	assert.ok(editor.canvasDomNode.querySelector('.ash-canvas-world'));
+	assert.ok(canvas.toolbar?.element.querySelector('button[aria-label="Back to film"]'));
 	const keyframe = canvas.domNode.querySelector('input[aria-label="Keyframe X"]')!;
 	assert.ok(keyframe);
 	const { MotionEditor } = await import('../../contrib/motion/browser/motionEditor.js');
@@ -2238,9 +2237,10 @@ test('Layout, history and toolbar actions reject stale selections and hidden can
 	using fixture = new ArtifactFixture();
 	fixture.openMode(CanvasWorkspaceId.Design);
 	const editor = fixture.editors.activeEditor.get()!;
+	const toolbar = CanvasWorkspace.getFocused(editor.domNode)!.toolbar!;
 	let origin: unknown;
-	const listener = editor.toolbar.actions.actionRunner.onWillRun(event => { origin = event.context; });
-	editor.toolbar.element.querySelector<HTMLButtonElement>('button[aria-label="Pen (P)"]')!.click();
+	const listener = toolbar.actions.actionRunner.onWillRun(event => { origin = event.context; });
+	toolbar.element.querySelector<HTMLButtonElement>('button[aria-label="Pen (P)"]')!.click();
 	listener.dispose();
 	assert.ok(origin === editor);
 	assert.equal(editor.currentTool, CanvasTool.Pen);

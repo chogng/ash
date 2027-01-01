@@ -6,6 +6,7 @@ import { localize } from '../../../../nls.js';
 import type { IEditorPane, IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import { ArtifactPropertiesViewPane } from '../../artifact/browser/artifactProperties.js';
 import { sheetLinkProperties } from './sheetActions.js';
+import type { ArtifactEditorToolbarOptions } from '../../artifact/browser/artifactEditorToolbar.js';
 import { ArtifactDraftEditor } from '../../artifact/browser/artifactDraftEditor.js';
 import type { SheetEditorWidget } from './sheetEditorWidget.js';
 import { ISheetWorkerStartup } from './sheetWorkerClient.js';
@@ -19,6 +20,8 @@ export class SheetsEditor extends ArtifactDraftEditor<SheetEditorWidget> {
 	}
 
 	protected override readonly versions = workbookVersions;
+	// The formula bar flexes to absorb narrow widths; keep the compact trailing actions fixed.
+	protected override readonly editorToolbarOptions: ArtifactEditorToolbarOptions = { responsiveBehavior: { enabled: false } };
 	private readonly worker = this.instantiation.get(ISheetWorkerStartup);
 
 	override async setInput(input: IResourceEditorInput, signal: AbortSignal): Promise<void> {

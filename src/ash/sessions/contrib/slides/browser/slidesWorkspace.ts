@@ -1,12 +1,15 @@
-import { ArtifactChatInput, artifactSelection } from '../../artifact/browser/artifactChatInput.js';
+import { artifactChatButton, ArtifactChatInput, artifactChatInputCommand, artifactSelection } from '../../artifact/browser/artifactChatInput.js';
+import { artifactDropdownProvider } from '../../artifact/browser/artifactContextMenu.js';
 import { canvasAskContext } from '../../canvasEditor/browser/controller/canvasAskActions.js';
 import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
 import { addDisposableListener, stopEvent } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
+import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { type IAction, Separator } from '../../../../base/common/actions.js';
 import { DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
+import { MenuItemAction, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
@@ -50,6 +53,7 @@ export function slideAskContext(editor: CanvasEditorWidget) {
 export class SlidesWorkspace extends CanvasWorkspace {
 	protected override readonly openDocumentMenu = Menus.ArtifactEditorToolbar;
 	private slidesView!: SlidesView;
+	private chatInput!: ArtifactChatInput;
 	get view(): SlidesView { return this.slidesView; }
 	get pages(): CanvasFrameNavigator { return this.getOrCreateFrameNavigator(); }
 	get tools(): SlidesTools { return this.editor.getContribution(SlidesTools)!; }
@@ -68,9 +72,32 @@ export class SlidesWorkspace extends CanvasWorkspace {
 		const pages = this.pages;
 		const tools = this.tools;
 		const menus = instantiation.get(IContextMenuService);
-		this.slidesView = this._register(new SlidesView(this.editor, pages, contextKeys, instantiation.get(IStorageService), {
+		const toolbar = this.mountBottomToolbar(instantiation, {
+			moreActionsPlacement: { beforeActionId: artifactChatInputCommand.id },
+			responsiveBehavior: { overflowsLast: item => item.id === artifactChatInputCommand.id },
+			actionViewItemProvider: (action, options) => {
+				if (action instanceof SubmenuItemAction && action.item.submenu === Menus.SlidesMedia) {
+					return new DropdownMenuActionViewItem(action, action.actions, artifactDropdownProvider(menus), {
+						...options, iconOnly: true, indicator: 'visible', compactIndicator: true,
+					});
+				}
+				if (action instanceof MenuItemAction && action.id === artifactChatInputCommand.id) {
+					return artifactChatButton(action, options);
+				}
+				return undefined;
+			},
+		});
+		this.chatInput = this._register(instantiation.createInstance(ArtifactChatInput, {
+			toolbar: toolbar.element, owner: this.editor, scope: this.editor.contextKeys, focus: () => this.editor.focus(),
+			selection: () => {
+				const context = canvasAskContext(this.editor, { context: slideAskContext });
+				return context && (context.selection ?? artifactSelection(this.document.name, context.draft));
+			},
+		}));
+		this.slidesView = this._register(new SlidesView(this.editor, pages, contextKeys, instantiation.get(IStorageService), toolbar.root, {
 			menus, add: () => this.addSlide(), getActions: id => this.thumbnailActions(id),
 			canDrag: () => tools.enabled,
+			onDidEnterGrid: () => this.chatInput.hide(),
 			drop: async (id, target, side, copy) => {
 				if (copy && !await this.document.loadPage(id)) return;
 				if (!tools.enabled) return;
@@ -84,15 +111,10 @@ export class SlidesWorkspace extends CanvasWorkspace {
 		}, (notes, group) => this.updateNotes(notes, group)));
 		const presentation = this._register(new MutableDisposable<SlidesPresentation>());
 		this._register(pages.onDidChangePresentation(open => {
-			if (open) presentation.value = instantiation.createInstance(SlidesPresentation, pages, this.editor);
-			else presentation.clear();
-		}));
-		this._register(instantiation.createInstance(ArtifactChatInput, {
-			toolbar: this.editor.toolbar.element, owner: this.editor, scope: this.editor.contextKeys, focus: () => this.editor.focus(),
-			selection: () => {
-				const context = canvasAskContext(this.editor, { context: slideAskContext });
-				return context && (context.selection ?? artifactSelection(this.document.name, context.draft));
-			},
+			if (open) {
+				this.chatInput.hide();
+				presentation.value = instantiation.createInstance(SlidesPresentation, pages, this.editor);
+			} else presentation.clear();
 		}));
 		this.editor.usePageView({
 			pages, importImage: () => tools.insertMedia('image'), scroll: wheel => this.view.scroll(wheel),
@@ -222,6 +244,11 @@ export class SlidesWorkspace extends CanvasWorkspace {
 				}));
 			}
 		}));
+	}
+
+	public override setVisible(visible: boolean): void {
+		if (!visible) this.chatInput?.hide();
+		super.setVisible(visible);
 	}
 
 	protected override revealAssets(): boolean {

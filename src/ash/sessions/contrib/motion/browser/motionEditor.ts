@@ -156,7 +156,6 @@ export class MotionEditor extends DesignMotionWidget {
 	get currentFrame(): MotionFrame | undefined { return this.current?.frame; }
 	readonly fixedScene = this;
 	readonly playbackMode = CanvasEditorMode.Motion;
-	readonly sceneToolbarMenu = motionSceneMenu;
 	get sceneLabel(): string { return localize('sessions.motion.sceneEditor', 'Motion scene'); }
 	private readonly roots = new WeakCachedFunction((frame: MotionFrame) => [frame.clip ? frame : { ...frame, clip: true }]);
 	override get sceneRoots(): readonly CanvasShape[] {

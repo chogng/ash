@@ -1,6 +1,7 @@
 import { ITelemetryService } from '../../../../platform/telemetry/common/telemetry.js';
 import { NullTelemetryService } from '../../../../platform/telemetry/common/telemetryUtils.js';
 import '../../../contrib/design/browser/designCode.contribution.js';
+import '../../../contrib/design/browser/designActions.js';
 import { InMemoryStorageService, IStorageService } from '../../../../platform/storage/common/storage.js';
 import { registerTestComponentServices } from '../../../../workbench/test/common/testEditorServices.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';

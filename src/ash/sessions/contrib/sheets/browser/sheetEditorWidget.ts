@@ -26,7 +26,6 @@ import { ServiceCollection } from '../../../../platform/instantiation/common/ser
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { EditorFooterControl } from '../../../../workbench/browser/parts/editor/editorFooterControl.js';
 import type { CommentTarget } from '../../../../workbench/contrib/comments/common/resourceComments.js';
-import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import type { ArtifactDraftWidget } from '../../artifact/browser/artifactDraftEditor.js';
 import { ArtifactComments } from '../../artifact/browser/artifactComments.js';
 import type { ArtifactEditorToolbar } from '../../artifact/browser/artifactEditorToolbar.js';
@@ -92,7 +91,6 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IClipboardService private readonly clipboard: IClipboardService,
-		@IContextKeyService contextKeys: IContextKeyService,
 		@IConfigurationService readonly config: IConfigurationService,
 		@ISheetWorkerStartup readonly worker: SheetWorkerStartup,
 	) {
@@ -101,15 +99,13 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		this.domNode = h(document, 'section', { className: 'ash-sheets-editor', attributes: { 'data-artifact-mode': 'sheet' } });
 		this._register(toDisposable(() => this.domNode.remove()));
 		const bar = h(document, 'div', { className: 'ash-sheet-bar' });
-		const scope = this.scope = this._register(contextKeys.createScoped(this.domNode));
-		ArtifactKindContext.bindTo(scope).set('sheet');
+		const scope = this.scope = header.scope;
 		const scoped = this._register(instantiation.createChild(new ServiceCollection([IContextKeyService, scope])));
 		this._register(scope.createScoped(bar));
 		const navigation = h(document, 'div', { className: 'ash-sheet-navigation' });
 		bar.append(navigation);
 		const filtering = filterViewActive.bindTo(scope);
-		const headerFiltering = filterViewActive.bindTo(header.scope);
-		this._register(toDisposable(() => headerFiltering.reset()));
+		this._register(toDisposable(() => filtering.reset()));
 		this.filterViews = this._register(instantiation.createInstance(SheetFilterViews, bar, this, (active: boolean) => {
 			if (active) {
 				this.hideMenus();
@@ -120,7 +116,6 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			this.formulaBar.setVisible(!active);
 			this.comments.setVisible(!active);
 			filtering.set(active);
-			headerFiltering.set(active);
 			tabs.setReadOnly(active);
 		}));
 		this._register(scoped.createInstance(MenuWorkbenchToolBar, navigation, sheetNavigationToolbar, {
@@ -191,6 +186,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		header.domNode.prepend(bar);
 		this.comments.bindToolbar(header);
 		const printing = printPreviewActive.bindTo(scope);
+		this._register(toDisposable(() => printing.reset()));
 		this.onPrintingChanged = open => {
 			if (open) {
 				this.hideMenus();

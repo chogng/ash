@@ -78,6 +78,7 @@ export class DocsEditorPane extends EditorPane {
 	public get onDidChangeEditorState() { return this.editor.onTitleAreaUpdate; }
 	public get isReadonly(): boolean { return this.editor.isReadonly; }
 	public get workingCopy(): IWorkingCopy | undefined { return this.editor.workingCopy; }
+	public override getTitleControl(): HTMLElement | undefined { return this.artifactEditorToolbar?.domNode; }
 
 	constructor(private readonly saveHandler: (() => Promise<void | boolean>) | undefined,
 		@IInstantiationService private readonly instantiation: IInstantiationService,

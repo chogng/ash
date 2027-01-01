@@ -4,8 +4,6 @@ import { registerCanvasModeAction, type CanvasModeAction } from './canvasEditorA
 import type { CanvasComments } from './canvasComments.js';
 import type { CanvasTextEditor } from './widget/canvasTextEditor.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import type { FloatingToolbar, IFloatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
-import type { MenuId } from '../../../../platform/actions/common/actions.js';
 import type { CanvasTextShape } from '../../canvas/common/model/canvasText.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
@@ -47,10 +45,9 @@ export interface CanvasRenderContext {
 	readonly blockedByAncestor: boolean;
 }
 
-/** A fixed scene exposes one editable frame and its tools. */
+/** A fixed scene exposes one editable frame and its label. */
 export interface IFixedSceneEditor {
 	readonly playbackMode: CanvasEditorMode;
-	readonly sceneToolbarMenu: MenuId;
 	readonly sceneLabel: string;
 	readonly currentFrame: Extract<CanvasShape, { kind: 'frame'; }> | undefined;
 	readonly sceneRoots: readonly CanvasShape[];
@@ -59,8 +56,6 @@ export interface IFixedSceneEditor {
 /** Optional capabilities are owned by a single editor instance and released with it. */
 export interface ICanvasEditorContribution extends IDisposable {
 	readonly fixedScene?: IFixedSceneEditor;
-	/** A dedicated menu presentation replaces the shared canvas controls. */
-	readonly toolMenu?: Pick<IFloatingToolbarOptions, 'actionViewItemProvider'>;
 	createText?(draft: CanvasTextShape): CanvasTextShape;
 	readonly layer?: HTMLElement;
 	readonly overlay?: HTMLElement;
@@ -100,7 +95,6 @@ export interface CanvasSelectionArea {
 export interface ICanvasEditor {
 	readonly contextKeys: IContextKeyService;
 	getSelectionArea(): CanvasSelectionArea | undefined;
-	readonly toolbar: FloatingToolbar;
 	readonly ownerDocument: Document;
 	readonly domNode: HTMLElement;
 	readonly canvasDomNode: HTMLElement;

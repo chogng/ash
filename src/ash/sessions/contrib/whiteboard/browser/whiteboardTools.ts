@@ -2,9 +2,7 @@ import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
-import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
-import { CustomCanvasTools } from '../../canvasEditor/browser/canvasEditorActions.js';
 import { renderCanvasShapePicker, shapeIcon } from '../../canvasEditor/browser/widget/canvasShapePicker.js';
 import type { CanvasRenderContext, ICanvasEditor, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import { CanvasTool } from '../../canvasEditor/common/canvasEditorModes.js';
@@ -42,10 +40,8 @@ export class WhiteboardTools extends Disposable implements ICanvasEditorContribu
 	private readonly videos: CanvasVideos;
 	private pickerOpen = false;
 
-	constructor(private readonly context: ICanvasEditor, @IContextViewService private readonly views: IContextViewService,
-		@IContextKeyService contextKeys: IContextKeyService) {
+	constructor(private readonly context: ICanvasEditor, @IContextViewService private readonly views: IContextViewService) {
 		super();
-		CustomCanvasTools.bindTo(contextKeys).set(true);
 		this.videos = this._register(new CanvasVideos(context));
 		this.connections = this._register(new WhiteboardConnections(context));
 		this._register(toDisposable(() => this.hidePicker()));
@@ -86,9 +82,8 @@ export class WhiteboardTools extends Disposable implements ICanvasEditorContribu
 		if (this.pickerOpen) { this.views.hide(); }
 	}
 
-	public showPicker(): void {
+	public showPicker(anchor: HTMLElement | undefined): void {
 		const { ownerDocument } = this.context;
-		const anchor = this.context.toolbar.actions.getActionAnchor(pickerId);
 		if (!anchor || this.context.workingCopy.isBusy) { return; }
 		if (this.pickerOpen) { this.hidePicker(); return; }
 		const content = h(ownerDocument, 'div', { className: 'ash-whiteboard-shapes', attributes: { role: 'toolbar', 'aria-label': localize('sessions.design.shapeTools', 'Shape tools') } });

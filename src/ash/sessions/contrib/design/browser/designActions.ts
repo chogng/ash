@@ -6,8 +6,9 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { artifactPresentationAction } from '../../artifact/browser/artifactPresentationActions.js';
-import { canvasBoardShortcut } from '../../canvasEditor/browser/canvasEditorActions.js';
+import { activeCanvasMode, canvasAddFrameCommand, canvasBoardShortcut, canvasImportImageCommand, canvasPointerMenu, canvasPointerToolsTitle, canvasShapeToolsTitle, canvasToolCommands } from '../../canvasEditor/browser/canvasEditorActions.js';
 import { ActiveArtifactWorkspace, ArtifactWorkspaceCanEdit, CanvasWorkspace, registerCanvasWorkspaceAction } from '../../canvasEditor/browser/canvasWorkspace.js';
+import { CanvasTool } from '../../canvasEditor/common/canvasEditorModes.js';
 import { registerCanvasAction, registerCanvasLayoutAction } from '../../canvasEditor/browser/controller/canvasActions.js';
 import { registerCanvasObjectAction } from '../../canvasEditor/browser/controller/canvasObjectActions.js';
 import { canvasCanModify, canvasHasContent, canvasObjectSelection, canvasObjectWorkspace } from '../../canvasEditor/browser/widget/canvasObjectContext.js';
@@ -22,6 +23,15 @@ registerCanvasWorkspaceAction(DesignWorkspace, artifactPresentationAction({
 }), workspace => workspace.play());
 
 const design = canvasObjectWorkspace.isEqualTo(CanvasWorkspaceId.Design);
+const designTools = ContextKeyExpr.and(activeCanvasMode, design);
+MenuRegistry.appendMenuItems([
+	{ id: Menus.ArtifactFloatingToolbar, item: { submenu: canvasPointerMenu, title: canvasPointerToolsTitle, isSplitButton: true, when: designTools, group: 'navigation_1', order: 0 } },
+	{ id: Menus.ArtifactFloatingToolbar, item: { submenu: Menus.CanvasShapes, title: canvasShapeToolsTitle, icon: Lxicon.square, isSplitButton: true, when: designTools, group: 'navigation_1', order: 1 } },
+	{ id: Menus.ArtifactFloatingToolbar, item: { command: canvasToolCommands.get(CanvasTool.Pen)!, when: designTools, group: 'navigation_1', order: 2 } },
+	{ id: Menus.ArtifactFloatingToolbar, item: { command: canvasToolCommands.get(CanvasTool.Text)!, when: designTools, group: 'navigation_1', order: 3 } },
+	{ id: Menus.ArtifactFloatingToolbar, item: { command: canvasAddFrameCommand, when: designTools, group: 'navigation_1', order: 4 } },
+	{ id: Menus.ArtifactFloatingToolbar, item: { command: canvasImportImageCommand, when: designTools, group: 'navigation_1', order: 5 } },
+]);
 MenuRegistry.appendMenuItem(Menus.CanvasContext, {
 	command: { id: 'sessions.design.addFrame', title: localize('sessions.design.addFrame', 'Add frame (F)') },
 	group: 'navigation', order: 0, when: design,

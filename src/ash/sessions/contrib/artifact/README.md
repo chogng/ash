@@ -232,7 +232,7 @@ Every artifact editor contributes the same [Comment split button](browser/artifa
 
 Canvas comments follow shapes, pages, motion scenes or canvas points. Sheets stores threads by worksheet and cell. Data stores threads on the dashboard or by stable widget or source ID. Reordering a widget keeps its thread. Removing its target removes the thread. Docs keeps text anchors and document history in Arkdown. All editors use the same popup for adding, reading, editing and resolving discussions. Ask Ash adds a thread or all open threads and their locations to the chat draft. Posting a comment leaves the draft untouched.
 
-The canvas widget uses `Menus.ArtifactFloatingToolbar`. The toolbar keeps the main editing tools visible and moves secondary actions and grouped controls into the overflow menu.
+Canvas workspaces mount `FloatingToolbar` on the stage with `Menus.ArtifactFloatingToolbar` (or `MotionSceneToolbar` in Motion's scene editor), keeping `CanvasEditorWidget` independent of bottom chrome. Each workspace registers its own bottom tools, keeps main editing tools visible and moves secondary actions and grouped controls into the overflow menu.
 
 2026-11-14，Windows x64 当前源码构建（`a1e661125e`）通过 Desktop／App Server 自托管三步验收：Design 工具栏水平中心误差小于 2 CSS px，Motion 时间线与工具栏间隔 16 CSS px，切换 Code、Draw、Design 后只保留一条工具栏并隐藏时间线。语言包上限已修复，完整 Desktop 构建通过。复跑脚本为 `.build/ash-playwright-mcp/artifact-toolbar.cjs`，证据为 `.build/ash-playwright-mcp/evidence/artifact-toolbar-2026-11-14T13-22-03-039Z/report.html`；原始双窗口录像与 trace 保留在同目录。缺少 ffmpeg／ffprobe，未生成字幕视频。本轮未重跑完整单测编译。
 

@@ -60,6 +60,7 @@ interface SlideThumbnailActions {
 	readonly menus: IContextMenuService;
 	add(): void;
 	getActions(id: string): readonly IAction[];
+	onDidEnterGrid?(): void;
 }
 
 /** All view state is per editor. Only the speaker notes belong to the document. */
@@ -80,10 +81,13 @@ export class SlidesView extends Disposable {
 	private lastScrollTime = -Infinity;
 	private scrollDistance = 0;
 
+	private readonly onDidEnterGrid?: () => void;
+
 	constructor(private readonly editor: CanvasEditorWidget, private readonly pages: CanvasFrameNavigator,
-		private readonly contexts: IContextKeyService, private readonly storage: IStorageService,
+		private readonly contexts: IContextKeyService, private readonly storage: IStorageService, toolbarRoot: HTMLElement,
 		actions: SlideThumbnailActions, updateNotes: (notes: string, group: object) => void) {
 		super();
+		this.onDidEnterGrid = actions.onDidEnterGrid;
 		this.grid = SlidesViewContext.GridView.bindTo(contexts);
 		this.thumbnails = SlidesViewContext.ShowThumbnails.bindTo(contexts);
 		this.thumbnailPreference = storage.getBoolean(SlidesViewContext.ShowThumbnails.key, StorageScope.PROFILE);
@@ -113,7 +117,7 @@ export class SlidesView extends Disposable {
 		}));
 		this.text.inputElement.classList.add('ash-slide-notes');
 		this.text.inputElement.spellcheck = true;
-		editor.toolbar.root.before(this.notesArea);
+		toolbarRoot.before(this.notesArea);
 		const followNotes = this._register(new MutableDisposable());
 		this._register(this.text.onDidFocus(() => {
 			// Observe after page layout, only while editing. Move the zoomed page instead of scrolling its host.
@@ -187,6 +191,7 @@ export class SlidesView extends Disposable {
 	}
 
 	setGrid(visible: boolean): void {
+		if (visible) this.onDidEnterGrid?.();
 		this.grid.set(visible);
 		this.refresh();
 	}
@@ -437,7 +442,6 @@ class SlideThumbnailList extends Disposable {
 export function createSlidesEditorToolbarOptions(view: SlidesView, contextKeyService: IContextKeyService, menus: IContextMenuService): ArtifactEditorToolbarOptions {
 	return {
 		contextKeyService,
-		responsiveBehavior: { enabled: true },
 		actionViewItemProvider: (action, options) => {
 			if (action instanceof SubmenuItemAction && action.item.submenu === Menus.SlidesView) {
 				return new DropdownMenuActionViewItem(action, action.actions, {

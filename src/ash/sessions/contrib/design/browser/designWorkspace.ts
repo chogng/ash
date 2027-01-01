@@ -3,6 +3,7 @@ import { MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../nls.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { ArtifactMenuSection } from '../../artifact/browser/artifactActionViewItems.js';
 import { ArtifactWorkspaceCanEdit, CanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
@@ -43,7 +44,6 @@ export class DesignWorkspace extends CanvasWorkspace {
 		const playable = DesignContext.canPlay.bindTo(scope);
 		this.editorToolbarOptions = {
 			contextKeyService: scope,
-			responsiveBehavior: { enabled: true },
 			presentationMenu: {
 				commandId: designPlayId, id: designPlayId + '.artboards',
 				label: localize('sessions.design.chooseArtboard', 'Choose artboard to play'),
@@ -69,7 +69,8 @@ export class DesignWorkspace extends CanvasWorkspace {
 		};
 	}
 
-	protected override createModeContent(): void {
+	protected override createModeContent(instantiation: IInstantiationService): void {
+		this.mountBottomToolbar(instantiation);
 		if (this.artifactKind !== CanvasWorkspaceId.Design) return;
 		const emptyView = this._register(new MutableDisposable<DesignEmptyView>());
 		const choose = (preset: DesignPreset) => {

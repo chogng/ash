@@ -159,7 +159,6 @@ export class DataEditorWidget extends Disposable {
 		private readonly doc: Document, title: string, public readonly source: DataModel,
 		private readonly editorToolbar: ArtifactEditorToolbar,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
-		@IContextKeyService contextKeys: IContextKeyService,
 		@IClipboardService private readonly clipboard: IClipboardService,
 		@IFileDialogService private readonly fileDialog: IFileDialogService,
 		@IFileService private readonly files: IFileService,
@@ -174,8 +173,12 @@ export class DataEditorWidget extends Disposable {
 		this.shareSource = dataShareSource(instantiation, source, () => !this.isDisposed);
 		this.domNode = h(doc, 'section', { className: 'ash-data-workspace', attributes: { 'data-artifact-mode': 'data', 'aria-label': title } });
 		this._register(toDisposable(() => this.domNode.remove()));
-		const scope = this.scope = this._register(contextKeys.createScoped(this.domNode));
-		ArtifactKindContext.bindTo(scope).set('data');
+		const scope = this.scope = editorToolbar.scope;
+		this._register(toDisposable(() => scope.bufferChangeEvents(() => {
+			for (const key of [preview, showSources, linked, refreshing, firstRowHeaders, selectedType, hasQuery, grouped, timeSeries, multipleSources, canCalculate, canMoveUp, canMoveDown, canReset, canUndoLink, canRedoLink, cardLinked]) {
+				scope.setContext(key.key, undefined);
+			}
+		})));
 		const scoped = this._register(instantiation.createChild(new ServiceCollection([IContextKeyService, scope])));
 		this.menu = this._register(scoped.createInstance(ArtifactContextMenu, { getActionsContext: () => this }));
 		this.dashboard = h(doc, 'div', { className: 'ash-data-dashboard', attributes: { 'aria-label': labels.dashboard, role: 'region', tabindex: '-1' } });
@@ -327,21 +330,18 @@ export class DataEditorWidget extends Disposable {
 	}
 
 	private updateEditorToolbar(): void {
-		const { scope, toolbar } = this.editorToolbar;
+		const { toolbar } = this.editorToolbar;
 		const link = this.source.current.source;
+		toolbar.hideDropdown();
 		this.scope.bufferChangeEvents(() => {
 			this.scope.setContext(preview.key, !!this.preview.value);
 			this.scope.setContext(canUndoLink.key, !this.preview.value && this.source.canUndoLink);
 			this.scope.setContext(canRedoLink.key, !this.preview.value && this.source.canRedoLink);
-		});
-		toolbar.hideDropdown();
-		scope.bufferChangeEvents(() => {
-			scope.setContext(preview.key, !!this.preview.value);
-			scope.setContext(showSources.key, !!link || this.source.datasets.length > 1);
-			scope.setContext(multipleSources.key, this.source.datasets.length > 1);
-			scope.setContext(firstRowHeaders.key, this.source.analysis.header);
-			scope.setContext(linked.key, !!link?.uri);
-			scope.setContext(refreshing.key, this.refreshing);
+			this.scope.setContext(showSources.key, !!link || this.source.datasets.length > 1);
+			this.scope.setContext(multipleSources.key, this.source.datasets.length > 1);
+			this.scope.setContext(firstRowHeaders.key, this.source.analysis.header);
+			this.scope.setContext(linked.key, !!link?.uri);
+			this.scope.setContext(refreshing.key, this.refreshing);
 		});
 		// Renaming a source can change the picker label without changing any context key.
 		toolbar.refresh();
