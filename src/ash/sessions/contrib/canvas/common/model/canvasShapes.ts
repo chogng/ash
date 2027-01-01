@@ -367,6 +367,10 @@ export function pathNode(x: number, y: number, inX = x, inY = y, outX = x, outY 
 	return { x, y, incoming: { x: inX, y: inY }, outgoing: { x: outX, y: outY } };
 }
 
+export function diamondContour(): CanvasPathContour {
+	return { closed: true, nodes: [pathNode(.5, 0), pathNode(1, .5), pathNode(.5, 1), pathNode(0, .5)] };
+}
+
 export function roundedRectangle(width: number, height: number, limit = Math.min(12, height * .14)): CanvasPathContour {
 	const radius = Math.min(width / 2, height / 2, limit);
 	const x = radius / width, y = radius / height, k = .448;

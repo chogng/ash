@@ -1,3 +1,4 @@
+import type { CanvasShapeDefinition } from './canvasShapeDefinitions.js';
 import type { CanvasExportTarget } from './export/canvasExport.js';
 import type { ArtifactExportFormat } from '../../artifact/browser/artifactExport.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
@@ -29,6 +30,8 @@ export interface CanvasWorkspaceDescriptor {
 }
 
 export interface CanvasDocumentOptions {
+	/** Ordered creation presets for this document kind. The first is the initial choice. */
+	readonly shapes: readonly CanvasShapeDefinition[];
 	readonly workspace?: CanvasWorkspaceDescriptor;
 	/** A page workspace owns its tools and edits one frame at a time. */
 	readonly pageView?: {
@@ -67,6 +70,7 @@ const documentOptions = new Map<CanvasKind, CanvasDocumentOptions>();
 
 export function registerCanvasDocumentOptions(kind: CanvasKind, options: CanvasDocumentOptions): void {
 	if (documentOptions.has(kind)) throw new Error(`Duplicate canvas document options: ${kind}`);
+	if (new Set(options.shapes.map(shape => shape.id)).size !== options.shapes.length) throw new Error(`Duplicate shape ID in ${kind}`);
 	documentOptions.set(kind, options);
 }
 

@@ -1,3 +1,4 @@
+import { rectangle, ellipse } from '../../canvasEditor/browser/canvasShapeDefinitions.js';
 import { type ICanvasModeProperties, registerCanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
@@ -9,7 +10,7 @@ import { registerCanvasAskActions } from '../../canvasEditor/browser/controller/
 import { registerCanvasSource, registerCanvasWorkspace } from '../../canvasEditor/browser/canvasEditorCommands.js';
 import { CanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { CanvasWorkspaceId } from '../../canvas/common/canvasKinds.js';
-import { canvasToolCommands, canEditCanvas } from '../../canvasEditor/browser/canvasEditorActions.js';
+import { canvasShapeCommand, canvasToolCommands, canEditCanvas, currentTool } from '../../canvasEditor/browser/canvasEditorActions.js';
 import { MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { CanvasPropertiesViewPane, registerCanvasProperties } from '../../canvasEditor/browser/canvasPropertiesView.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
@@ -42,9 +43,19 @@ registerCanvasAskActions('motion', {
 		title: editor.getContribution(MotionEditor)?.describeSelection(selected),
 	}),
 });
-for (const [order, tool] of [CanvasTool.Select, CanvasTool.Rectangle, CanvasTool.Ellipse, CanvasTool.Pen, CanvasTool.Text].entries()) {
+const shapes = [rectangle, ellipse];
+const sceneTools = [
+	canvasToolCommands.get(CanvasTool.Select)!,
+	...shapes.map(shape => {
+		const command = canvasShapeCommand(shape);
+		return { ...command, icon: command.icon ?? Lxicon.circleLarge, toggled: ContextKeyExpr.and(currentTool.isEqualTo(CanvasTool.Shape), command.toggled) };
+	}),
+	canvasToolCommands.get(CanvasTool.Pen)!,
+	canvasToolCommands.get(CanvasTool.Text)!,
+];
+for (const [order, command] of sceneTools.entries()) {
 	MenuRegistry.appendMenuItem(motionSceneMenu, {
-		command: canvasToolCommands.get(tool)!, group: 'navigation_1', order, when: canEditCanvas.isEqualTo(true),
+		command, group: 'navigation_1', order, when: canEditCanvas.isEqualTo(true),
 	});
 }
 registerCanvasAction({
@@ -71,6 +82,7 @@ registerCanvasTextTool('motion', {
 
 registerCanvasSource('motion');
 registerCanvasWorkspace(CanvasWorkspaceId.Motion, {
+	shapes,
 	workspace: { ctor: CanvasWorkspace, help: localize('sessions.motion.sceneHelp', 'Choose a scene in the storyboard to edit its artwork or keyframes. Back to film returns to playback.') },
 	publicHtmlLayout: { animate: true },
 	assetDropTarget: 'editor',

@@ -10,7 +10,7 @@ import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { artifactPresentationAction } from '../../artifact/browser/artifactPresentationActions.js';
 import { CanvasWorkspaceId } from '../../canvas/common/canvasKinds.js';
 import { CanvasTool } from '../../canvasEditor/common/canvasEditorModes.js';
-import { canEditCanvas, canSelectTool, canvasBoardShortcut, canvasModeMenu, canvasToolCommands, currentTool } from '../../canvasEditor/browser/canvasEditorActions.js';
+import { canEditCanvas, canvasBoardShortcut, canvasModeMenu, canvasToolCommands, currentTool } from '../../canvasEditor/browser/canvasEditorActions.js';
 import { ActiveArtifactWorkspace, ArtifactWorkspaceCanEdit, registerCanvasWorkspaceAction } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { registerCanvasObjectAction } from '../../canvasEditor/browser/controller/canvasObjectActions.js';
 import { canvasObjectSelection, canvasObjectType, canvasObjectWorkspace } from '../../canvasEditor/browser/widget/canvasObjectContext.js';
@@ -68,14 +68,14 @@ for (const { run, ...desc } of [
 	registerCanvasWorkspaceAction(WhiteboardWorkspace, desc, run);
 }
 
-for (const [order, tool] of [CanvasTool.Text, CanvasTool.Pen].entries()) {
+for (const [order, tool] of ([CanvasTool.Text, CanvasTool.Pen] as const).entries()) {
 	MenuRegistry.appendMenuItem(toolbar, { command: canvasToolCommands.get(tool)!, group: 'navigation_1', order: order + 1, when: whiteboard });
 }
 
 registerCanvasWorkspaceAction(WhiteboardWorkspace, {
 	id: pickerId, title: localize2('sessions.design.shapeTools', 'Shape tools'), icon: Lxicon.shape,
 	menu: { id: toolbar, group: 'navigation_1', order: 4, when: whiteboard },
-	precondition: canSelectTool.isEqualTo(true), toggled: currentTool.isEqualTo(CanvasTool.Rectangle),
+	precondition: canEditCanvas.isEqualTo(true), toggled: currentTool.isEqualTo(CanvasTool.Shape),
 }, workspace => workspace.tools.showPicker());
 
 MenuRegistry.appendMenuItems([

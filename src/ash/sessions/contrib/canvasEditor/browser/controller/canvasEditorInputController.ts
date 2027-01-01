@@ -4,7 +4,7 @@ import { GlobalPointerMoveMonitor, isPointerRelease } from '../../../../../base/
 import { StandardWheelEvent } from '../../../../../base/browser/mouseEvent.js';
 import type { CanvasEditorWidget } from '../widget/canvasEditorWidget.js';
 import type { WasmCanvasScene } from '../../../canvas/common/engine/wasmCanvasScene.js';
-import type { ICanvasEditorContribution } from '../canvasEditorBrowser.js';
+import type { CanvasShapeDefinition } from '../canvasShapeDefinitions.js';
 import { FreehandStroke } from '../../../../../base/common/freehandStroke.js';
 import { addCanvasGradientStop, canvasGradientPosition, getCanvasPaint, moveCanvasGradientHandle, moveCanvasGradientStop, withCanvasPaint } from '../../../canvas/common/model/canvasPaint.js';
 import { canvasEffects } from '../../../canvas/common/model/canvasEffects.js';
@@ -21,14 +21,14 @@ import { cubicBezierPoint, type CanvasViewport, canvasPointBounds, isCanvasShape
 import type { CanvasPathNode, CanvasShape } from '../../../canvas/common/model/canvasDocument.js';
 import type { CanvasTextShape } from '../../../canvas/common/model/canvasText.js';
 import { withManualCanvasSize } from '../../../canvas/common/model/layout.js';
-import { CanvasEditorMode, CanvasTool, type CanvasShapeTool } from '../../common/canvasEditorModes.js';
+import { CanvasEditorMode, CanvasTool } from '../../common/canvasEditorModes.js';
 
 type PathHandle = { readonly edge?: number; readonly contourIndex: number; readonly nodeIndex: number; readonly point: 'anchor' | 'incoming' | 'outgoing'; };
 type Drawing =
 	| { kind: 'pen'; shape: CanvasShape; nodes: CanvasPathNode[]; }
 	| { kind: 'freehand'; shape: CanvasShape; stroke: FreehandStroke; }
 	| { kind: 'text'; shape: CanvasTextShape; start: CanvasPoint; }
-	| { kind: 'shape'; shape: CanvasShape; tool: CanvasShapeTool; start: CanvasPoint; initial: CanvasShape; };
+	| { kind: 'shape'; shape: CanvasShape; definition: CanvasShapeDefinition; start: CanvasPoint; initial: CanvasShape; };
 
 interface ShapeGesture {
 	readonly scene?: WasmCanvasScene;
@@ -74,7 +74,7 @@ export class CanvasEditorInputController extends Disposable {
 	private pointerSequence = 0;
 	public selectionRect: { x: number; y: number; width: number; height: number; } | undefined;
 
-	constructor(private readonly editor: CanvasEditorWidget, private readonly camera: CanvasViewport, private readonly tools?: ICanvasEditorContribution) {
+	constructor(private readonly editor: CanvasEditorWidget, private readonly camera: CanvasViewport) {
 		super();
 		const { canvasDomNode, workingCopy, commands, selection } = editor;
 		this.workingCopy = workingCopy;
@@ -419,7 +419,7 @@ export class CanvasEditorInputController extends Disposable {
 	}
 
 	/** Only the pen draft survives a pointer release. Every drawing commits at most once. */
-	private beginDrawing(point: CanvasPoint, shift: boolean, tool: CanvasTool.Pen | CanvasTool.Text | CanvasShapeTool): CanvasPointerAction {
+	private beginDrawing(point: CanvasPoint, shift: boolean, tool: CanvasTool.Pen | CanvasTool.Text | CanvasTool.Shape): CanvasPointerAction {
 		if (tool === CanvasTool.Pen) {
 			const pen = this.drawing?.kind === 'pen' ? this.drawing : undefined;
 			const nodes = pen?.nodes ?? [];
@@ -439,8 +439,10 @@ export class CanvasEditorInputController extends Disposable {
 			};
 			this.drawing = { kind: 'text', start: point, shape };
 		} else {
-			const shape = this.tools?.createShape?.({ ...point, width: 1, height: 1 }) ?? this.editor.createShape(point, tool);
-			this.drawing = { kind: 'shape', tool, start: point, initial: shape, shape };
+			const definition = this.editor.preferredShape;
+			if (!definition) return CanvasPointerAction.None;
+			const shape = this.editor.createShape(definition, { ...point, width: 1, height: 1 });
+			this.drawing = { kind: 'shape', definition, start: point, initial: shape, shape };
 		}
 		this.editor.renderShapes();
 		return CanvasPointerAction.Edit;
@@ -472,8 +474,7 @@ export class CanvasEditorInputController extends Disposable {
 			} else if (isCanvasShapeClick(bounds)) {
 				draft.shape = draft.initial;
 			} else {
-				const drag = { start, end: world };
-				draft.shape = this.tools?.createShape?.(bounds, undefined, drag) ?? this.editor.drawShape(draft.tool, draft.initial, bounds, drag);
+				draft.shape = this.editor.createShape(draft.definition, bounds, { start, end: world, initial: draft.initial });
 			}
 		}
 		this.editor.renderShapes();
@@ -489,7 +490,7 @@ export class CanvasEditorInputController extends Disposable {
 			return;
 		}
 		const shape = close && draft.shape.kind === 'path' ? { ...draft.shape, closed: true } : draft.shape;
-		const created = shape.kind === 'text' && this.tools?.createText ? this.tools.createText(shape) : shape;
+		const created = shape.kind === 'text' ? this.editor.prepareText(shape) : shape;
 		this.commands.insertShape(created);
 		if (this.editor.isPlacementTool) this.editor.setTool(CanvasTool.Select);
 		this.editor.selectShape(created.id);

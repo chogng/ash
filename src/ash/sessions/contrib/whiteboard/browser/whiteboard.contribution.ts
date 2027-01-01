@@ -8,7 +8,7 @@ import { registerCanvasSource, registerCanvasWorkspace } from '../../canvasEdito
 import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import { canvasObjectLink } from '../../canvas/common/model/canvasInteractions.js';
 import { whiteboardLabel } from './whiteboardShapes.js';
-import { WhiteboardTools } from './whiteboardTools.js';
+import { whiteboardShapes, WhiteboardTools } from './whiteboardTools.js';
 import { WhiteboardWorkspace } from './whiteboardWorkspace.js';
 import { whiteboardExports } from './whiteboardActions.js';
 
@@ -19,6 +19,7 @@ function whiteboardObjectLink(shape: CanvasShape) {
 registerCanvasAskActions('whiteboard', { label: shape => whiteboardLabel(shape)?.text });
 registerCanvasSource(CanvasWorkspaceId.Whiteboard);
 registerCanvasWorkspace(CanvasWorkspaceId.Whiteboard, {
+	shapes: whiteboardShapes,
 	workspace: {
 		ctor: WhiteboardWorkspace,
 		help: localize('sessions.artifacts.whiteboard.help', 'Choose a shape, then click or drag on the board. Double-click a shape or note, or press Enter, to edit its text. Click a side handle or press Alt and an arrow key to add a connected shape. Drag a handle to another object, or Shift-click two objects and choose Connect selection. Arrows follow objects as they move. Double-click a table cell to edit it. Insert media adds an image or video. Export PNG includes the first frame of each video. Preview shows the whole board. Choose Present frames from the preview menu to step through visible sections with Left and Right. Escape closes the preview.'),

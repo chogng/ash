@@ -1,4 +1,4 @@
-import { canvasShapeNames, createCanvasTable, pathNode as node, roundedRectangle, tableLines } from '../../canvas/common/model/canvasShapes.js';
+import { canvasShapeNames, createCanvasTable, diamondContour, pathNode as node, roundedRectangle, tableLines } from '../../canvas/common/model/canvasShapes.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize2 } from '../../../../nls.js';
 import { canvasPathGeometry, type CanvasPathContour } from '../../canvas/common/model/canvasVector.js';
@@ -34,7 +34,7 @@ export function shapeContours(kind: WhiteboardShape, width: number, height: numb
 		case 'rectangle':
 		case 'terminal': return [roundedRectangle(width, height, kind === 'terminal' ? Infinity : undefined)];
 		case 'ellipse': return closed([node(.5, 0, .224, 0, .776, 0), node(1, .5, 1, .224, 1, .776), node(.5, 1, .776, 1, .224, 1), node(0, .5, 0, .776, 0, .224)]);
-		case 'diamond': return closed([node(.5, 0), node(1, .5), node(.5, 1), node(0, .5)]);
+		case 'diamond': return [diamondContour()];
 		case 'hexagon': return closed([node(.16, 0), node(.84, 0), node(1, .5), node(.84, 1), node(.16, 1), node(0, .5)]);
 		case 'parallelogram': return closed([node(.16, 0), node(1, 0), node(.84, 1), node(0, 1)]);
 		case 'operation': return closed([node(0, 0), node(1, 0), node(.84, 1), node(.16, 1)]);

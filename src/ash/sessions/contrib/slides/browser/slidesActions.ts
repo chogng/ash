@@ -16,10 +16,10 @@ import { registerCanvasObjectAction } from '../../canvasEditor/browser/controlle
 import { canvasAIEnabled, canvasEditable, canvasObjectType, canvasObjectWorkspace } from '../../canvasEditor/browser/widget/canvasObjectContext.js';
 import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/workingCopy/canvasWorkingCopyService.js';
 import { CanvasWorkspace, registerCanvasWorkspaceAction } from '../../canvasEditor/browser/canvasWorkspace.js';
-import { CanvasTool, type CanvasShapeTool } from '../../canvasEditor/common/canvasEditorModes.js';
+import { CanvasTool } from '../../canvasEditor/common/canvasEditorModes.js';
 import { isArtifactWebLink } from '../../artifact/common/artifactWebLink.js';
 import { canvasShapeAction, canvasShortcut, currentTool } from '../../canvasEditor/browser/canvasEditorActions.js';
-import { canvasShapeKinds } from '../../canvasEditor/browser/canvasShapeTools.js';
+import type { CanvasShapeDefinition } from '../../canvasEditor/browser/canvasShapeDefinitions.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { SlidesActive, type SlidesView, SlidesViewContext } from './slidesView.js';
 import { SlidesWorkspace, slideAskContext, HasActiveSlide, SlidesEditable, SlidesPageContext } from './slidesWorkspace.js';
@@ -84,14 +84,14 @@ function slideShortcut(key: KeybindingChord, ...secondary: KeybindingChord[]) {
 	return { ...canvasShortcut(key, ...secondary), priority: 1000 };
 }
 
-function registerSlideAction(menu: MenuId, order: number, action: SlideAction): void {
+function registerSlideAction(menu: MenuId, order: number, { key, run, ...action }: SlideAction): void {
 	registerCanvasWorkspaceAction(SlidesWorkspace, {
-		id: 'sessions.artifacts.slides.' + action.id, title: action.title, icon: action.icon, toggled: action.toggled,
+		...action, id: 'sessions.artifacts.slides.' + action.id,
 		precondition: ContextKeyExpr.and(SlidesEditable, action.precondition),
 		menu: { id: menu, group: menu === Menus.CanvasContext ? '2_organize' : 'navigation', order, when: HasActiveSlide },
-		keybinding: action.key && slideShortcut(action.key),
+		keybinding: key && slideShortcut(key),
 	}, (workspace, accessor) => {
-		if (workspace.tools.enabled) return action.run(workspace, accessor);
+		if (workspace.tools.enabled) return run(workspace, accessor);
 		return undefined;
 	});
 }
@@ -195,17 +195,19 @@ registerSlideAction(Menus.SlidesMedia, 4, {
 	run: workspace => workspace.openAssets(),
 });
 
-const shapeKeys: Partial<Record<CanvasShapeTool, KeybindingChord>> = {
+const shapeKeys: Partial<Record<string, KeybindingChord>> = {
 	rectangle: logicalKey('r'), roundedRectangle: logicalKey('r', { shiftKey: true }), ellipse: logicalKey('o'),
 	line: logicalKey('l'), connector: logicalKey('l', { shiftKey: true }),
 };
 
-canvasShapeKinds.forEach((kind, order) => {
-	registerSlideAction(Menus.CanvasShapes, order, {
-		...canvasShapeAction(kind), id: kind, key: shapeKeys[kind],
-		run: workspace => workspace.canvasEditor.setTool(kind),
+export function registerSlideShapes(shapes: readonly CanvasShapeDefinition[]): void {
+	shapes.forEach((shape, order) => {
+		registerSlideAction(Menus.CanvasShapes, order, {
+			...canvasShapeAction(shape), id: shape.id, key: shapeKeys[shape.id],
+			run: workspace => workspace.canvasEditor.startShape(shape.id),
+		});
 	});
-});
+}
 
 MenuRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
 	submenu: Menus.SlidesView, title: localize2('sessions.artifacts.slides.view', 'View'),

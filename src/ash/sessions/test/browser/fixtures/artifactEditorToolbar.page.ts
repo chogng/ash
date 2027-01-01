@@ -30,7 +30,9 @@ import { ArtifactContextMenu, artifactDropdownProvider } from '../../../contrib/
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { CanvasEditorWidget } from '../../../contrib/canvasEditor/browser/widget/canvasEditorWidget.js';
-import { CanvasEditorActions } from '../../../contrib/canvasEditor/browser/canvasEditorActions.js';
+import { CanvasEditorActions, registerCanvasShapeMenu } from '../../../contrib/canvasEditor/browser/canvasEditorActions.js';
+import { standardShapes } from '../../../contrib/canvasEditor/browser/canvasShapeDefinitions.js';
+import { canvasObjectWorkspace } from '../../../contrib/canvasEditor/browser/widget/canvasObjectContext.js';
 import { CanvasEditorMode, CanvasTool } from '../../../contrib/canvasEditor/common/canvasEditorModes.js';
 
 declare global {
@@ -77,13 +79,16 @@ const update = (): void => {
 	editorActions.update(tool, mode, busy);
 	document.querySelector('output')!.textContent = `${tool}/${mode}`;
 };
-const editorActions = new CanvasEditorActions(services.get(IContextKeyService));
+registerCanvasShapeMenu('design', standardShapes);
+canvasObjectWorkspace.bindTo(services.get(IContextKeyService)).set('design');
+const editorActions = new CanvasEditorActions(services.get(IContextKeyService), standardShapes);
 const origin = {
 	name: 'originating-artifact',
 	canRun: condition => !resources.isDisposed && services.get(IContextKeyService).contextMatchesRules(condition),
+	startShape(id: string) { editorActions.chooseShape(id); tool = CanvasTool.Shape; update(); },
 	setTool(selected: CanvasTool) { tool = selected; update(); },
 	setMode(selected: CanvasEditorMode) { mode = selected; update(); },
-} satisfies Pick<CanvasEditorWidget, 'setMode' | 'setTool' | 'canRun'> & { name: string; };
+} satisfies Pick<CanvasEditorWidget, 'setMode' | 'setTool' | 'startShape' | 'canRun'> & { name: string; };
 const contextMenuProvider = artifactDropdownProvider(services.get(IContextMenuService), {
 	getCheckedActionsRepresentation: query.has('document') ? undefined : () => 'radio',
 });

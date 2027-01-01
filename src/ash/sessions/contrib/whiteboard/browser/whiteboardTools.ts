@@ -1,15 +1,14 @@
-import { addDisposableListener, h, svg } from '../../../../base/browser/dom.js';
+import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { CustomCanvasTools } from '../../canvasEditor/browser/canvasEditorActions.js';
-import { renderCanvasShapePicker } from '../../canvasEditor/browser/widget/canvasShapePicker.js';
-import type { CanvasRenderContext, ICanvasEditor, CanvasShapeDrag, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
+import { renderCanvasShapePicker, shapeIcon } from '../../canvasEditor/browser/widget/canvasShapePicker.js';
+import type { CanvasRenderContext, ICanvasEditor, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import { CanvasTool } from '../../canvasEditor/common/canvasEditorModes.js';
-import type { CanvasBounds } from '../../canvas/common/canvasGeometry.js';
-import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import type { CanvasShapeDefinition } from '../../canvasEditor/browser/canvasShapeDefinitions.js';
 import { canvasPathData } from '../../canvas/common/model/canvasVector.js';
 import { connectionSelection, createConnector, WhiteboardConnections } from './whiteboardConnections.js';
 import { createWhiteboardShape, shapeContours, shapeNames, whiteboardLabel, type WhiteboardShape } from './whiteboardShapes.js';
@@ -18,10 +17,29 @@ import './whiteboard.css';
 
 export const pickerId = 'sessions.artifacts.whiteboard.shapes';
 
+export const whiteboardShapes: readonly CanvasShapeDefinition[] = (Object.keys(shapeNames) as WhiteboardShape[]).map(id => {
+	const height = id === 'terminal' ? 10 : id === 'database' || id === 'diamond' || id === 'ellipse' ? 18 : 15;
+	const width = id === 'database' || id === 'person' || id === 'document' ? 14 : 18;
+	const path = canvasPathData(shapeContours(id, width, height), { x: (22 - width) / 2, y: (22 - height) / 2, width, height });
+	return {
+		id, label: shapeNames[id], icon: { path, size: 22 },
+		create({ bounds, drag, hitTest, model }) {
+			if (id === 'elbow' && drag) {
+				const from = hitTest(drag.start);
+				const to = hitTest(drag.end);
+				if (from && to && from.id !== to.id && from.kind !== 'frame' && to.kind !== 'frame') {
+					const pair = connectionSelection(model, new Set([from.id, to.id]));
+					if (pair) return createConnector(...pair);
+				}
+			}
+			return createWhiteboardShape(id, bounds, drag);
+		},
+	};
+});
+
 export class WhiteboardTools extends Disposable implements ICanvasEditorContribution {
 	private readonly connections: WhiteboardConnections;
 	private readonly videos: CanvasVideos;
-	private shape: WhiteboardShape = 'rectangle';
 	private pickerOpen = false;
 
 	constructor(private readonly context: ICanvasEditor, @IContextViewService private readonly views: IContextViewService,
@@ -54,19 +72,6 @@ export class WhiteboardTools extends Disposable implements ICanvasEditorContribu
 
 	public importVideo() { return this.context.importMedia('video'); }
 
-	public createShape(bounds: CanvasBounds, kind?: 'rectangle' | 'ellipse', drag?: CanvasShapeDrag): CanvasShape {
-		if (!kind && this.shape === 'elbow' && drag) {
-			const model = this.context.workingCopy.model;
-			const from = this.context.hitTest(drag.start);
-			const to = this.context.hitTest(drag.end);
-			if (from && to && from.id !== to.id && from.kind !== 'frame' && to.kind !== 'frame') {
-				const pair = connectionSelection(model, new Set([from.id, to.id]));
-				if (pair) { return createConnector(...pair); }
-			}
-		}
-		return createWhiteboardShape(kind ?? this.shape, bounds, drag);
-	}
-
 	public afterRender({ scale, entries }: CanvasRenderContext): void {
 		this.videos.update(scale, entries);
 		if (this.context.workingCopy.isBusy) { this.hidePicker(); }
@@ -87,20 +92,16 @@ export class WhiteboardTools extends Disposable implements ICanvasEditorContribu
 		if (!anchor || this.context.workingCopy.isBusy) { return; }
 		if (this.pickerOpen) { this.hidePicker(); return; }
 		const content = h(ownerDocument, 'div', { className: 'ash-whiteboard-shapes', attributes: { role: 'toolbar', 'aria-label': localize('sessions.design.shapeTools', 'Shape tools') } });
-		const kinds = Object.keys(shapeNames) as WhiteboardShape[];
 		const { store, focus } = renderCanvasShapePicker(content, {
-			items: kinds.map(id => ({ id, label: shapeNames[id].value, tooltip: shapeNames[id].value, checked: id === this.shape, enabled: true })),
+			items: this.context.shapes.map(shape => ({
+				id: shape.id, label: shape.label.value, tooltip: shape.label.value, checked: shape === this.context.preferredShape,
+				enabled: true, icon: 'id' in shape.icon ? shape.icon : undefined, shape,
+			})),
 			columns: 5, navigation: 'wrap',
-			createIcon: (owner, { id: kind }) => {
-				const height = kind === 'terminal' ? 10 : kind === 'database' || kind === 'diamond' || kind === 'ellipse' ? 18 : 15;
-				const width = kind === 'database' || kind === 'person' || kind === 'document' ? 14 : 18;
-				const d = canvasPathData(shapeContours(kind, width, height), { x: (22 - width) / 2, y: (22 - height) / 2, width, height });
-				return svg(owner, 'svg', { attributes: { viewBox: '0 0 22 22', 'aria-hidden': 'true' } }, svg(owner, 'path', { attributes: { d } }));
-			},
+			createIcon: (owner, item) => shapeIcon(owner, item.shape),
 			onPick: ({ id }) => {
 				this.hidePicker();
-				this.shape = id;
-				this.context.setTool(CanvasTool.Rectangle);
+				this.context.startShape(id);
 			},
 			onCancel: () => this.hidePicker(),
 		});

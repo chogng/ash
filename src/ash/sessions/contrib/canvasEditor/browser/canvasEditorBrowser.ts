@@ -1,3 +1,4 @@
+import type { CanvasShapeDefinition } from './canvasShapeDefinitions.js';
 import type { Constructor } from '../../../../platform/instantiation/common/descriptors.js';
 import { registerCanvasModeAction, type CanvasModeAction } from './canvasEditorActions.js';
 import type { CanvasComments } from './canvasComments.js';
@@ -60,7 +61,6 @@ export interface ICanvasEditorContribution extends IDisposable {
 	readonly fixedScene?: IFixedSceneEditor;
 	/** A dedicated menu presentation replaces the shared canvas controls. */
 	readonly toolMenu?: Pick<IFloatingToolbarOptions, 'actionViewItemProvider'>;
-	createShape?(bounds: CanvasBounds, kind?: 'rectangle' | 'ellipse', drag?: CanvasShapeDrag): CanvasShape;
 	createText?(draft: CanvasTextShape): CanvasTextShape;
 	readonly layer?: HTMLElement;
 	readonly overlay?: HTMLElement;
@@ -115,6 +115,9 @@ export interface ICanvasEditor {
 	readonly selection: CanvasSelection;
 	captureSelection(): () => boolean;
 	readonly currentTool: CanvasTool;
+	readonly shapes: readonly CanvasShapeDefinition[];
+	readonly preferredShape: CanvasShapeDefinition | undefined;
+	startShape(id: string): void;
 	setTool(tool: CanvasTool): void;
 	readonly text: CanvasTextEditor;
 	showTextMenu(anchor: HTMLElement | MouseEvent): void;

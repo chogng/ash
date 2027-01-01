@@ -569,7 +569,7 @@ test('Design canvas restores the default shape when a drag returns to the click 
 	using view = createView();
 	const { canvasDomNode: viewport, workingCopy: { model } } = view.editor;
 	dispatchWheel(view, { deltaX: -10, deltaY: -20 });
-	view.editor.setTool(CanvasTool.Rectangle);
+	view.editor.startShape('rectangle');
 	fireCanvasPointer(viewport, 'pointerdown', 130, 100);
 	fireCanvasPointer(viewport, 'pointermove', 230, 150);
 	fireCanvasPointer(viewport, 'pointerup', 128, 99);
@@ -578,7 +578,7 @@ test('Design canvas restores the default shape when a drag returns to the click 
 	assert.equal(view.editor.currentTool, CanvasTool.Select);
 	assert.deepEqual([...view.editor.selection.ids], [id]);
 
-	view.editor.setTool(CanvasTool.Ellipse);
+	view.editor.startShape('ellipse');
 	fireCanvasPointer(viewport, 'pointerdown', 230, 160);
 	fireCanvasPointer(viewport, 'pointermove', 290, 260);
 	pressCanvas(view, 'Escape');
@@ -593,7 +593,7 @@ test('Design canvas restores the default shape when a drag returns to the click 
 test('Design canvas ignores secondary pointers and wheel input during a drag and commits one undo step', () => {
 	using view = createView();
 	const { canvasDomNode: viewport, workingCopy: { model } } = view.editor;
-	view.editor.setTool(CanvasTool.Rectangle);
+	view.editor.startShape('rectangle');
 	dispatchWheel(view, { deltaX: -10, deltaY: -20 });
 	fireCanvasPointer(viewport, 'pointerdown', 30, 40);
 	fireCanvasPointer(viewport, 'pointermove', 70, 70, 2);
@@ -653,7 +653,7 @@ test('Pen completion releases capture and freehand cancellation leaves no histor
 test('Design canvas discards the draft on cancellation, lost capture, blur and disposal', () => {
 	using view = createView();
 	const { canvasDomNode: viewport, workingCopy: { model } } = view.editor;
-	view.editor.setTool(CanvasTool.Rectangle);
+	view.editor.startShape('rectangle');
 	for (const type of ['pointercancel', 'lostpointercapture', 'blur', 'dispose']) {
 		fireCanvasPointer(viewport, 'pointerdown');
 		fireCanvasPointer(viewport, 'pointermove', 40, 25);
@@ -1223,22 +1223,22 @@ test('Design places every shape from the shared grid and connects existing shape
 	using view = createView();
 	const { editor } = view;
 	const { model } = editor.workingCopy;
-	const { canvasShapeKinds, canvasShapeTools } = await import('../../contrib/canvasEditor/browser/canvasShapeTools.js');
 	const viewport = editor.canvasDomNode;
-	for (const [index, tool] of canvasShapeKinds.entries()) {
+	for (const [index, definition] of editor.shapes.entries()) {
 		await clickAction(view, 'Shape tools');
 		const grid = colorContextView.getContextViewElement().querySelector('.ash-canvas-shapes')!;
-		const label = canvasShapeTools[tool].value;
+		const label = definition.label.value;
 		grid.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click();
 		assert.equal(editor.currentTool, CanvasTool.Select);
 		await clickAction(view, label);
-		assert.equal(editor.currentTool, tool);
+		assert.equal(editor.currentTool, CanvasTool.Shape);
+		assert.equal(editor.preferredShape, definition);
 		assert.equal(model.value.shapes.length, index);
 		const x = 100 + index % 5 * 200, y = 100 + Math.floor(index / 5) * 200;
 		fireCanvasPointer(viewport, 'pointerdown', x, y);
 		fireCanvasPointer(viewport, 'pointerup', x, y);
 		const shape = model.value.shapes[index];
-		assert.equal(shape.kind, tool === CanvasTool.Rectangle || tool === CanvasTool.Ellipse ? tool : 'path');
+		assert.equal(shape.kind, definition.id === 'rectangle' || definition.id === 'ellipse' ? definition.id : 'path');
 		assert.equal(editor.currentTool, CanvasTool.Select);
 		assert.deepEqual([...editor.selection.ids], [shape.id]);
 	}
@@ -2625,6 +2625,8 @@ test('Whiteboard draws labeled shapes, previews adjacent nodes and connects exis
 	const picker = browser.window.document.querySelector('.ash-whiteboard-shapes')!;
 	assert.equal(picker.querySelectorAll('button').length, 15);
 	picker.querySelector<HTMLButtonElement>('[aria-label="Decision"]')!.click();
+	assert.equal(editor.currentTool, CanvasTool.Shape);
+	assert.equal(editor.preferredShape?.id, 'diamond');
 	pointer(viewport, 'pointerdown', 100, 100);
 	pointer(viewport, 'pointermove', 280, 200);
 	pointer(viewport, 'pointerup', 280, 200);
@@ -3270,7 +3272,8 @@ test('Slides attaches inserted objects to the slide even when a nested frame cov
 	const x = panX + (slide.x + slide.width / 2) * scale;
 	const y = panY + (slide.y + slide.height / 2) * scale;
 	fixture.click('Rectangle');
-	assert.equal(editor.currentTool, CanvasTool.Rectangle);
+	assert.equal(editor.currentTool, CanvasTool.Shape);
+	assert.equal(editor.preferredShape?.id, 'rectangle');
 	assert.deepEqual(editor.editableShapes, [nested]);
 	fireCanvasPointer(editor.canvasDomNode, 'pointerdown', x, y);
 	fireCanvasPointer(editor.canvasDomNode, 'pointerup', x, y);
@@ -3285,7 +3288,6 @@ test('Slides attaches inserted objects to the slide even when a nested frame cov
 });
 
 test('Slides inserts editable tables on the current page and preserves all ten shapes across save and undo', async () => {
-	const { canvasShapeKinds } = await import('../../contrib/canvasEditor/browser/canvasShapeTools.js');
 	using fixture = new ArtifactFixture();
 	fixture.openMode(CanvasWorkspaceId.Slides);
 	fixture.click('Blank');
@@ -3302,19 +3304,19 @@ test('Slides inserts editable tables on the current page and preserves all ten s
 	assert.deepEqual([...editor.selection.ids], [table.id]);
 	model.undo();
 	assert.equal(model.value.shapes.flatMap(item => item.kind === 'frame' ? item.children : []).length, 0);
-	const draw = (kind: CanvasTool, x: number, y: number, width: number, height: number) => {
+	const draw = (kind: string, x: number, y: number, width: number, height: number) => {
 		const { panX, panY, scale } = editor.viewport;
-		editor.setTool(kind);
+		editor.startShape(kind);
 		fireCanvasPointer(editor.canvasDomNode, 'pointerdown', panX + (second.x + x) * scale, panY + (second.y + y) * scale);
 		fireCanvasPointer(editor.canvasDomNode, 'pointerup', panX + (second.x + x + width) * scale, panY + (second.y + y + height) * scale);
 	};
-	assert.equal(canvasShapeKinds.length, 10);
-	for (const [index, kind] of canvasShapeKinds.entries()) {
+	assert.equal(editor.shapes.length, 10);
+	for (const [index, { id: kind }] of editor.shapes.entries()) {
 		draw(kind, 50 + (index % 5) * 200, 100 + Math.floor(index / 5) * 250, 100, 80);
 	}
 	const items = flattenCanvasShapes(model.value.shapes).filter(item => item.kind !== 'frame');
 	assert.equal(items.length, 10);
-	draw(CanvasTool.Connector, 100, 140, 200, 0);
+	draw('connector', 100, 140, 200, 0);
 	const connector = editor.editableShapes.at(-1)!;
 	assert.ok(connector.kind === 'path');
 	assert.deepEqual(connector.connector, { from: items[0].id, to: items[1].id });
@@ -3622,7 +3624,8 @@ test('Artifacts menu commands use their originating workspace and reject hidden 
 	assert.equal(focused.currentTool, CanvasTool.Select);
 	assert.equal(focused.editableShapes.length, 0);
 	await second.runCommand(rectangle);
-	assert.equal(focused.currentTool, CanvasTool.Rectangle);
+	assert.equal(focused.currentTool, CanvasTool.Shape);
+	assert.equal(focused.preferredShape?.id, 'rectangle');
 	assert.equal(focused.editableShapes.length, 0);
 });
 

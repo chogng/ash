@@ -159,7 +159,7 @@ suite('Canvas editor toolbar reuses shared action views', () => {
 		const shapes = page.getByRole('menuitem', { name: 'Shape tools', exact: true });
 		await shapes.press('ArrowRight');
 		await page.getByRole('menuitemradio', { name: 'Ellipse', exact: true }).press('Enter');
-		await expect(page.locator('output')).toHaveText('ellipse/design');
+		await expect(page.locator('output')).toHaveText('shape/design');
 		await more.press('ArrowDown');
 		await shapes.press('ArrowRight');
 		await expect(page.getByRole('menuitemradio', { name: 'Ellipse', checked: true })).toBeVisible();

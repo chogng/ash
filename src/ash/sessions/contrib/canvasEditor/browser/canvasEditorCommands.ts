@@ -1,4 +1,5 @@
 import { loadCanvasRuntime } from '../../canvas/common/engine/canvasRuntime.js';
+import { registerCanvasShapeMenu } from './canvasEditorActions.js';
 import { Event } from '../../../../base/common/event.js';
 import { observableFromEvent } from '../../../../base/common/observable.js';
 import { openArtifactCommands, artifactDetailEntry, artifactPropertiesContainerId } from '../../artifact/common/artifactWorkspace.js';
@@ -133,6 +134,7 @@ function workspaceCards(services: IInstantiationService, mode: CanvasWorkspaceId
 
 export function registerCanvasWorkspace(id: CanvasWorkspaceId, options: CanvasDocumentOptions & { readonly workspace: CanvasWorkspaceDescriptor; }): void {
 	registerCanvasDocumentOptions(id, options);
+	if (!options.pageView) registerCanvasShapeMenu(id, options.shapes);
 	const detail = options.workspace.detail ?? (() => getArtifactTitle(id));
 	registerArtifactCatalogSource(accessor => {
 		const canvases = accessor.get(ICanvasWorkingCopyService);

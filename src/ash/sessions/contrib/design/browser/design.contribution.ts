@@ -1,3 +1,4 @@
+import { standardShapes } from '../../canvasEditor/browser/canvasShapeDefinitions.js';
 import { DesignResourceProperties } from './designResourceProperties.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { canvasLayoutHelp, canvasSelectionHelp, CanvasPropertiesViewPane, registerCanvasProperties } from '../../canvasEditor/browser/canvasPropertiesView.js';
@@ -41,6 +42,7 @@ registerCanvasFrameLinks('design', localize('sessions.artifacts.links.artboards'
 });
 registerCanvasSource(CanvasWorkspaceId.Design);
 registerCanvasWorkspace(CanvasWorkspaceId.Design, {
+	shapes: standardShapes,
 	workspace: {
 		ctor: DesignWorkspace,
 		help: localize('sessions.artifacts.design.help', 'Choose a frame size or import a design system from tokens.json or an Ash library. Select a preview to insert editable layers. Use Design resources to switch modes and review library updates. Use Frame presets in the canvas context menu to add another. Select a frame and choose Create size variants to make square, portrait and landscape copies in one undo step. Interactions connect layers to screens. Use Play in the top right to preview the selection or choose an artboard from its menu. Play above an interactive frame starts a preview in place. Escape dismisses an overlay or stops playback. The canvas context menu offers Add frame and Import image. In Properties, choose Export to save an Ash source file, SVG, code or a website. Use the Artifacts navigation item to return home. Draw, Motion and Code are editing tools within this workspace.'),

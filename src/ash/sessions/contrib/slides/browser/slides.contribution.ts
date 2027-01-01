@@ -1,3 +1,4 @@
+import { standardShapes } from '../../canvasEditor/browser/canvasShapeDefinitions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { creationIcons } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
@@ -16,7 +17,7 @@ import { SlidesTools } from './slidesTools.js';
 import { SlidesWorkspace } from './slidesWorkspace.js';
 import { slideCover } from '../common/slideCover.js';
 import { slidesPages } from './slidesPages.js';
-import { slidesExports } from './slidesActions.js';
+import { registerSlideShapes, slidesExports } from './slidesActions.js';
 
 const slideTextPresets = [
 	{ label: localize('sessions.artifacts.slides.layoutTitle', 'Title'), fontSize: 84, fontWeight: 700 },
@@ -70,7 +71,10 @@ registerCanvasFrameLinks('slides', localize('sessions.artifacts.links.slides', '
 });
 
 registerCanvasSource(CanvasWorkspaceId.Slides);
+const shapes = standardShapes;
+registerSlideShapes(shapes);
 registerCanvasWorkspace(CanvasWorkspaceId.Slides, {
+	shapes,
 	workspace: {
 		ctor: SlidesWorkspace,
 		help: localize('sessions.artifacts.slides.help', 'Choose Title, Bullets, Image + caption or Blank for the first slide. Add slide creates a 16:9 slide with six layouts to choose from below the canvas. Select a thumbnail to switch slides. In narrow editors or when Slide thumbnails is off in View, use the arrows to change slides. Hover over the marks between them to preview thumbnails. View also offers a grid, speaker notes, rulers and zoom. Fit the slide <keybinding:sessions.artifacts.slides.fit> centers the page as the window changes. In fit mode, scroll up or down on the canvas to change slides. The canvas context menu offers Move slide earlier and Move slide later. Undo restores the previous order. During a presentation, scroll or use Left and Right to change slides. Select Slide thumbnails to jump to a slide. Escape closes the grid or exits full screen before returning to editing. Close preview returns directly to editing.'),
