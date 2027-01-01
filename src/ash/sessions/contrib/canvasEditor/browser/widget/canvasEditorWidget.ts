@@ -1,9 +1,8 @@
-import { bufferedPath } from '../../../canvas/common/model/canvasPathBuffer.js';
 import { Lazy } from '../../../../../base/common/lazy.js';
 import { WeakCachedFunction } from '../../../../../base/common/cache.js';
 import { RunOnceScheduler } from '../../../../../base/common/async.js';
 import type { Constructor } from '../../../../../platform/instantiation/common/descriptors.js';
-import { canvasParentDelta, getCanvasImage, mapCanvasShapes, describeCanvasShape, getCanvasShapeEntries } from '../../../canvas/common/model/canvasShapes.js';
+import { canvasPathNodeCount, canvasParentDelta, getCanvasImage, mapCanvasShapes, describeCanvasShape, getCanvasShapeEntries } from '../../../canvas/common/model/canvasShapes.js';
 import type { ContextKeyExpression } from '../../../../../platform/contextkey/common/contextkey.js';
 import { describeCanvasEffect, canvasEffects } from '../../../canvas/common/model/canvasEffects.js';
 import { ChatAIDisabledSettingId } from '../../../../../platform/chat/common/chatSettings.js';
@@ -35,7 +34,7 @@ import { DocumentCommands } from '../../../canvas/common/commands/documentComman
 import { createCanvasShape, drawCanvasShape } from '../canvasShapeTools.js';
 import { CanvasSelection } from '../../common/canvasSelection.js';
 import type { CanvasImageCopy } from '../canvasMediaImports.js';
-import type { CanvasWorkingCopy } from '../canvasWorkingCopy.js';
+import type { CanvasWorkingCopy } from '../workingCopy/canvasWorkingCopy.js';
 import type { CanvasFrameNavigator } from '../canvasFrameNavigator.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
@@ -978,7 +977,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 			if (shape.sizeLimits) { content += '\n' + localize('sessions.design.limitsDescription', 'Width limits: {0} to {1}; height limits: {2} to {3}.', shape.sizeLimits.minWidth ?? localize('sessions.design.noLimit', 'None'), shape.sizeLimits.maxWidth ?? localize('sessions.design.noLimit', 'None'), shape.sizeLimits.minHeight ?? localize('sessions.design.noLimit', 'None'), shape.sizeLimits.maxHeight ?? localize('sessions.design.noLimit', 'None')); }
 			if (shape.kind === 'text') { content += `\n${shape.text}`; }
 			if (shape.kind === 'path' && shape.network) { content += '\n' + localize('sessions.design.networkDescription', '{0} shared nodes; {1} segments; {2} filled regions.', shape.network.vertices.length, shape.network.edges.length, canvasNetworkRegions(shape.network).filter(region => region.filled).length); }
-			else if (shape.kind === 'path') { content += '\n' + localize('sessions.design.pathDescription', '{0} nodes; closed: {1}', bufferedPath(shape)?.counts[0] ?? shape.nodes.length, shape.closed ? localize('sessions.design.yes', 'Yes') : localize('sessions.design.no', 'No')); }
+			else if (shape.kind === 'path') { content += '\n' + localize('sessions.design.pathDescription', '{0} nodes; closed: {1}', canvasPathNodeCount(shape), shape.closed ? localize('sessions.design.yes', 'Yes') : localize('sessions.design.no', 'No')); }
 			if (shape.kind === 'image') { content += '\n' + getCanvasImage(this.workingCopy.model.value, shape)!.asset.name; }
 			if (shape.kind === 'group' || shape.kind === 'frame') { content += '\n' + shape.children.map(describe).join('\n'); }
 			if (canvasEffects(shape).length) { content += '\n' + localize('sessions.design.effectsReview', 'Effects: {0}', canvasEffects(shape).map(describeCanvasEffect).join('; ')); }

@@ -41,7 +41,7 @@ export class ArtifactHost implements IArtifactHost {
 		return searchArtifactAssets(this.instantiation.get(IArtifactAssetContextService), caller, query, offset, signal);
 	}
 
-	public async execute(caller: ArtifactCaller, operation: ArtifactHostOperation, signal: AbortSignal): Promise<ArtifactHostResult> {
+	public async execute(caller: ArtifactCaller, operation: ArtifactHostOperation, signal: AbortSignal, recordFileRevision?: (revision: string) => void): Promise<ArtifactHostResult> {
 		const { sessionId, threadId, turnId, artifact } = caller;
 		const key = JSON.stringify([sessionId, threadId, turnId]);
 		const bindings = getThreadArtifactBindings(this.storage, sessionId, threadId);
@@ -68,7 +68,7 @@ export class ArtifactHost implements IArtifactHost {
 		};
 		const target = binding;
 		return this.instantiation.invokeFunction(artifactDraftProvider(kind).withContent, {
-			resource, caller, signal, createdThisTurn: this.createdDocs.get(key) === resource.toString(),
+			resource, caller, signal, recordFileRevision, createdThisTurn: this.createdDocs.get(key) === resource.toString(),
 			recordBefore: content => history.record(content, 'before'), recordSaved,
 		}, async content => {
 			if (content) return applyArtifactOperation(target, operation, content, signal);

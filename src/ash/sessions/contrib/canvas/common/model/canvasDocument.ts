@@ -334,7 +334,7 @@ export function documentFromShapes(shapes: readonly CanvasShape[], identity: Can
 	return snapshotDocument(resolveCanvasConnectors(shapes, changes), identity, assets);
 }
 
-function snapshotDocument(shapes: readonly CanvasShape[], identity: CanvasIdentity, assets: readonly CanvasAsset[]): CanvasDocument {
+export function snapshotDocument(shapes: readonly CanvasShape[], identity: CanvasIdentity, assets: readonly CanvasAsset[]): CanvasDocument {
 	return snapshotCanvasValue<CanvasDocument>({
 		schemaVersion: 2, ...identity, mode: identity.mode ?? CanvasWorkspaceId.Design,
 		shapes: mapCanvasShapes(shapes, prepareShape), assets,
@@ -348,21 +348,30 @@ export function hasFixedCanvasLayout(document: CanvasDocument): boolean { return
 /** Rejects the complete file before any active document state changes. */
 export function parseCanvasDocument(content: string): CanvasDocument { return readDocument(JSON.parse(content), true); }
 
-/** Apply the live store's ID and leaf deltas to the projection from the same revision. */
+/** Only independent position changes can use the leaf-only tool projection. */
 export function readCanvasPlan(plan: unknown, current?: CanvasDocument): CanvasDocument {
-	if (current && isRecord(plan) && Array.isArray(plan.removed)) {
-		const removed = new Set(plan.removed);
-		const shapes = mapCanvasShapes(current.shapes, shape => removed.has(shape.id) ? null : shape);
-		return { ...current, shapes };
-	}
 	if (!Array.isArray(plan) || !current) return readDocument(plan, true);
 	const ids = new Set<string>();
-	const changes = new Map(plan.map(record => {
-		const shape = parseShape(record, ids);
-		return [shape.id, shape];
-	}));
-	const shapes = mapCanvasShapes(current.shapes, shape => changes.get(shape.id) ?? shape);
-	return { ...current, shapes };
+	const changes = new Map(plan.map(record => [record.id, record]));
+	if (changes.size !== plan.length) throw new Error('Duplicate resolved layer');
+	const shapes = mapCanvasShapes(current.shapes, shape => {
+		const record = changes.get(shape.id);
+		if (!record) return shape;
+		changes.delete(shape.id);
+		if (!('children' in shape)) return parseShape(record, ids);
+		// The Rust delta retains the same children and paint order. Reuse those
+		// references and let the traversal project any changed descendants.
+		let next = 0;
+		const updated = parseShape(record, ids, id => {
+			const child = shape.children[next++];
+			if (!child || child.id !== id) throw new Error('Changed canvas ownership');
+			return child;
+		});
+		if (next !== shape.children.length) throw new Error('Incomplete canvas ownership');
+		return updated;
+	});
+	if (changes.size) throw new Error('Unknown resolved layer');
+	return snapshotCanvasValue({ ...current, shapes });
 }
 
 /** Read an owned manifest or a compact cache header through the same validator.
@@ -659,6 +668,16 @@ function parsePath(value: Record<string, unknown>, geometry: CanvasShapeGeometry
 	return shape;
 }
 
+/** Rich records keep their wire order in Rust. Copy only parsed fields so that
+ * projecting a record cannot change its digest or retain unvalidated data. */
+function inFileOrder<T extends CanvasShape>(keys: readonly string[], shape: T): T {
+	const parsed = Object.keys(shape);
+	if (keys.length !== parsed.length || keys.every((key, i) => key === parsed[i]) || !keys.every(key => Object.hasOwn(shape, key))) return shape;
+	const ordered: Partial<T> = {};
+	for (const key of keys as readonly (keyof T)[]) ordered[key] = shape[key];
+	return ordered as T;
+}
+
 function parseShape(value: unknown, ids: Set<string>, readObject?: (id: unknown) => CanvasShape, reader?: CanvasPathReader): CanvasShape {
 	if (!isRecord(value) || typeof value.id !== 'string' || (!readObject && (!isUUID(value.id) || ids.has(value.id)))
 		|| !isFiniteNumber(value.x) || !isFiniteNumber(value.y) || !isFiniteNumber(value.rotation)
@@ -678,7 +697,7 @@ function parseShape(value: unknown, ids: Set<string>, readObject?: (id: unknown)
 			return shape;
 		}
 		if (keys.every(key => simpleShapeKeys.has(key) && value[key] !== undefined)) {
-			return snapshotCanvasValue({ id, x, y, width, height, rotation, fill, ...parseLayerProperties(value), kind });
+			return snapshotCanvasValue(inFileOrder(keys, { id, x, y, width, height, rotation, fill, ...parseLayerProperties(value), kind }));
 		}
 	}
 	if (value.kind === 'path' && Object.keys(value).every(key => simplePathKeys.has(key))) {
@@ -761,8 +780,9 @@ function parseShape(value: unknown, ids: Set<string>, readObject?: (id: unknown)
 			...(value.commentsResolved ? { commentsResolved: true } : {}),
 		};
 	}
-	if (Object.keys(value).some(key => !keys.includes(key))) { throw new TypeError(localize('sessions.design.invalidShapeProperty', 'Invalid design shape property')); }
-	return shape;
+	const fields = Object.keys(value);
+	if (fields.some(key => !keys.includes(key))) { throw new TypeError(localize('sessions.design.invalidShapeProperty', 'Invalid design shape property')); }
+	return shape.kind === 'path' ? shape : inFileOrder(fields, shape);
 }
 
 function parseLayerProperties(value: Record<string, unknown>): Partial<CanvasShapeGeometry> {

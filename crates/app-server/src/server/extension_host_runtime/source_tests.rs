@@ -465,6 +465,33 @@ fn speech_activation_uses_only_its_declared_provider_owner() {
 }
 
 #[test]
+fn media_jobs_receive_the_profile_hosts_temporary_root_and_packaged_codec_only() {
+    let product = super::super::product::fixture("media-processing");
+    let deployment = super::product_data_channel_deployment(
+        &product,
+        "ash.media-processing",
+        "ash-media-processing",
+        &["media.motion.v1", "media.still.v1"],
+    )
+    .unwrap();
+    let environment = deployment.command.environment();
+    let key = if cfg!(windows) { "TMP" } else { "TMPDIR" };
+    assert_eq!(environment.len(), 2);
+    assert_eq!(
+        environment[std::ffi::OsStr::new(key)],
+        std::env::temp_dir().into_os_string()
+    );
+    assert_eq!(
+        environment[std::ffi::OsStr::new("ASH_MEDIA_FFMPEG")],
+        product
+            .runtime
+            .join("bin")
+            .join(format!("ffmpeg{}", std::env::consts::EXE_SUFFIX))
+            .into_os_string()
+    );
+}
+
+#[test]
 fn debug_workflow_deployments_use_public_capabilities_and_separate_authority() {
     let javascript = super::product_debug_workflow_deployment(
         &super::super::product::fixture("debug-javascript"),

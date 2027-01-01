@@ -7,7 +7,7 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import type { ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import { CanvasStartPicker } from '../../canvasEditor/browser/canvasStartPicker.js';
-import { renderCanvasShape } from '../../canvas/browser/rendering/canvasSvgRenderer.js';
+import { renderCanvasShape } from '../../canvas/browser/rendering/svg/canvasSvgRenderer.js';
 import { CanvasTool } from '../../canvasEditor/common/canvasEditorModes.js';
 import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import type { CanvasTextProperties } from '../../canvas/common/model/canvasText.js';

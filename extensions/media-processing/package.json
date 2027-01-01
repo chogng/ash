@@ -21,10 +21,12 @@
     "kind": "rust",
     "entrypoint": "ash-media-processing",
     "capabilities": [
-      "media.motion.v1"
+      "media.motion.v1",
+      "media.still.v1"
     ]
   },
   "activationEvents": [
-    "onCapability:media.motion.v1"
+    "onCapability:media.motion.v1",
+    "onCapability:media.still.v1"
   ]
 }

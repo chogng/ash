@@ -5,7 +5,8 @@ import { cpus } from 'node:os';
 import { chromium } from '@playwright/test';
 import { build } from 'esbuild';
 
-const live = process.argv.includes('--live');
+const still = process.argv.includes('--still');
+const live = still || process.argv.includes('--live');
 execFileSync(process.execPath, ['build/python.ts', '-B', '-c',
 	'from build.browser_wasm import CANVAS, CANVAS_GEOMETRY, CANVAS_RENDER, prepare; prepare(CANVAS); prepare(CANVAS_GEOMETRY)' + (live ? '; prepare(CANVAS_RENDER)' : '')], { stdio: 'inherit' });
 const wasm = readFileSync('.build/canvas/web/ash_canvas_bg.wasm');
@@ -16,14 +17,17 @@ const bindings = process.argv.includes('--bindings');
 const prefetch = process.argv.includes('--prefetch');
 const ranges = prefetch || process.argv.includes('--ranges');
 const complex = ranges || bindings || process.argv.includes('--complex');
-const board = complex || packages || process.argv.includes('--board');
-const hasBoard = existsSync('src/ash/sessions/contrib/canvas/browser/rendering/canvasBoard.ts');
+const restart = process.argv.includes('--restart');
+const board = restart || complex || packages || process.argv.includes('--board');
+const hasBoard = existsSync('src/ash/sessions/contrib/canvas/browser/rendering/live/canvasBoard.ts');
 const pipeline = process.argv.includes('--pipeline');
 const bundle = await build({
+	plugins: restart ? [(await import('./restart.mjs')).cacheControl()] : [],
 	define: {
+		RESTART_CONTROL: String(restart),
 		HAS_BOARD: String(hasBoard),
-		HAS_PACKAGE: String(existsSync('src/ash/sessions/contrib/canvas/common/model/canvasPackage.ts')),
-		HAS_CACHE: String(existsSync('src/ash/sessions/contrib/canvas/browser/canvasDocumentCache.ts')),
+		HAS_PACKAGE: String(existsSync('src/ash/sessions/contrib/canvas/common/storage/canvasPackage.ts')),
+		HAS_CACHE: String(existsSync('src/ash/sessions/contrib/canvas/browser/storage/canvasDocumentCache.ts')),
 	},
 	entryPoints: [live ? 'test/benchmarks/canvas/live.mjs' : board ? 'test/benchmarks/canvas/board.mjs' : pipeline ? 'test/benchmarks/canvas/open.mjs' : 'test/benchmarks/canvas/page.mjs'],
 	bundle: true, format: 'esm', platform: 'browser', write: false,
@@ -40,24 +44,33 @@ try {
 		['/ash_canvas_bg.wasm.gz.bin', ['application/octet-stream', coreAsset]],
 		['/ash_canvas_geometry_bg.wasm.gz.bin', ['application/octet-stream', geometryAsset]],
 	]);
-	if (live) assets.set('/ash_canvas_render_bg.wasm', ['application/wasm', readFileSync('.build/canvas-render/web/ash_canvas_render_bg.wasm')]);
+	if (live) assets.set('/ash_canvas_render_bg.wasm.gz.bin', ['application/octet-stream', readFileSync('.build/canvas-render/web/ash_canvas_render_bg.wasm.gz.bin')]);
 	if (packages) {
 		const video = execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=24:duration=3',
 			'-an', '-c:v', 'libvpx', '-threads', '1', '-deadline', 'realtime', '-b:v', '3M', '-fflags', '+bitexact', '-flags:v', '+bitexact', '-f', 'webm', 'pipe:1'], { maxBuffer: 8 * 1024 * 1024 });
 		assets.set('/fixture.webm', ['video/webm', video]);
 	}
 	if (baseline) assets.set('/baseline.js', ['text/javascript', baseline]);
-	await page.route('**/*', route => {
-		const asset = assets.get(new URL(route.request().url()).pathname);
-		return asset ? route.fulfill({ contentType: asset[0], body: asset[1], headers: { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' } }) : route.abort();
-	});
-	await page.goto('http://localhost/');
+	const serve = async page => {
+		await page.route('**/*', route => {
+			const asset = assets.get(new URL(route.request().url()).pathname);
+			return asset ? route.fulfill({ contentType: asset[0], body: asset[1], headers: { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' } }) : route.abort();
+		});
+		await page.goto('http://localhost/');
+	};
+	if (!restart) await serve(page);
 	const smoke = process.argv.includes('--smoke');
 	const saved = process.argv.includes('--saved');
 	console.log({ cpu: cpus()[0].model, chromium: browser.version(), wasmBytes: wasm.length, packagedCore: coreAsset.length, onDemand: geometryAsset.length, baseline: historical?.baseline });
-	if (live) {
+	if (restart) {
+		const { measureRestarts } = await import('./restart.mjs');
+		await measureRestarts(serve, smoke ? 1 : 9);
+	} else if (still) {
+		const result = await page.evaluate(async rounds => (await import('/page.js')).measureStill(rounds), smoke ? 1 : 7);
+		console.log('WEBSTILL', JSON.stringify(result));
+	} else if (live) {
 		console.log(await page.evaluate(async () => (await import('/page.js')).verifyLive()));
-		console.table(await page.evaluate(async rounds => (await import('/page.js')).measureLive(rounds), smoke ? 3 : 30));
+		console.table(await page.evaluate(async rounds => (await import('/page.js')).measureLive(rounds), smoke ? 3 : 100));
 	} else if (process.argv.includes('--gesture')) {
 		console.table(await page.evaluate(async rounds => (await import('/page.js')).compareGesture(rounds), smoke ? 1 : 9));
 	} else if (ranges) {

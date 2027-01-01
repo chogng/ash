@@ -2,37 +2,42 @@ import { localize } from '../../../../../nls.js';
 import type { ArtifactCanvasEdit } from '../../../../../platform/agentHost/common/appServerApi.js';
 import type { CanvasKind } from '../canvasKinds.js';
 import { canvasInput, canvasRuntime, type CanvasStore } from '../engine/canvasRuntime.js';
-import { documentFromShapes, readCanvasPlan, type CanvasAsset, type CanvasDocument, type CanvasShape } from '../model/canvasDocument.js';
-import type { CanvasTextShape } from '../model/canvasText.js';
-import { resolveCanvasResources, type CanvasResources } from '../model/canvasResources.js';
+import { readCanvasPlan, type CanvasAsset, type CanvasDocument } from '../model/canvasDocument.js';
+import type { CanvasTextMeasurer } from '../model/canvasText.js';
+import type { CanvasResources } from '../model/canvasResources.js';
 
-/** Project dependent layers into the same revision as the text edit that changed them. */
-export type CanvasTextResolver = (shapes: readonly CanvasShape[], didChange: (shape: CanvasTextShape) => boolean) => readonly CanvasShape[];
+/** Both editor and tool proposals use the same measurement and projection callbacks. */
+export function canvasTransactionHost(current: CanvasDocument | undefined, measure?: CanvasTextMeasurer): Parameters<CanvasStore['prepareTools']>[5] {
+	return {
+		project: input => readCanvasPlan(JSON.parse(input), current),
+		text(input, width, height, auto, wrap) {
+			if (!measure) return Float64Array.of(width, height);
+			const shape = { ...JSON.parse(input), width, height, ...(wrap && { textAutoResize: 'height' }) };
+			const size = measure(shape, auto ? undefined : width);
+			return Float64Array.of(size.width, size.height);
+		},
+	};
+}
 
-/** Preflight the complete tool batch without publishing or modifying the working copy. */
-export function canvasEdits(kind: CanvasKind, source: string | { writer: CanvasStore; base: string; resources?: CanvasResources; }, edits: readonly ArtifactCanvasEdit[], images?: ReadonlyMap<string, CanvasAsset>, resolveTextChanges?: CanvasTextResolver): CanvasDocument {
-	let result: string;
+/** A draft has no live projection. It uses the same preflight as a working copy. */
+export function canvasEdits(kind: CanvasKind, manifest: string, edits: readonly ArtifactCanvasEdit[], images?: ReadonlyMap<string, CanvasAsset>, measure?: CanvasTextMeasurer): CanvasDocument {
+	using writer = canvasRuntime().CanvasStore.openDraft(manifest);
+	using draft = prepareCanvasEdits(kind, { writer, base: writer.version, measure }, edits, images);
+	return draft.projection;
+}
+
+/** Keep the checked Rust root private until archival, permissions and version checks succeed. */
+export function prepareCanvasEdits(kind: CanvasKind, source: { writer: CanvasStore; base: string; resources?: CanvasResources; measure?: CanvasTextMeasurer; }, edits: readonly ArtifactCanvasEdit[], images?: ReadonlyMap<string, CanvasAsset>) {
+	const { writer, base, resources, measure } = source;
+	const current: CanvasDocument | undefined = writer.projection(0);
 	try {
-		const batch = canvasInput(edits), assets = canvasInput(Object.fromEntries(images ?? []));
-		result = typeof source === 'string' ? canvasRuntime().planCanvasTools(kind, source, batch, assets)
-			: source.writer.planTools(source.base, kind, batch, assets, source.resources && canvasInput(source.resources));
+		return writer.prepareTools(base, kind, canvasInput(edits), canvasInput(Object.fromEntries(images ?? [])), resources && canvasInput(resources), canvasTransactionHost(current, measure));
 	} catch (error) {
 		const failure = error instanceof Error && /^edit\[(\d+)\]\.(\w+)$/.exec(error.message);
 		if (!failure) throw error;
 		const edit = edits[Number(failure[1])];
 		throw new Error(toolError(failure[2], edit), { cause: error });
 	}
-	// Validate feature payloads with the same reader as a reopen, before any host I/O.
-	const next = readCanvasPlan(JSON.parse(result), typeof source === 'string' ? undefined : source.writer.projection(0));
-	// Live edits use the previous model projection. A new draft only has its initial batch.
-	if (typeof source !== 'string') return next;
-	let shapes = next.shapes;
-	if (resolveTextChanges) {
-		const changed = new Set(edits.flatMap(edit => edit.type === 'update' && edit.fields.text != null ? [edit.id] : []));
-		if (changed.size) shapes = resolveTextChanges(shapes, shape => changed.has(shape.id));
-	}
-	if (edits.some(edit => edit.type === 'bindDesign')) shapes = resolveCanvasResources(shapes, next.resources);
-	return shapes === next.shapes ? next : documentFromShapes(shapes, next, next.assets);
 }
 
 function toolError(reason: string, edit: ArtifactCanvasEdit): string {

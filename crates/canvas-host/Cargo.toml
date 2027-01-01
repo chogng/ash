@@ -1,0 +1,27 @@
+[package]
+name = "ash-canvas-host"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+ash-canvas = { path = "../canvas" }
+ash-canvas-geometry = { path = "../canvas-geometry" }
+ash-canvas-render = { path = "../canvas-render" }
+cap-fs-ext.workspace = true
+cap-std.workspace = true
+hex.workspace = true
+image = { workspace = true, features = ["png", "jpeg", "webp"] }
+serde.workspace = true
+serde_json = { workspace = true, features = ["preserve_order"] }
+sha2.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

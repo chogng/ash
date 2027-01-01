@@ -5,6 +5,32 @@ PNG actions in Properties and on cards. The Motion contribution selects the film
 scene, playhead and referenced media. It retains the working copy, progress UI and
 destination. Media Processing has no editor commands or file picker.
 
+## Native stills
+
+The desktop [still service](../../src/ash/platform/media/browser/stillProcessingService.ts)
+activates `media.still.v1` for [static canvas exports](../../docs/design/export.md#static-canvas-exports).
+The service shares the chunk protocol with Motion. Each capability has a
+separate job table. A job belongs to an activation generation and process
+incarnation. Its private temporary directory lives under the system temporary
+root supplied by the product host. The host also supplies the packaged FFmpeg
+executable. Arbitrary paths, document handles and editor state stay out of
+the request.
+
+[Still jobs](src/still.rs) accept a resolved drawing in view coordinates with
+explicit output dimensions, background and image references. The extension
+checks every uploaded digest, resolves the exact set of version IDs, handles
+EXIF orientation and draws with the same [native pixel operations](../../crates/canvas-render/src/still.rs)
+as a background canvas task. PNG preserves alpha. JPEG composites over white.
+For a video poster the request carries a single video digest and target size.
+The first frame comes from the bundled decoder. The browser reads duration,
+retains the local path for large clips and can extract a poster without the
+desktop extension.
+
+The host polls for progress, reads the result in order and releases it even
+after cancellation. A still poll waits up to 80 ms for completion without
+locking other jobs. Requests after an extension restart cannot resume a
+previous upload or consume its output.
+
 ## Native desktop export
 
 The [desktop adapter](../../src/ash/sessions/contrib/motion/electron-browser/nativeMotionExportService.ts)

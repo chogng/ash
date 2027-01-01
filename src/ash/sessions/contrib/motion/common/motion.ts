@@ -1,5 +1,5 @@
 import { WeakCachedFunction } from '../../../../base/common/cache.js';
-import { flattenCanvasShapes } from '../../canvas/common/model/canvasShapes.js';
+import { animatedCanvasLayers } from '../../canvas/common/model/canvasShapes.js';
 import { canvasRuntime } from '../../canvas/common/engine/canvasRuntime.js';
 import type { CanvasAsset, CanvasKeyframe, CanvasSceneTiming, CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 
@@ -25,7 +25,7 @@ export class MotionTracks {
 	readonly animated: boolean;
 	readonly looping: boolean;
 
-	constructor(readonly roots: readonly CanvasShape[], layers = flattenCanvasShapes(roots)) {
+	constructor(readonly roots: readonly CanvasShape[], layers = animatedCanvasLayers(roots)) {
 		try {
 			for (const { motion } of layers) {
 				if (motion) this.tracks.add(motionKeys.get(motion.keyframes), motion.duration, motion.loop);

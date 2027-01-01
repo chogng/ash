@@ -34,6 +34,27 @@ test('Editing updates retain artwork and omit only the active text editor', () =
 	assert.ok(painted.edits[0].children?.[0].shape);
 });
 
+test('A single placement addresses visible sibling slots and rejects concurrent changes', () => {
+	const hidden = { ...box, id: 'hidden', visible: false };
+	const last = { ...box, id: 'last' };
+	const page = { ...frame, children: [box, hidden, group, last] };
+	const first = projectCanvasEdits([hidden, box, page, last]);
+	assert.equal(first.placement, undefined);
+	const moved = { ...group.children[0], x: 55, rotation: 23 };
+	const changed = { ...group, children: [moved] };
+	const next = { ...page, children: [box, hidden, changed, last] };
+	const project = (shapes: readonly CanvasShape[]) => projectCanvasEdits(shapes, first.nodes).placement;
+	assert.deepEqual(project([hidden, box, next, last]), { slots: [1, 1, 0], shape: moved });
+	assert.deepEqual(project([{ ...box, y: 10 }, page, last])?.slots, [0]);
+	assert.equal(project([box, next]), undefined);
+	assert.equal(project([box, { ...next, children: [box, changed] }, last]), undefined);
+	assert.equal(project([page, box, last]), undefined);
+	assert.equal(project([box, { ...next, x: 7 }, last]), undefined);
+	assert.equal(project([box, next, { ...last, y: 3 }]), undefined);
+	assert.equal(project([{ ...box, fill: '#004455' }, next, last]), undefined);
+	assert.equal(project([box, page, last]), undefined);
+});
+
 test('Leaf drag projections retain untouched siblings and revert without a stale scene translation', () => {
 	using scene = new WasmCanvasScene();
 	const roots = [box, frame];

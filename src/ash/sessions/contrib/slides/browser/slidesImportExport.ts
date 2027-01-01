@@ -1,3 +1,4 @@
+import { loadCanvasRuntime } from '../../canvas/common/engine/canvasRuntime.js';
 import type { PowerPointPages, PptxElement, PptxPage, PptxPicture } from '../../../../../../extensions/office/common/api.js';
 import { slideCurves } from './slideCurves.js';
 import { slideCover } from '../common/slideCover.js';
@@ -15,12 +16,13 @@ import { resourceFileName } from '../../../../workbench/browser/download.js';
 import { isArtifactWebLink } from '../../artifact/common/artifactWebLink.js';
 import { IAssetLibraryService, readAssetImage, type SavedFile } from '../../assets/browser/assetLibraryService.js';
 import { openCanvasDocument } from '../../canvasEditor/browser/canvasEditorCommands.js';
-import type { CanvasExportTarget } from '../../canvas/browser/export/canvasExport.js';
-import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/canvasWorkingCopyService.js';
+import type { CanvasExportTarget } from '../../canvasEditor/browser/export/canvasExport.js';
+import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/workingCopy/canvasWorkingCopyService.js';
 import { createCanvasAssetVersion, CanvasMediaPreview, videoPoster } from '../../canvas/browser/rendering/canvasMedia.js';
 import { canvasExportBounds } from '../../canvas/browser/rendering/canvasRenderBounds.js';
-import { renderCanvasThumbnail } from '../../canvas/browser/rendering/canvasRaster.js';
-import { renderCanvasSnapshot } from '../../canvas/browser/export/canvasBitmapExport.js';
+import { IStillProcessingService } from '../../../../platform/media/common/stillProcessing.js';
+import { renderCanvasThumbnail } from '../../canvas/browser/rendering/still/canvasRaster.js';
+import { generateCanvasSnapshot, renderCanvasSnapshot } from '../../canvas/browser/export/canvasBitmapExport.js';
 import { ensureCanvasVectorGeometry } from '../../canvas/browser/rendering/canvasVectorGeometry.js';
 import { documentFromShapes, type CanvasAsset, type CanvasDocument, type CanvasShape, type CanvasVideoSource } from '../../canvas/common/model/canvasDocument.js';
 import { canvasObjectLink, canvasLinkFrames, resolveCanvasPage } from '../../canvas/common/model/canvasInteractions.js';
@@ -35,7 +37,9 @@ import { drawAnimations, drawGeometry, drawText, gradient, powerPointAnimations,
 
 const invalid = (): never => { throw new TypeError('Invalid PowerPoint presentation'); };
 
-async function mapPresentation({ width, height, slides, pageCount, readMedia }: PowerPointPages, signal: AbortSignal, indices: readonly number[], preview = false) {
+async function mapPresentation({ width, height, slides, pageCount, readMedia }: PowerPointPages, signal: AbortSignal, indices: readonly number[], preview = false, native?: IStillProcessingService) {
+	await loadCanvasRuntime();
+	signal.throwIfAborted();
 	const frames: CanvasShape[] = [];
 	const assets = new Map<string, CanvasAsset>();
 	const media = new Map<string, Uint8Array>();
@@ -53,7 +57,7 @@ async function mapPresentation({ width, height, slides, pageCount, readMedia }: 
 			const clip = await readMedia(id);
 			if (clip) {
 				if (!image) {
-					const poster = await videoPoster(mainWindow.document, clip, mediaType, signal).catch(() => undefined);
+					const poster = await videoPoster(mainWindow.document, clip, mediaType, signal, native).catch(() => { signal.throwIfAborted(); return undefined; });
 					if (poster) {
 						bytes = poster.poster;
 						image = await readAssetImage(bytes);
@@ -165,7 +169,7 @@ class PresentationPageReader extends Disposable {
 	}
 
 	async read(indices: readonly number[], signal: AbortSignal) {
-		const deck = await mapPresentation(await this.reader.read(indices, signal), signal, indices);
+		const deck = await mapPresentation(await this.reader.read(indices, signal), signal, indices, false, this.services.getOptional(IStillProcessingService));
 		if (deck.partial && !this.warned && !signal.aborted) {
 			this.warned = true;
 			this.services.get(INotificationService).warn(localize('sessions.artifacts.slides.partialImport', 'Some objects or effects may look different or be missing. The original PowerPoint file is in Assets.'));
@@ -260,10 +264,9 @@ export async function exportPresentation(copy: CanvasExportTarget, extension: Sl
 			const pages = [];
 			for (const slide of slides) {
 				const scene = { ...snapshot, shapes: [slide] };
-				const image = await renderCanvasSnapshot(mainWindow.document, scene, copy.getEmbeddedImageSources(scene), {
-					type: extension === 'png' ? 'image/png' : 'image/jpeg', signal,
-				});
-				if (extension === 'png') return image.bytes;
+				const images = () => copy.getEmbeddedImageSources(scene);
+				if (extension === 'png') return (await generateCanvasSnapshot(mainWindow.document, scene, images, { native: copy, signal, report })).data;
+				const image = await renderCanvasSnapshot(mainWindow.document, scene, images, { type: 'image/jpeg', signal, native: copy });
 				// PDF page dimensions are points. The raster resolution is independent of page size.
 				pages.push({ width: slide.width * 72 / 96, height: slide.height * 72 / 96, bytes: image.bytes, pixelWidth: image.width, pixelHeight: image.height });
 				report(pages.length / slides.length);
@@ -439,7 +442,7 @@ async function powerPointPage(copy: CanvasExportTarget, snapshot: CanvasDocument
 		}
 		// Flatten only this layer, including its stroke and effect extents, at its original stacking position.
 		const scene = { ...snapshot, shapes: [shape] };
-		const { bytes, bounds } = await renderCanvasSnapshot(mainWindow.document, scene, images, { transparent: true, signal });
+		const { bytes, bounds } = await renderCanvasSnapshot(mainWindow.document, scene, images, { transparent: true, signal, native: copy });
 		layers.push({ kind: 'image', source: imageDataUrl(bytes, 'image/png'), box: { ...position(bounds), altText: shape.name } });
 	}
 

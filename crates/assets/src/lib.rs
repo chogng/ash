@@ -11,6 +11,9 @@ use std::sync::Mutex;
 use std::time::Duration;
 use std::time::Instant;
 
+#[cfg(test)]
+mod tests;
+
 pub const MAX_ASSET_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_CHUNK_BYTES: usize = 192 * 1024;
 const MAX_UPLOAD_BYTES: usize = 64 * 1024 * 1024;
@@ -223,31 +226,7 @@ impl Assets {
                 .expect("the complete upload is held under the same lock")
         };
         let (version, bytes) = tokio::task::spawn_blocking(move || {
-            let format = ash_utils_image::detect_image_format(&upload.bytes)
-                .ok_or(AssetError::InvalidImage)?;
-            let media_type = match format {
-                ash_utils_image::SupportedImageFormat::Png => ImageType::Png,
-                ash_utils_image::SupportedImageFormat::Jpeg => ImageType::Jpeg,
-                ash_utils_image::SupportedImageFormat::WebP => ImageType::Webp,
-                ash_utils_image::SupportedImageFormat::Gif => return Err(AssetError::InvalidImage),
-            };
-            let mut reader = ImageReader::new(Cursor::new(&upload.bytes))
-                .with_guessed_format()
-                .map_err(|_| AssetError::InvalidImage)?;
-            let mut limits = image::Limits::default();
-            limits.max_image_width = Some(32768);
-            limits.max_image_height = Some(32768);
-            limits.max_alloc = Some(256 * 1024 * 1024);
-            reader.limits(limits);
-            let mut decoder = reader
-                .into_decoder()
-                .map_err(|_| AssetError::InvalidImage)?;
-            let orientation = decoder
-                .orientation()
-                .map_err(|_| AssetError::InvalidImage)?;
-            let mut decoded =
-                image::DynamicImage::from_decoder(decoder).map_err(|_| AssetError::InvalidImage)?;
-            decoded.apply_orientation(orientation);
+            let (media_type, decoded) = decode_image(&upload.bytes)?;
             let version = AssetVersion {
                 asset_id: upload.request.asset_id,
                 version_id: upload.request.version_id,
@@ -337,6 +316,38 @@ impl Assets {
         }
         self.store.read(asset_id, version_id, offset, length).await
     }
+}
+
+/// Validate and orient selected image bytes without publishing a library entry.
+pub fn decode_image(bytes: &[u8]) -> Result<(ImageType, image::DynamicImage), AssetError> {
+    if bytes.is_empty() || bytes.len() > MAX_ASSET_BYTES {
+        return Err(AssetError::InvalidImage);
+    }
+    let format = ash_utils_image::detect_image_format(bytes).ok_or(AssetError::InvalidImage)?;
+    let media_type = match format {
+        ash_utils_image::SupportedImageFormat::Png => ImageType::Png,
+        ash_utils_image::SupportedImageFormat::Jpeg => ImageType::Jpeg,
+        ash_utils_image::SupportedImageFormat::WebP => ImageType::Webp,
+        ash_utils_image::SupportedImageFormat::Gif => return Err(AssetError::InvalidImage),
+    };
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|_| AssetError::InvalidImage)?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(32768);
+    limits.max_image_height = Some(32768);
+    limits.max_alloc = Some(256 * 1024 * 1024);
+    reader.limits(limits);
+    let mut decoder = reader
+        .into_decoder()
+        .map_err(|_| AssetError::InvalidImage)?;
+    let orientation = decoder
+        .orientation()
+        .map_err(|_| AssetError::InvalidImage)?;
+    let mut decoded =
+        image::DynamicImage::from_decoder(decoder).map_err(|_| AssetError::InvalidImage)?;
+    decoded.apply_orientation(orientation);
+    Ok((media_type, decoded))
 }
 
 fn validate_identity(asset: &str, version: &str) -> Result<(), AssetError> {

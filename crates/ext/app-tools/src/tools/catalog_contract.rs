@@ -129,4 +129,5 @@ declare_tools! {
     EditBoundData => ("edit_bound_data", Artifacts, "data_edit"),
     EditBoundSheet => ("edit_bound_sheet", Artifacts, "sheet_edit"),
     EditBoundCanvas => ("edit_bound_canvas", Artifacts, "canvas_edit"),
+    ExportBoundCanvas => ("export_bound_canvas", Artifacts, "canvas_export"),
 }

@@ -181,6 +181,31 @@ fn shutdown_wakes_every_clone_waiting_on_the_same_pipe() {
 }
 
 #[test]
+fn nested_endpoint_waits_preserve_the_callers_tokio_budget() {
+    let temporary = tempfile::tempdir().unwrap();
+    let listener = IpcListener::bind(temporary.path().join("idle.sock")).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        // A managed endpoint can wait for many maintenance ticks in one outer poll.
+        // Stop before an exhausted budget would strand its next synchronous timer.
+        for _ in 0..256 {
+            crate::wait_for_ipc_activity(Some(&listener), &[], &[], Duration::ZERO).unwrap();
+            assert_eq!(
+                listener.accept().unwrap_err().kind(),
+                std::io::ErrorKind::WouldBlock
+            );
+            assert!(tokio::task::coop::has_budget_remaining());
+        }
+        let _client = IpcStream::connect(temporary.path().join("idle.sock")).unwrap();
+        crate::wait_for_ipc_activity(Some(&listener), &[], &[], Duration::from_secs(1)).unwrap();
+        let _server = listener.accept().unwrap();
+    });
+}
+
+#[test]
 fn readiness_waits_remain_usable_after_a_timeout_and_listener_handoff() {
     let temporary = tempfile::tempdir().unwrap();
     let listener = IpcListener::bind(temporary.path().join("ready.sock")).unwrap();

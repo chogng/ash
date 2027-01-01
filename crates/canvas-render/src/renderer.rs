@@ -437,6 +437,11 @@ impl Renderer {
         &self.target
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn into_target(self) -> Pixmap {
+        self.target
+    }
+
     /// Return the device pixels to present, including any vacated by a seek.
     pub fn render(
         &mut self,

@@ -22,7 +22,7 @@ import { CanvasWorkspaceId } from '../../canvas/common/canvasKinds.js';
 import { CanvasEditorMode } from '../common/canvasEditorModes.js';
 import { CanvasFrameNavigator } from './canvasFrameNavigator.js';
 import { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
-import { CanvasWorkingCopy } from './canvasWorkingCopy.js';
+import { CanvasWorkingCopy } from './workingCopy/canvasWorkingCopy.js';
 import { getFocusedCanvasEditor, ICanvasEditorService } from './canvasEditorService.js';
 import { versionConflict, type ArtifactVersionTarget } from '../../artifact/browser/artifactVersionHistory.js';
 

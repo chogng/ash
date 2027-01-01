@@ -6,9 +6,8 @@ import { managedArtifactResource } from '../../artifact/common/artifactStorage.j
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { ArtifactAssetComposer } from './artifactAssetComposer.js';
 import { DesignSystemComposer, designSystemTarget } from './designSystemComposer.js';
-import { IDesignSystemContextService } from '../../canvasEditor/browser/designSystemContext.js';
-import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/canvasWorkingCopyService.js';
-import { artifactUnavailable } from '../../artifact/common/artifactDraftService.js';
+import { IDesignSystemContextService } from '../../designSystem/common/designSystem.js';
+import { draftChatTarget } from '../../artifact/common/artifactDraftService.js';
 import { IArtifactAssetContextService } from '../../assets/browser/artifactAssetContextService.js';
 import { assetDocumentId, IAssetLibraryService } from '../../assets/browser/assetLibraryService.js';
 import type { IChatToolGroup } from '../../../../workbench/contrib/chat/common/model/chatViewModel.js';
@@ -295,16 +294,8 @@ export class AshChatModel extends ChatWidgetModel {
 		const { creationKind, creationDocumentId: id } = selection.session;
 		if (!creationKind || !id) return undefined;
 
-		const canvases = (creationKind === 'design' || creationKind === 'slides') && this.ashServices?.getOptional(ICanvasWorkingCopyService);
-		if (canvases) {
-			const canvas = canvases.artifacts.get().get(id);
-			if (canvas?.kind === creationKind) return { instruction: '', resource: canvas.resource };
-			return {
-				instruction: '', ready: canvases.resolveArtifact(id).then(restored => {
-					if (restored?.kind !== creationKind) throw artifactUnavailable();
-				})
-			};
-		}
+		const target = this.ashServices && draftChatTarget(this.ashServices, creationKind, id);
+		if (target) return { instruction: '', ...target };
 		const profile = this.ashServices?.getOptional(IUserDataProfileService)?.currentProfile.location;
 		return { instruction: '', resource: managedArtifactResource(creationKind, id, profile) };
 	}

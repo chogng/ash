@@ -138,7 +138,7 @@ pub(super) fn built_in_deployments(
                 product,
                 "ash.media-processing",
                 "ash-media-processing",
-                &["media.motion.v1"],
+                &["media.motion.v1", "media.still.v1"],
             ),
             "markdown-language-features" => product_markdown_deployment(product),
             "debug-lldb" => product_lldb_deployment(product),
@@ -432,14 +432,20 @@ fn product_data_channel_deployment(
             directory,
             if id == "ash.media-processing" {
                 // A hot-reloaded extension still uses the serving package's signed codec.
-                BTreeMap::from([(
-                    "ASH_MEDIA_FFMPEG".into(),
-                    product
-                        .runtime
-                        .join("bin")
-                        .join(format!("ffmpeg{}", std::env::consts::EXE_SUFFIX))
-                        .into_os_string(),
-                )])
+                // The child has an empty environment. In particular, Windows
+                // otherwise resolves its temporary directory to the system root.
+                let temporary = if cfg!(windows) { "TMP" } else { "TMPDIR" };
+                BTreeMap::from([
+                    (temporary.into(), std::env::temp_dir().into_os_string()),
+                    (
+                        "ASH_MEDIA_FFMPEG".into(),
+                        product
+                            .runtime
+                            .join("bin")
+                            .join(format!("ffmpeg{}", std::env::consts::EXE_SUFFIX))
+                            .into_os_string(),
+                    ),
+                ])
             } else {
                 BTreeMap::new()
             },

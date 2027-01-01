@@ -41,6 +41,7 @@ pub(super) enum Kind {
     Rectangle,
     Ellipse,
     Path {
+        #[serde(deserialize_with = "crate::vector::read")]
         paths: Vec<artwork::Path>,
     },
     Text {

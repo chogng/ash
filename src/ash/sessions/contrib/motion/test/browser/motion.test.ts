@@ -7,7 +7,6 @@ import { DocumentCommands } from '../../../canvas/common/commands/documentComman
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../../canvas/common/model/canvasDocument.js';
 import { flattenCanvasShapes } from '../../../canvas/common/model/canvasShapes.js';
 import { CanvasModel } from '../../../canvas/common/model/canvasModel.js';
-import { resolveSceneCharts } from '../../common/motionChart.js';
 import { fillMotionScene, isMotionFrame, motionSizes, MotionTimeline, MotionTracks, sampleDesignMotion, type MotionFrame } from '../../common/motion.js';
 import { mediaStream, parseMotionPlan } from '../../browser/motionRender.js';
 import { MotionCommands } from '../../common/motionCommands.js';
@@ -87,7 +86,7 @@ test('Motion applies palettes in one undo and skips a layout change that would m
 });
 
 test('Motion links chart values across editable scenes, tool edits, cuts, undo and reload', () => {
-	using model = new CanvasModel(undefined, undefined, { resolveTextChanges: resolveSceneCharts });
+	using model = new CanvasModel(CanvasWorkspaceId.Motion);
 	const commands = new DocumentCommands(model);
 	const edits = new MotionCommands(model, commands);
 	model.applyEdit(createMotionTemplate({ template: motionTemplates()[0], ratio: '16:9', seconds: 15 }));
@@ -130,7 +129,7 @@ test('Motion links chart values across editable scenes, tool edits, cuts, undo a
 	check(parseCanvasDocument(saved).shapes.filter(isMotionFrame), 24);
 	const second = frames().find(frame => frame.id === copy)!;
 	assert.notEqual(second.scene.chart?.headline, headline.id);
-	const next = canvasEdits('motion', saved, [{ type: 'update', id: second.scene.chart!.headline, fields: { text: '32%' } }], undefined, resolveSceneCharts);
+	const next = canvasEdits('motion', saved, [{ type: 'update', id: second.scene.chart!.headline, fields: { text: '32%' } }]);
 	check(next.shapes.filter(isMotionFrame), 32);
 	assert.throws(() => parseCanvasDocument(saved.replace(/"primary":\s*2/, '"primary":99')));
 });
@@ -246,7 +245,7 @@ test('Motion saves and restores a film in its own workspace mode', () => {
 test('Canvas tools create, retime and reorder only Motion root frames with valid intervals', () => {
 	const id = generateUuid();
 	const second = shot();
-	const base = serializeCanvasDocument(documentFromShapes([second]));
+	const base = serializeCanvasDocument({ ...documentFromShapes([second]), mode: CanvasWorkspaceId.Motion });
 	const next = canvasEdits('motion', base, [
 		{ type: 'add', id, shape: { kind: 'frame', bounds: { x: 1300, y: 0, width: 1280, height: 720 }, fill: '#ffffff', clip: true } },
 		{ type: 'scene', id, name: 'Opening', duration: 2000, position: 1, caption: 'Hello' },

@@ -8,7 +8,7 @@ import {
 	decodeAppServerResponse,
 	decodeAppServerServerRequest,
 } from '../../../../../../.build/protocol/typescript/AppServerProtocolDecoder.js';
-import type { MethodResult } from '../../../../../../.build/protocol/typescript/index.js';
+import type { MethodResult, SessionCreateParams } from '../../../../../../.build/protocol/typescript/index.js';
 import { createTestModel } from './testAppServerProtocol.js';
 
 test('model catalog decodes effort descriptions and rejects unknown reasoning levels', () => {
@@ -157,7 +157,8 @@ test('Agent identity and replacement origins survive the generated RPC boundary'
 		},
 	};
 	assert.deepEqual(decodeAppServerResponse('agent/read', response), response);
-	assert.deepEqual(decodeAppServerRequestParams('session/create', { commandId: 'create', kind: 'code', title: 'Task', agentId: 'agent-1' }), { commandId: 'create', kind: 'code', title: 'Task', agentId: 'agent-1' });
+	const create = { commandId: 'create', access: 'workspace', title: 'Task', agentId: 'agent-1', agent: { type: 'default' }, executionTarget: null } satisfies SessionCreateParams;
+	assert.deepEqual(decodeAppServerRequestParams('session/create', create), create);
 	assert.throws(() => decodeAppServerRequestParams('agent/read', { agentId: '' }), AppServerProtocolDecodeError);
 });
 

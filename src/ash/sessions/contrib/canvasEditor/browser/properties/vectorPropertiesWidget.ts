@@ -14,8 +14,8 @@ import type { CanvasEndpoint } from '../../../canvas/common/model/canvasShapes.j
 import { moveCanvasPathNode, canvasNodeOffset, canvasPathEditingContours, canvasPathStrokeContours, fitCanvasPathBounds, withCanvasPathContours, type CanvasPath, canvasPathContours, canvasPathFillContours } from '../../../canvas/common/model/canvasVector.js';
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
-import { importCanvasOutlineFont, outlineCanvasText } from '../../../canvas/browser/rendering/canvasTextOutlines.js';
-import { clearCanvasTextMeasurements } from '../../../canvas/browser/rendering/canvasTextRendering.js';
+import { importCanvasOutlineFont, outlineCanvasText } from '../../../canvas/browser/rendering/text/canvasTextOutlines.js';
+import { clearCanvasTextMeasurements } from '../../../canvas/browser/rendering/text/canvasTextRendering.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { canvasBooleanOperations, canvasVectorFlatten, canvasVectorOutline } from '../canvasEditorActions.js';
 

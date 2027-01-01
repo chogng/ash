@@ -316,6 +316,9 @@ fn product_registration_owns_views_and_obeys_profile_policy() {
     assert!(plan.matches(&super::source::ActivationEvent::Capability(
         "media.motion.v1".into()
     )));
+    assert!(plan.matches(&super::source::ActivationEvent::Capability(
+        "media.still.v1".into()
+    )));
     assert!(!plan.matches(&super::source::ActivationEvent::Capability(
         "media.mp4.v1".into()
     )));

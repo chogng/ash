@@ -1,3 +1,7 @@
+import { basename } from '../../../../base/common/resources.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
+import { ICanvasGrants } from '../../../../platform/artifactCatalog/common/canvasGrants.js';
+import { serializeCanvasDocument } from '../../canvas/common/model/canvasDocument.js';
 import { localize } from '../../../../nls.js';
 import type { ArtifactCaller, DesignSystemOperation } from '../../../../platform/agentHost/common/appServerApi.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -5,10 +9,10 @@ import { IStorageService } from '../../../../platform/storage/common/storage.js'
 import { getThreadArtifactBindings } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import type { IDesignSystemTools } from '../../../services/artifact/common/artifactHost.js';
 import { artifactUnavailable, mismatchedEdit } from '../../artifact/common/artifactDraftService.js';
-import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/canvasWorkingCopyService.js';
-import { IDesignSystemContextService } from '../../canvasEditor/browser/designSystemContext.js';
+import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/workingCopy/canvasWorkingCopyService.js';
+import { IDesignSystemContextService } from '../../designSystem/common/designSystem.js';
 import type { CanvasLibrary, CanvasResources } from '../../canvas/common/model/canvasResources.js';
-import { designShadowValues, designVariableReader } from '../../canvas/common/model/canvasDesignTokens.js';
+import { designShadowValues, designVariableReader } from '../../designSystem/common/designTokens.js';
 import { reviewDesignSystem } from './designSystemReview.js';
 
 /** Page by definition, never by serialized bytes. A page stays within one system so equal names cannot be confused. */
@@ -88,6 +92,22 @@ export class DesignSystemTools implements IDesignSystemTools {
 			signal.throwIfAborted();
 			if (!saved) return { status: 'declined' };
 			if (!isCurrent()) throw artifactUnavailable();
+			const grants = this.services.getOptional(ICanvasGrants);
+			if (grants?.available && binding?.resource.scheme === 'ash-artifacts' && caller.artifact.type === 'bound') {
+				const { document, ...metadata } = saved.library;
+				const { kind, bindingId } = caller.artifact;
+				const { sessionId, threadId, turnId } = caller;
+				const grantId = generateUuid();
+				await grants.update({
+					type: 'design', grantId, turnId,
+					target: { kind, bindingId, sessionId, threadId, documentId: basename(binding.resource) },
+					library: JSON.stringify({ ...metadata, document: JSON.parse(serializeCanvasDocument(document)) })
+				});
+				if (!isCurrent()) {
+					await grants.update({ type: 'revoke', grantId });
+					throw artifactUnavailable();
+				}
+			}
 			this.context.accept(caller, saved.library);
 			return { status: 'saved', id: saved.library.id, name: saved.library.name, version: saved.library.version };
 		}

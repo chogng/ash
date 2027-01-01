@@ -3,7 +3,7 @@ import { mock } from 'node:test';
 import { test } from 'mocha';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { AppServerFrameDecoder } from '../../browser/appServerFrameDecoder.js';
-import { appServerDecodeHandler, decodeAppServerFrame, readDecodedAppServerFrame, type AppServerDecodeContext } from '../../browser/appServerProtocolDecoding.js';
+import { appServerDecodeHandler, decodeAppServerFrame, readDecodedAppServerFrame, type AppServerDecodeContext } from '../../common/appServerProtocolDecoding.js';
 import { TestAppServerDecodePort } from '../common/testAppServerDecoder.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();

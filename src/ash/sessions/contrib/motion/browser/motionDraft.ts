@@ -1,3 +1,4 @@
+import { loadCanvasRuntime } from '../../canvas/common/engine/canvasRuntime.js';
 import { h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
@@ -17,8 +18,8 @@ import { discardUntitledArtifact } from '../../../../workbench/contrib/sessions/
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import type { ArtifactStarterDraft } from '../../artifact/browser/artifactSessionEntry.js';
 import { openCanvasDraft } from '../../canvasEditor/browser/canvasEditorCommands.js';
-import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
-import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/canvasWorkingCopyService.js';
+import type { CanvasWorkingCopy } from '../../canvasEditor/browser/workingCopy/canvasWorkingCopy.js';
+import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/workingCopy/canvasWorkingCopyService.js';
 import { MotionTimeline } from '../common/motion.js';
 import { createMotionTemplate, type MotionBrief } from '../common/motionTemplates.js';
 import { MotionStarter } from './motionStarter.js';
@@ -144,6 +145,7 @@ export class MotionDraft extends Disposable {
 
 	async openPreview(): Promise<void> {
 		if (this.restoring) await this.restoring;
+		if (!this.isDisposed) await loadCanvasRuntime();
 		if (this.isDisposed || this.previewVisible) return;
 		if (!this.preview || this.preview.isDisposed) {
 			this.attach(this.copies.createArtifactDocument('motion', []));

@@ -1,4 +1,3 @@
-import { NativeBoard } from '../../canvas/common/model/canvasNativeBoard.js';
 import { CanvasTool } from '../common/canvasEditorModes.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { shapeCommentThread, type CanvasCommentPin } from '../../canvas/common/model/canvasDocument.js';
@@ -35,7 +34,7 @@ export class CanvasComments extends Disposable {
 		this.view = this._register(new ArtifactComments(editor.domNode, {
 			title: () => workingCopy.name,
 			list: () => [
-				...(NativeBoard.get(workingCopy.model.value.shapes) ? [] : workingCopy.model.shapeEntries.flatMap((entry, index) => entry.shape.comments?.length ? [this.target(entry, index)] : [])),
+				...workingCopy.model.commentedLayers().map(({ entry, index }) => this.target(entry, index)),
 				...(workingCopy.model.value.commentPins ?? []).map(pin => this.pointTarget(pin)),
 			],
 			reveal: target => this.reveal(target.id),

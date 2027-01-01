@@ -1,15 +1,14 @@
-import type { CanvasExportTarget } from '../../canvas/browser/export/canvasExport.js';
+import type { CanvasExportTarget } from './export/canvasExport.js';
 import type { ArtifactExportFormat } from '../../artifact/browser/artifactExport.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import type { Constructor } from '../../../../platform/instantiation/common/descriptors.js';
 import type { CanvasWorkspace } from './canvasWorkspace.js';
 import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
-import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
+import type { CanvasWorkingCopy } from './workingCopy/canvasWorkingCopy.js';
 import { localize, type ILocalizedString } from '../../../../nls.js';
 import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import type { CanvasKind } from '../../canvas/common/canvasKinds.js';
-import type { CanvasTextResolver } from '../../canvas/common/commands/canvasEdits.js';
 import type { CanvasAsset, CanvasDocument, CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import type { canvasObjectLink } from '../../canvas/common/model/canvasInteractions.js';
 import type { CanvasHtmlLayout } from '../../canvas/browser/export/canvasHtmlRenderer.js';
@@ -43,7 +42,6 @@ export interface CanvasDocumentOptions {
 	readonly textStyles?: boolean;
 	/** Use the caller's approved design libraries when creating and editing a draft. */
 	readonly designSystems?: boolean;
-	readonly resolveTextChanges?: CanvasTextResolver;
 	/** Object hyperlinks are optional even when the workspace supports rich text. */
 	readonly editableObjectLink?: typeof canvasObjectLink;
 	/** Include overlays outside the canvas surface when they accept dropped assets. */

@@ -92,12 +92,22 @@ The ZIP root contains the following entries. No manual extraction is required.
 | `assets/<sha256>` | One copy of each referenced media payload, including video and poster bytes.                                                                       |
 
 Ash writes stored ZIP entries and uses ZIP64 when a size, offset or entry
-count exceeds the classic ZIP fields. Ash imposes no fixed archive byte or
-entry count limit. Available storage and the selected provider's transfer
-capabilities still apply. For example, the [App Server upload
-pool](../../crates/file-system/src/imports.rs) reserves up to 2 GiB across
-active uploads. Local disk writes do not use that pool. The native canvas
-block decoder checks document blocks separately.
+count exceeds the classic ZIP fields. A supported desktop host uses the
+[archive service](../../src/ash/platform/artifactCatalog/browser/artifactArchiveService.ts)
+for jobs of up to 1 GiB and 16,384 entries. The [Rust codec](../../crates/artifact-catalog/src/archive.rs)
+checks path uniqueness, local headers, overlap, CRCs and expansion limits.
+It receives entry names and bytes. File selection and artifact schema checks
+stay with the application. Jobs belong to the initiating connection. Results
+are read as bounded slices and released when the consumer finishes.
+
+A provider without the contract, an oversized input or a pack request with
+too many entries selects the streaming browser codec before upload. Once a
+job starts, an error or connection change stops the transfer. The native
+reader also rejects an oversized expanded directory. Available storage and
+the selected provider's transfer capabilities still apply. For example, the
+[App Server upload pool](../../crates/file-system/src/imports.rs) reserves up
+to 2 GiB across active uploads. Local disk writes do not use that pool.
+The native canvas block decoder checks document blocks separately.
 
 The reader indexes a directory in windows. It retains metadata for each
 entry and reads file contents on demand. The manifest and document blocks
@@ -129,15 +139,21 @@ size. PowerPoint uses transparent images only for artwork it cannot represent
 with editable layers.
 
 Each workspace chooses the format and the pages to include. The
-[image exporters](../../src/ash/sessions/contrib/canvas/browser/export/canvasImageFormats.ts)
-accept a document snapshot and its media. On desktop and web, the
+[image exporters](../../src/ash/sessions/contrib/canvasEditor/browser/export/canvasImageFormats.ts)
+accept a document snapshot and its media. The
 [bitmap exporter](../../src/ash/sessions/contrib/canvas/browser/export/canvasBitmapExport.ts)
-calls the [Rust renderer](../../crates/canvas-render/README.md#rendering-a-still)
-through WebAssembly. The browser encodes PNG or JPEG. Video layers use
-their saved posters. [SVG](../../src/ash/sessions/contrib/canvas/browser/export/canvasSvgExport.ts)
+uses the [Rust renderer](../../crates/canvas-render/README.md#rendering-a-still)
+for both the browser and the desktop. The browser draws and encodes small
+crops locally. For an output of at least 1,048,576 pixels or 256 visible
+layers, including those inside frames and groups, desktop hosts can send a resolved draw tree and pinned image
+versions to [Media Processing](../../extensions/media-processing/README.md#native-stills).
+This includes PNGs, PDF page images, flattened PowerPoint artwork and dense
+library previews. A browser or unavailable extension uses the WASM path.
+If the selected native job fails, the exporter releases it and reports
+the failure. Video layers use their saved posters. [SVG](../../src/ash/sessions/contrib/canvas/browser/export/canvasSvgExport.ts)
 and website exports keep vector geometry, selectable text and supported links.
 
-The [file exporter](../../src/ash/sessions/contrib/canvas/browser/export/canvasExport.ts)
+The [file exporter](../../src/ash/sessions/contrib/canvasEditor/browser/export/canvasExport.ts)
 handles destination selection, progress and writes. A host supplies the snapshot,
 a lifetime signal and a check for stale results. Rendering a snapshot in memory
 requires neither a file dialog nor an open editor.
@@ -249,11 +265,11 @@ flowchart TD
   implement only ordinary byte writes retain a bounded fallback.
 - Each canvas feature opts into the common codec with
   [registerCanvasSource](../../src/ash/sessions/contrib/canvasEditor/browser/canvasEditorCommands.ts).
-  [Canvas source](../../src/ash/sessions/contrib/canvas/browser/canvasSource.ts)
+  [Canvas source](../../src/ash/sessions/contrib/canvas/browser/storage/canvasSource.ts)
   encodes a complete snapshot and decodes validated parts.
-  [CanvasWorkingCopyService](../../src/ash/sessions/contrib/canvasEditor/browser/canvasWorkingCopyService.ts)
+  [CanvasWorkingCopyService](../../src/ash/sessions/contrib/canvasEditor/browser/workingCopy/canvasWorkingCopyService.ts)
   gives an import a new identity, saves it, then publishes its card.
-  [CanvasWorkingCopy](../../src/ash/sessions/contrib/canvasEditor/browser/canvasWorkingCopy.ts)
+  [CanvasWorkingCopy](../../src/ash/sessions/contrib/canvasEditor/browser/workingCopy/canvasWorkingCopy.ts)
   keeps automatic saves incremental. Recovery uses the same source writer as
   the [card and Properties actions](../../src/ash/sessions/contrib/canvasEditor/browser/controller/canvasFileActions.ts).
 

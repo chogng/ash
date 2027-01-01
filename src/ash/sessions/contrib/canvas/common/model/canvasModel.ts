@@ -1,12 +1,12 @@
 import { checkpointScene } from '../engine/wasmCanvasScene.js';
 import { resolveCanvasMode } from './canvasModes.js';
 import { NativeBoard } from './canvasNativeBoard.js';
-import { canvasBoardStart, isResolvedWindow, takeNativeRoot, type NativeSnapshot } from './canvasPackage.js';
+import { canvasBoardStart, isResolvedWindow, takeNativeRoot, type NativeSnapshot } from '../storage/canvasPackage.js';
 import { bufferedPath, samePathContours } from './canvasPathBuffer.js';
 import { structuralEquals } from '../../../../../base/common/equals.js';
 import { LRUCachedFunction } from '../../../../../base/common/cache.js';
 import type { ArtifactCanvasEdit } from '../../../../../platform/agentHost/common/appServerApi.js';
-import { canvasEdits, type CanvasTextResolver } from '../commands/canvasEdits.js';
+import { prepareCanvasEdits, canvasTransactionHost } from '../commands/canvasEdits.js';
 import { canvasInput, canvasRuntime, type CanvasScene, type CanvasSelectionState, type CanvasStore, type CanvasWrite } from '../engine/canvasRuntime.js';
 import { canvasTreeSome, canvasSelectionSlots, CanvasFrameSet, canvasSlotIndex, flattenCanvasShapes, CanvasShapeIndex, canvasSlots, mapCanvasShapes, mapCanvasSiblings, type ShapeEntry } from './canvasShapes.js';
 import type { CanvasTextMeasurer } from './canvasText.js';
@@ -14,7 +14,7 @@ import { isPagedCanvasMode, CanvasWorkspaceId, type CanvasKind } from '../canvas
 import { Emitter } from '../../../../../base/common/event.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { documentFromShapes, hasFixedCanvasLayout, canPackCanvasPath, snapshotCanvasValue, type CanvasAsset, type CanvasDocument, type CanvasPathNode, type CanvasShape } from './canvasDocument.js';
+import { documentFromShapes, snapshotDocument, hasFixedCanvasLayout, canPackCanvasPath, snapshotCanvasValue, type CanvasAsset, type CanvasDocument, type CanvasPathNode, type CanvasShape } from './canvasDocument.js';
 import { recordCanvasEdit, resolveCanvasComponents } from './components.js';
 import { emptyCanvasResources, getCanvasLibraryShapes, resolveCanvasResources, type CanvasResources } from './canvasResources.js';
 import { reconcileInteractionLinks } from './canvasInteractions.js';
@@ -175,7 +175,6 @@ export class CanvasModel extends Disposable {
 
 	constructor(mode: CanvasWorkspaceId = CanvasWorkspaceId.Design, public readonly measureText?: CanvasTextMeasurer, private readonly options: {
 		readonly checkWrite?: () => void;
-		readonly resolveTextChanges?: CanvasTextResolver;
 	} = {}) {
 		super();
 		this.document = documentFromShapes([], { documentId: generateUuid(), artifactId: generateUuid(), mode, createdAt: Date.now() });
@@ -193,6 +192,10 @@ export class CanvasModel extends Disposable {
 		NativeBoard.get(shapes) ?? CanvasFrameSet.get(shapes)?.index ?? new CanvasShapeIndex(canvasSlots(shapes)));
 
 	public get shapeEntries(): readonly ShapeEntry[] { return this.shapeIndex.get(this.document.shapes).entries; }
+	public commentedLayers(): { entry: ShapeEntry; index: number; }[] {
+		if (NativeBoard.get(this.document.shapes)) return [];
+		return this.shapeEntries.flatMap((entry, index) => entry.shape.comments?.length ? [{ entry, index }] : []);
+	}
 	public getShapeSlot(id: string): number | undefined {
 		return this.shapeIndex.get(this.document.shapes).byId.get(id);
 	}
@@ -634,24 +637,8 @@ export class CanvasModel extends Disposable {
 	}
 
 	public prepareToolEdit(base: string, kind: CanvasKind, edits: readonly ArtifactCanvasEdit[], images: ReadonlyMap<string, CanvasAsset>, resources = this.document.resources) {
-		const source = { writer: this.store, base, resources: resources === this.document.resources ? undefined : resources };
-		const next = canvasEdits(kind, source, edits, images);
-		// Reopening a tool candidate allocates new arrays. Preserve the identity used by
-		// recordEdits to distinguish an inherited override list from an explicit reset.
-		const restore = (shapes: readonly CanvasShape[], previous: readonly CanvasShape[]): readonly CanvasShape[] => mapCanvasSiblings(shapes, (shape, index) => {
-			const sibling = previous[index];
-			const old = sibling?.id === shape.id ? sibling : this.getShapeEntry(shape.id)?.shape;
-			if (old === shape) return shape;
-			if ('children' in shape) {
-				const children = restore(shape.children, old && 'children' in old ? old.children : []);
-				if (children !== shape.children) shape = { ...shape, children };
-			} else if (old && structuralEquals(old, shape)) return old;
-			if (!old || old.kind !== shape.kind) return shape;
-			return old.overrides && structuralEquals(old.overrides, shape.overrides) ? { ...shape, overrides: old.overrides } : shape;
-		});
-		const shapes = restore(next.shapes, this.document.shapes);
-		const assets = structuralEquals(this.document.assets, next.assets) ? this.document.assets : next.assets;
-		return this.prepareEdit(base, shapes, assets, resources);
+		const source = { writer: this.store, base, measure: this.measureText, resources: resources === this.document.resources ? undefined : resources };
+		return prepareCanvasEdits(kind, source, edits, images);
 	}
 
 	private prepareEdit(base: string, shapes: readonly CanvasShape[], assets: readonly CanvasAsset[], resources: CanvasResources | undefined): CanvasWrite {
@@ -669,30 +656,32 @@ export class CanvasModel extends Disposable {
 				return this.store.prepareLayers(base, canvasInput(layers), next);
 			}
 		}
-		const layers = this.options.resolveTextChanges?.(shapes, shape => {
-			const old = this.getShapeEntry(shape.id)?.shape;
-			return old?.kind === 'text' && old.text !== shape.text;
-		}) ?? shapes;
-		const source = resolveCanvasResources(this.recordEdits(layers), resources);
-		// Removing a wire target is derived cleanup, not an explicit instance override.
-		const resolved = reconcileInteractionLinks(this.resolveComponents(source, resources, this.document.shapes), this.document.shapes, this.store);
+		const literal = this.recordEdits(shapes);
+		// Page placeholders do not form a complete object table. Keep their
+		// derived layout local until the provider has resolved all pages.
+		const deferred = isPagedCanvasMode(this.document.mode) && literal.some(layer => layer.kind === 'frame' && layer.sourcePage !== undefined);
+		const resolved = deferred
+			? reconcileInteractionLinks(this.resolveComponents(resolveCanvasResources(literal, resources), resources, this.document.shapes), this.document.shapes, this.store)
+			: literal;
 		const { coverFrameId, resources: _previousResources, ...identity } = this.document;
-		const next = documentFromShapes(resolved, {
+		const next = (deferred ? documentFromShapes : snapshotDocument)(resolved, {
 			...identity,
 			...(coverFrameId && resolved.some(shape => shape.kind === 'frame' && shape.id === coverFrameId) ? { coverFrameId } : {}),
 			...(resources ? { resources } : {}),
 		}, assets);
-		return this.prepareChanges(base, next);
+		return this.prepareChanges(base, next, !deferred);
 	}
 
-	private prepareChanges(base: string, next: CanvasDocument): CanvasWrite {
+	private prepareChanges(base: string, next: CanvasDocument, resolve = false): CanvasWrite {
 		const { coverFrameId } = this.document;
 		const layers: object[] = [];
 		if (next.assets === this.document.assets && changedLayers(this.document.shapes, next.shapes, layers)) {
 			const delta = next.resources === this.document.resources && next.coverFrameId === coverFrameId ? layers : { header: { ...next, shapes: [] }, layers };
-			return this.store.prepareLayers(base, canvasInput(delta), next);
+			return resolve ? this.store.prepareEditor(base, canvasInput(delta), true, next, canvasTransactionHost(next, this.measureText))
+				: this.store.prepareLayers(base, canvasInput(delta), next);
 		}
-		return this.store.prepare(base, canvasInput(next), next);
+		return resolve ? this.store.prepareEditor(base, canvasInput(next), false, next, canvasTransactionHost(next, this.measureText))
+			: this.store.prepare(base, canvasInput(next), next);
 	}
 
 	public setCoverFrame(id: string): boolean {

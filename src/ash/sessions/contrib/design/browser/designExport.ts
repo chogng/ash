@@ -1,7 +1,7 @@
 import { localize } from '../../../../nls.js';
 import type { ArtifactExportFormat } from '../../artifact/browser/artifactExport.js';
-import { canvasPngExport, canvasSvgExport } from '../../canvas/browser/export/canvasImageFormats.js';
-import type { CanvasExportTarget } from '../../canvas/browser/export/canvasExport.js';
+import { canvasPngExport, canvasSvgExport } from '../../canvasEditor/browser/export/canvasImageFormats.js';
+import type { CanvasExportTarget } from '../../canvasEditor/browser/export/canvasExport.js';
 import { type CanvasPageLayout, renderCanvasPages } from '../../canvas/browser/export/canvasHtmlRenderer.js';
 import type { CanvasDocument } from '../../canvas/common/model/canvasDocument.js';
 import type { CanvasImageSource } from '../../canvas/browser/rendering/canvasMedia.js';

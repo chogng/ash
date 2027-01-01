@@ -1,12 +1,12 @@
 import { readSavedCanvas } from '../../../automation/canvas.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
-import { exportArtifactFormat, openArtifactExport } from '../../../automation/artifacts.js';
+import { exportArtifactFormat, openArtifactExport, startArtifactChat } from '../../../automation/artifacts.js';
 import { clickCanvasBackgroundMenu, openDesignWithProperties, inspectCanvasMenu, paintColor, paintPixel } from '../../../automation/design.js';
 import { mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { PlaywrightApplication } from '../../../automation/playwrightDriver.js';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { Workbench } from '../../../automation/workbench.js';
 import { expect, test } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
@@ -19,10 +19,43 @@ import { CanvasWorkspaceId } from '../../../../src/ash/sessions/contrib/canvas/c
 import { documentFromShapes, serializeCanvasDocument } from '../../../../src/ash/sessions/contrib/canvas/common/model/canvasDocument.js';
 import { createSlides } from '../../../../src/ash/sessions/test/browser/fixtures/artifactExampleShapes.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
+import { expandChatModelList } from './chatModelPicker.js';
 import { connectProfile } from './sessionProfileFixture.js';
+
+async function writeCanvasFixture(profile: string, mode: CanvasWorkspaceId.Slides | CanvasWorkspaceId.Design) {
+	const id = randomUUID();
+	const directory = join(artifactFilesRoot(URI.file(profile)).fsPath, mode, id);
+	await mkdir(directory, { recursive: true });
+	const document = documentFromShapes(mode === CanvasWorkspaceId.Slides ? createSlides() : [], { documentId: id, artifactId: randomUUID(), mode });
+	await writeFile(join(directory, 'manifest.json'), serializeCanvasDocument(document));
+	return id;
+}
+
+function artifactLink(root: string, type: 'canvas' | 'docs' | 'sheet', id: string) {
+	const workspace = getSingleFolderWorkspaceIdentifier(URI.file(root)).id;
+	const query = new URLSearchParams({ workspace, folder: URI.file(root).toString() });
+	return `ash://artifact/open/${type}/${id}?${query}`;
+}
+
+async function openBesideChat(application: PlaywrightApplication, link: string) {
+	if (!('windows' in application)) throw new Error('Expected Electron application');
+	await application.evaluate(({ app }, url) => { app.emit('open-url', { preventDefault() { } }, url); }, link);
+}
+
+async function hideArtifactBesideChat(page: Page) {
+	await page.locator('[data-part="titlebar"]').getByRole('button', { name: '切换侧面板', exact: true, pressed: true }).press('Enter');
+}
 
 test.describe('Artifacts conversation ownership', () => {
 	test.use({ gitRepository: true, electronUserSettings: { 'workbench.locale': 'zh-CN' } });
+
+	const addFile = async (page: Page, surface: Locator, name: string, content = `Fixture contents of ${name}`) => {
+		await surface.getByRole('button', { name: '添加上下文', exact: true }).click();
+		const picker = page.waitForEvent('filechooser');
+		await page.getByRole('menu', { name: '添加内容或上下文' }).getByRole('menuitem', { name: '上传', exact: true }).click();
+		await (await picker).setFiles({ name, mimeType: name.endsWith('.html') ? 'text/html' : 'text/plain', buffer: Buffer.from(content) });
+		await expect(surface.locator('.ash-chat-code-reference').getByText(name, { exact: true })).toBeVisible();
+	};
 
 	test('IDE and Code open a session artifact while Chat keeps its creation page', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }, testInfo) => {
 		if (!('evaluate' in application)) throw new Error('Expected a Desktop profile');
@@ -93,7 +126,11 @@ test.describe('Artifacts conversation ownership', () => {
 	});
 
 	test('Artifacts reuses the ordinary Chat composer without bringing the Code workspace', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }) => {
-		const connection = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
+		if (!('windows' in application)) throw new Error('Expected Electron application');
+		const root = await realpath(testWorkspace.directory);
+		const profile = await application.evaluate(() => process.env.ASH_HOME!);
+		const link = artifactLink(root, 'canvas', await writeCanvasFixture(profile, CanvasWorkspaceId.Slides));
+		const connection = await connectProfile(application, undefined, root, workbench.page);
 		let sessionId: string;
 		try {
 			const { session } = await connection.client.request(APP_SERVER_METHODS['session/create'], {
@@ -116,22 +153,25 @@ test.describe('Artifacts conversation ownership', () => {
 		await editor.waitForTypeInEditor(draft);
 		const original = (await editor.input.elementHandle())!;
 		try {
-			await mode('代码').click();
+			await new Workbench(page).switchAgentWindowMode('code');
 			await expect(chat()).toBeHidden();
-			await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
+			await new Workbench(page).switchAgentWindowMode('chat');
+			await expect(chat()).toBeVisible();
+			await openBesideChat(application, link);
 			await expect(slides()).toBeVisible();
 			await expect(mode('Ash')).toHaveAttribute('aria-pressed', 'true');
 			await expect(chatRow()).toHaveAttribute('aria-current', 'page');
 			await editor.waitForEditorContents(text => text === draft);
 			expect(await editor.input.evaluate((element, before) => element === before, original)).toBe(true);
 			await expect(page.locator('[data-part="sessions"] .native-chat-composer:visible, [data-part="sessions"] .ash-sessions-workspace-picker:visible, [data-part="sessions"] .ash-chat-changes-pill:visible')).toHaveCount(0);
-			await mode('Ash').click();
+			await hideArtifactBesideChat(page);
 			await expect(slides()).toBeHidden();
 			expect(await editor.input.evaluate((element, before) => element === before, original)).toBe(true);
 			await expect(editor.input).toBeFocused();
 		} finally { await original.dispose(); }
 
-		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
+		await openBesideChat(application, link);
+		await expect(slides()).toBeVisible();
 		page = await workbench.reopenAgentsWindow(application, page);
 		await expect(slides()).toBeVisible();
 		await expect(chat()).toBeVisible();
@@ -144,10 +184,14 @@ test.describe('Artifacts conversation ownership', () => {
 		if (!('windows' in application)) throw new Error('Expected a Desktop profile');
 		const provider = 'custom-artifact-draft-fixture';
 		const codeModel = 'fixture-code';
+		const root = await realpath(testWorkspace.directory);
+		const profile = await application.evaluate(() => process.env.ASH_HOME!);
+		const docsId = randomUUID(), sheetId = randomUUID();
+		const designId = await writeCanvasFixture(profile, CanvasWorkspaceId.Design);
 		const modes = [
-			{ name: 'Docs', command: 'workbench.action.document.new', body: '.ash-docs-workspace:visible', model: 'fixture-docs' },
-			{ name: 'Sheets', command: undefined, body: '.ash-sheets-editor:visible', model: 'fixture-sheet' },
-			{ name: 'Design', command: 'sessions.artifacts.open.design', body: '[data-artifact-mode="design"]:visible', model: 'fixture-design' },
+			{ name: 'Docs', link: artifactLink(root, 'docs', docsId), body: '.ash-docs-workspace:visible', model: 'fixture-docs' },
+			{ name: 'Sheets', link: artifactLink(root, 'sheet', sheetId), body: '.ash-sheets-editor:visible', model: 'fixture-sheet' },
+			{ name: 'Design', link: artifactLink(root, 'canvas', designId), body: '[data-artifact-mode="design"]:visible', model: 'fixture-design' },
 		] as const;
 		const modelIds = [codeModel, ...modes.map(mode => mode.model)];
 		let submitted = 0;
@@ -162,10 +206,11 @@ test.describe('Artifacts conversation ownership', () => {
 		await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
 		const address = server.address();
 		if (!address || typeof address === 'string') throw new Error('Missing model fixture port');
-		const root = await realpath(testWorkspace.directory);
-		const profile = await application.evaluate(() => process.env.ASH_HOME!);
-		const drafts = artifactFilesRoot(URI.file(profile)).joinPathSegment('sheets').fsPath;
-		const sheetId = randomUUID();
+		const home = artifactFilesRoot(URI.file(profile)).fsPath;
+		const docs = join(home, 'docs', docsId);
+		await mkdir(docs, { recursive: true });
+		await writeFile(join(docs, 'document.md'), 'Fixture document');
+		const drafts = join(home, 'sheets');
 		await mkdir(drafts, { recursive: true });
 		await writeFile(join(drafts, `${sheetId}.json`), JSON.stringify({ kind: 'sheet', rows: [['Fixture sheet', '', '']] }));
 		await writeFile(join(root, 'code-only.txt'), 'Code workspace change');
@@ -196,7 +241,6 @@ test.describe('Artifacts conversation ownership', () => {
 		}), settings.revision);
 
 		const page = await workbench.openAgentsWindow(target.kind);
-		const commands = new QuickAccess(page);
 		const modeButton = (name: string) => page.locator('.ash-window-mode-control').getByRole('button', { name, exact: true });
 		const chat = page.locator(`[data-part="sessions"] .ash-native-chat-widget [data-session-id="${sessionId}"]:visible`);
 		const code = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
@@ -207,25 +251,12 @@ test.describe('Artifacts conversation ownership', () => {
 		const chooseModel = async (surface: typeof chat, model: string) => {
 			await modelButton(surface).press('ArrowDown');
 			const picker = page.getByRole('dialog', { name: '选择聊天模型', exact: true });
-			await expect(picker).toBeVisible();
-			const expand = picker.locator('.ash-chat-slider-model-button');
-			if (await expand.count()) {
-				if (await expand.getAttribute('aria-expanded') !== 'true') await expand.press('Enter');
-			} else {
-				const auto = picker.getByRole('switch', { name: '自动', exact: true });
-				if (await auto.isChecked()) await auto.press('Space');
-				await picker.getByRole('combobox').fill(model);
-			}
+			await expandChatModelList(picker);
+			const auto = picker.getByRole('switch', { name: '自动', exact: true });
+			if (await auto.isVisible() && await auto.isChecked()) await auto.press('Space');
 			await picker.getByRole('menuitemradio', { name: model, exact: true }).click();
 			await expect(modelButton(surface)).toHaveText(model);
 			if (await picker.isVisible()) await page.keyboard.press('Escape');
-		};
-		const addFile = async (surface: typeof chat, name: string) => {
-			await surface.getByRole('button', { name: '添加上下文', exact: true }).click();
-			const picker = page.waitForEvent('filechooser');
-			await page.getByRole('menu', { name: '添加内容或上下文' }).getByRole('menuitem', { name: '上传', exact: true }).click();
-			await (await picker).setFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(`Fixture contents of ${name}`) });
-			await expect(surface.locator('.ash-chat-code-reference').getByText(name, { exact: true })).toBeVisible();
 		};
 		const expectDraft = async (editor: Editor, tokens: readonly string[]) => {
 			await editor.waitForEditorContents(text => text.replaceAll('\uFFFC', ' ').replace(/\s+/gu, ' ').trim() === tokens.join(' '));
@@ -234,6 +265,10 @@ test.describe('Artifacts conversation ownership', () => {
 			await expect.poll(async () => (await surface.locator('.ash-chat-code-reference').allTextContents()).sort()).toEqual([...names].sort());
 		};
 
+		await page.locator('[data-action-id="sessions.open.artifacts"] > .ash-sessions-activity-item').click();
+		for (const key of [`docs:${docsId}`, `sheet:${sheetId}`, `canvas:${designId}`]) {
+			await expect(page.locator(`[data-artifact-workspace="${key}"]`)).toBeVisible();
+		}
 		await page.locator(`[data-item="ash:${sessionId}"] .ash-sessions-list-item`).press('Enter');
 		await expect(chat).toBeVisible();
 		const original = (await chatEditor.input.elementHandle())!;
@@ -247,18 +282,14 @@ test.describe('Artifacts conversation ownership', () => {
 			await chooseModel(code, codeModel);
 			await codeEditor.waitForEditorFocus();
 			await codeEditor.waitForTypeInEditor('Code-only draft');
-			await addFile(code, 'code-draft.txt');
+			await addFile(page, code, 'code-draft.txt');
 			const chatTokens: string[] = [];
 			const chatFiles: string[] = [];
 			for (const artifact of modes) {
 				await test.step(`Keep Chat state from ${artifact.name}`, async () => {
-					if (artifact.command) {
-						await commands.runCommand(artifact.command);
-					} else {
-						await modeButton('Ash').click();
-						await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
-						await page.locator(`.ash-artifacts-card.sheet[data-artifact-workspace="sheet:${sheetId}"]`).press('Enter');
-					}
+					await modeButton('Ash').click();
+					await expect(chat).toBeVisible();
+					await openBesideChat(application, artifact.link);
 					const body = page.locator(artifact.body);
 					await expect(body).toBeVisible();
 					await expect(chat.locator('.ash-sessions-workspace-picker, .ash-chat-changes-pill').filter({ visible: true })).toHaveCount(0);
@@ -269,10 +300,10 @@ test.describe('Artifacts conversation ownership', () => {
 					await chatEditor.waitForEditorFocus();
 					await page.keyboard.press('ControlOrMeta+End');
 					await chatEditor.waitForTypeInEditor(` ${text} `);
-					await addFile(chat, file);
+					await addFile(page, chat, file);
 					chatTokens.push(text);
 					chatFiles.push(file);
-					await page.locator('[data-part="titlebar"]').getByRole('button', { name: '切换侧面板', exact: true, pressed: true }).press('Enter');
+					await hideArtifactBesideChat(page);
 					await expect(body).toBeHidden();
 					expect(await chatEditor.input.evaluate((element, before) => element === before, original)).toBe(true);
 					await expect(modelButton(chat)).toHaveText(artifact.model);
@@ -298,13 +329,22 @@ test.describe('Artifacts conversation ownership', () => {
 		const page = await workbench.openAgentsWindow(target.kind);
 		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 		const design = page.locator('[data-artifact-mode="design"]:visible');
+		await design.getByRole('button', { name: '代码', exact: true }).click();
 		await design.getByRole('button', { name: '预览 HTML', exact: true }).click();
 		await expect(design.getByTitle('运行预览', { exact: true })).toBeVisible();
-		await design.getByRole('button', { name: '交给 Agent 开发', exact: true }).click();
+		const source = await design.locator('.ash-design-code-source textarea').inputValue();
+		expect(source).toContain('<html');
+		await page.locator('[data-action-id="sessions.artifacts.startChat"] button').press('Enter');
+		const draft = page.locator('[data-part="sessions"] .ash-native-chat-widget:visible');
+		const editor = new Editor(draft);
+		await editor.waitForEditorFocus();
+		const prompt = '修改附带的 Design HTML';
+		await editor.waitForTypeInEditor(prompt);
+		await addFile(page, draft, 'design.html', source);
 		await expect(page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash' })).toHaveAttribute('aria-pressed', 'true');
 		await expect(design).toBeVisible();
-		const draft = page.locator('.ash-sessions-chat-slot.active:visible');
-		await expect(draft.locator('.ash-chat-input-editor')).toContainText('修改附带的 Design HTML');
+		await expect(design.locator('iframe.ash-design-html-preview')).toHaveJSProperty('srcdoc', source);
+		await expect(draft.locator('.ash-chat-input-editor')).toContainText(prompt);
 		await expect(draft).toContainText('design.html');
 	});
 });
@@ -456,6 +496,7 @@ test('Sessions Artifacts resets side panel widths and retains them across page c
 	await resize(1440);
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+	await startArtifactChat(page);
 	await new QuickAccess(page).runCommand('workbench.sessions.sidebar.designLayers');
 	await new QuickAccess(page).runCommand('sessions.artifacts.toggleDetails');
 	const sidebar = () => page.locator('[data-part="sidebar"]');
@@ -605,7 +646,8 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	await expect(help).toHaveValue(/窗口顶栏显示已打开的作品标签[\s\S]*属性按钮可打开当前作品的属性面板[\s\S]*点击「资源库」可返回目录/u);
 	await page.keyboard.press('Escape');
 	await expect(showProperties).toBeFocused();
-	await page.locator('[data-part="titlebar"]').getByRole('button', { name: '切换侧面板', exact: true, pressed: true }).press('Enter');
+	await page.locator('[data-action-id="sessions.artifacts.startChat"] button').press('Enter');
+	await hideArtifactBesideChat(page);
 	await expect(header).toHaveCount(0);
 });
 
@@ -1013,6 +1055,11 @@ test('Sessions Design resolves overlapping lines, self-crossing cubics and tange
 	await anchors.nth(1).click(); await anchors.nth(3).click({ modifiers: ['Shift'] }); await properties.getByRole('button', { name: 'Connect selected nodes', exact: true }).click(); await expect(nodes.locator('option')).toHaveCount(5); await expect(segments.locator('option')).toHaveCount(8);
 	await canvas.press('ControlOrMeta+z'); await expect(nodes.locator('option')).toHaveCount(4); await expect(segments.locator('option')).toHaveCount(5);
 	await canvas.press('ControlOrMeta+z'); await expect(segments.locator('option')).toHaveCount(4);
+	// A mirrored handle would bend each adjacent side back through its own endpoint.
+	await anchors.nth(0).click();
+	await anchors.nth(1).click({ modifiers: ['Shift'] });
+	await properties.getByRole('combobox', { name: 'Handle mirroring', exact: true }).selectOption('none');
+	await segments.selectOption('0');
 	await field('Segment start handle Y', String(800 / 3)); await field('Segment end handle Y', String(800 / 3));
 	await properties.getByRole('button', { name: 'Add intersection nodes', exact: true }).click(); await expect(nodes.locator('option')).toHaveCount(5); await expect(segments.locator('option')).toHaveCount(6);
 	await canvas.press('ControlOrMeta+z'); await expect(nodes.locator('option')).toHaveCount(4);
@@ -1326,13 +1373,8 @@ restartTest('Sessions Slides autosaves a saved artifact and exports an independe
 	if (!('windows' in application)) throw new Error('Expected Electron application');
 	const workspaceRoot = await realpath(testWorkspace.directory);
 	const path = join(workspaceRoot, 'slides.ash');
-	const workspaceId = getSingleFolderWorkspaceIdentifier(URI.file(workspaceRoot)).id;
 	const profile = await application.evaluate(() => process.env.ASH_HOME!);
-	const id = randomUUID();
-	const deckDirectory = join(artifactFilesRoot(URI.file(profile)).fsPath, 'slides', id);
-	await mkdir(deckDirectory, { recursive: true });
-	const deck = documentFromShapes(createSlides(), { documentId: id, artifactId: randomUUID(), mode: CanvasWorkspaceId.Slides });
-	await writeFile(join(deckDirectory, 'manifest.json'), serializeCanvasDocument(deck));
+	const id = await writeCanvasFixture(profile, CanvasWorkspaceId.Slides);
 	const original = await application.evaluateHandle(({ dialog }) => dialog.showSaveDialog);
 	try {
 		await application.evaluate(({ dialog }, path) => {
@@ -1356,12 +1398,11 @@ restartTest('Sessions Slides autosaves a saved artifact and exports an independe
 		await rename.press('Escape');
 		await expect(artifactTitle).toBeFocused();
 		await artifactTitle.press('Enter');
-		const actions = page.getByRole('menuitem');
+		const actions = page.getByRole('menu').getByRole('menuitem');
 		await expect(actions).toHaveText(['Version history', 'Handoff to Ash Code', 'Open in new window', 'Pin to sidebar', 'Rename', 'Delete…']);
 		await page.keyboard.press('Escape');
 		await expect(heading.getByRole('button', { name: 'Share', exact: true })).toHaveCount(0);
-		const query = new URLSearchParams({ workspace: workspaceId, folder: URI.file(workspaceRoot).toString() });
-		const link = `ash://artifact/open/canvas/${id}?${query}`;
+		const link = artifactLink(workspaceRoot, 'canvas', id);
 		const codePage = await workbench.openAgentsWindow(target.kind, 'code');
 		const draft = codePage.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
 		await expect(draft).toHaveAttribute('data-untitled-session-id', /.+/u);
@@ -1395,6 +1436,7 @@ restartTest('Sessions Slides autosaves a saved artifact and exports an independe
 		await page.getByRole('button', { name: 'Hide Canvas Properties' }).click();
 		const exported = () => readSavedCanvas(path);
 		const snapshot = await exported();
+		expect(snapshot.documentId).toBe(id);
 		expect(snapshot.shapes).toHaveLength(2);
 
 		await heading.getByRole('button', { name: 'Add slide', exact: true }).click();
@@ -1425,7 +1467,7 @@ restartTest('Sessions Slides autosaves a saved artifact and exports an independe
 		const chatInput = page.locator('[data-part="sessions"] .stanza-editor-input:visible');
 		await chatInput.focus();
 		await page.keyboard.insertText('Keep this unsent draft while opening the artifact.');
-		await application.evaluate(({ app }, url) => { app.emit('open-url', { preventDefault() { } }, url); }, link);
+		await openBesideChat(application, link);
 		await expect(reopenedPages).toHaveCount(3);
 		await page.getByRole('button', { name: 'Toggle Side Panel', exact: true, pressed: true }).click();
 		await expect(page.locator('[data-part="sessions"] .stanza-editor:visible'))
@@ -1436,10 +1478,32 @@ restartTest('Sessions Slides autosaves a saved artifact and exports an independe
 		await page.getByRole('menuitemradio', { name: 'You', exact: true }).click();
 		const card = page.locator('.ash-artifacts-card.slides[data-artifact-workspace]').filter({ hasText: 'Studio launch' });
 		await expect(card).toHaveCount(1);
-		expect(await card.getAttribute('data-artifact-workspace')).not.toBe(`canvas:${snapshot.documentId}`);
+		// The archive preserves the snapshot identity. Import creates a new, writable copy.
+		await expect(card).toHaveAttribute('data-artifact-workspace', `canvas:${id}`);
 		await card.press('Enter');
 		await expect(slidePages(page)).toHaveCount(3);
 		expect(await exported()).toEqual(snapshot);
+		const openDialog = await application.evaluateHandle(({ dialog }) => dialog.showOpenDialog);
+		try {
+			await application.evaluate(({ dialog }, path) => {
+				dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
+			}, path);
+			await page.locator('.ash-editor-tab-strip:visible').getByRole('button', { name: 'Add Tab', exact: true }).click();
+			await page.getByRole('menuitem', { name: 'Import Ash file…', exact: true }).click();
+			await expect(slidePages(page)).toHaveCount(2);
+		} finally {
+			await application.evaluate(({ dialog }, saved) => { dialog.showOpenDialog = saved; }, openDialog);
+			await openDialog.dispose();
+		}
+		const slidesRoot = join(artifactFilesRoot(URI.file(profile)).fsPath, 'slides');
+		const copies = (await readdir(slidesRoot)).filter(entry => entry !== id && !entry.startsWith('.'));
+		expect(copies).toHaveLength(1);
+		const copy = await readSavedCanvas(join(slidesRoot, copies[0], 'manifest.json'));
+		expect(copy.documentId).toBe(copies[0]);
+		expect(copy.documentId).not.toBe(snapshot.documentId);
+		expect(copy.artifactId).not.toBe(snapshot.artifactId);
+		expect(copy.shapes.map(shape => shape.id)).toEqual(snapshot.shapes.map(shape => shape.id));
+		expect((await readSavedCanvas(join(slidesRoot, id, 'manifest.json'))).shapes).toHaveLength(3);
 	} finally {
 		await application.evaluate(({ dialog }, saved) => { dialog.showSaveDialog = saved; }, original);
 		await original.dispose();

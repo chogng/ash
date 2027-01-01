@@ -93,6 +93,7 @@ pub fn supports_window(name: &str, host: Option<&AppToolsCapability>) -> bool {
         | AppTool::EditBoundData
         | AppTool::EditBoundSheet
         | AppTool::EditBoundCanvas => agents,
+        AppTool::ExportBoundCanvas => false,
     }
 }
 
@@ -324,6 +325,12 @@ fn tool_parameters(tool: AppTool) -> Value {
         AppTool::EditBoundData => return artifacts::edit_parameters::<ArtifactDataEdit>(),
         AppTool::EditBoundSheet => return artifacts::edit_parameters::<ArtifactSheetEdit>(),
         AppTool::EditBoundCanvas => return artifacts::edit_parameters::<ArtifactCanvasEdit>(),
+        AppTool::ExportBoundCanvas => json!({
+            "revision": {"type":"string", "description":"Revision from the last read or saved edit."},
+            "filename": {"type":"string", "description":"New .png or .ash file in the authorized working directory. No path components."},
+            "frame": {"type":["string","null"], "description":"Frame ID for a PNG, or null for the entire canvas."},
+            "scale": {"type":["number","null"],"minimum":0.1,"maximum":4,"description":"PNG scale, or null to use the default."}
+        }),
     };
     object_parameters(properties)
 }

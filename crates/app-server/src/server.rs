@@ -94,6 +94,7 @@ mod browser_file_access;
 #[path = "server/request_processors/browser.rs"]
 mod browser_processor;
 mod browser_workspace;
+pub(crate) mod canvas;
 mod comparison_verdict;
 #[path = "server/request_processors/documents.rs"]
 mod documents_processor;
@@ -347,6 +348,7 @@ pub struct AppServer {
     pub(crate) session_runtimes:
         Option<Arc<crate::session_runtime_provider::SessionRuntimeProvider>>,
     pub(crate) task_delivery: Option<Arc<task_delivery::Runtime>>,
+    canvas: Option<Arc<canvas::CanvasRuntime>>,
     backup_processor: backup_processor::BackupRequestProcessor,
     artifact_catalog_processor: artifact_catalog_processor::ArtifactCatalogRequestProcessor,
     documents_processor: documents_processor::DocumentPublication,
@@ -945,6 +947,7 @@ impl AppServer {
             self,
             &self.projects,
             &self.automation_processor,
+            self.canvas.as_deref(),
             &self.client_host,
             &self.environment_runtime,
         )
@@ -1388,6 +1391,12 @@ impl AppServer {
         self
     }
 
+    pub(crate) fn with_canvas_runtime(mut self, runtime: Arc<canvas::CanvasRuntime>) -> Self {
+        self.artifact_catalog_processor.writers = runtime.writers.clone();
+        self.canvas = Some(runtime);
+        self
+    }
+
     pub(crate) async fn with_artifact_catalog(
         mut self,
         store: Arc<ash_artifact_catalog::SqliteArtifactCatalog>,
@@ -1655,6 +1664,7 @@ impl AppServer {
             resources,
             asset_processor: asset_operations::AssetsRequestProcessor::default(),
             pdf: ash_pdf::PdfService::installed(),
+            canvas: None,
             backup_processor: backup_processor::BackupRequestProcessor::default(),
             artifact_catalog_processor:
                 artifact_catalog_processor::ArtifactCatalogRequestProcessor::default(),
@@ -2210,6 +2220,9 @@ impl AppServer {
         self.request_scheduler.cancel_connection(id);
         self.request_cancellations.cancel_connection(id);
         self.artifact_catalog_processor.connection_closed(id);
+        if let Some(canvas) = &self.canvas {
+            canvas.disconnect(id);
+        }
         self.terminal_processor().release_command_terminals(id);
         connection.wire_log.lock().unwrap().close();
         connection.tcp_streams.close_all();
@@ -3309,6 +3322,10 @@ impl AppServer {
                 session: params.session_id.as_ref(),
                 thread: turn.thread_id.as_ref(),
                 intent: turn.artifact.as_ref(),
+                native_canvas: self.canvas.as_ref().is_some_and(|runtime| {
+                    runtime.access(Some(connection.connection_id), turn.artifact.as_ref())
+                        == canvas::CanvasAccess::Native
+                }),
                 workflow_tool: None,
             });
         if let Some(scope) = &mut scope
@@ -3391,12 +3408,39 @@ impl AppServer {
     ) -> Result<ash_core::StartTurnResult, CoreError> {
         let record = self.threads.thread_catalog_record(thread).await?;
         let intent = ash_protocol::ArtifactIntent::from_input(&request.input);
+        let mut access = self
+            .canvas
+            .as_ref()
+            .map_or(canvas::CanvasAccess::None, |runtime| {
+                runtime.access(connection, intent)
+            });
+        let native = access == canvas::CanvasAccess::Native;
+        let mut selection = None;
+        if let Some(runtime) = &self.canvas {
+            if let Some(intent) = intent
+                && (native
+                    || access == canvas::CanvasAccess::Window && intent.asset_grant().is_some())
+            {
+                selection = runtime
+                    .reserve_selection(&record.session_id, thread, intent, access)
+                    .await?;
+                if !native && selection.is_none() {
+                    // The issuing window remains the only authority for a local-only grant.
+                    access = canvas::CanvasAccess::None;
+                }
+            } else if connection.is_some_and(|id| runtime.is_task_client(id)) {
+                return Err(CoreError::Policy(
+                    "A saved canvas binding is required".into(),
+                ));
+            }
+        }
         if intent.is_some()
             && (self.local_tool_runtime().is_none()
                 || request.tool_profile.is_none()
-                || !connection
-                    .and_then(|id| self.client_host.app_tools_capability(id))
-                    .is_some_and(|host| host.agents))
+                || !native
+                    && !connection
+                        .and_then(|id| self.client_host.app_tools_capability(id))
+                        .is_some_and(|host| host.agents))
         {
             return Err(CoreError::Policy(
                 "The originating artifact window is unavailable".into(),
@@ -3415,6 +3459,7 @@ impl AppServer {
                 host.as_ref(),
                 crate::tool_composition::ArtifactScope {
                     intent,
+                    native_canvas: native,
                     session: Some(&record.session_id),
                     thread: Some(thread),
                     workflow_tool: if intent.is_none()
@@ -3458,11 +3503,12 @@ impl AppServer {
         let directory = self.bound_turn_directory(thread);
         let mut started = None;
         self.client_host
-            .submit_turn_with_ide(
+            .submit_bound_turn(
                 thread,
                 connection,
                 document_mode,
                 expected_ide,
+                access,
                 async || {
                     let result = self
                         .threads
@@ -3474,6 +3520,9 @@ impl AppServer {
                             precondition,
                         )
                         .await?;
+                    if let Some(reservation) = selection {
+                        reservation.admit(&result.turn_id);
+                    }
                     let receipt = core_api::TurnReceipt {
                         turn_id: result.turn_id.clone(),
                         sequence: result.sequence,

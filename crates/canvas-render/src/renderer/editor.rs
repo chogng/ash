@@ -32,6 +32,16 @@ struct View {
     height: u32,
 }
 
+impl View {
+    fn viewport(&self) -> Result<IntRect> {
+        IntRect::from_xywh(0, 0, self.width, self.height).context("Invalid canvas viewport")
+    }
+
+    fn transform(&self) -> Transform {
+        Transform::from_scale(self.pixels, self.pixels).pre_translate(-self.x, -self.y)
+    }
+}
+
 #[derive(Deserialize)]
 struct Edit {
     from: Option<usize>,
@@ -70,10 +80,8 @@ impl Editor {
             view.x.is_finite() && view.y.is_finite() && view.pixels.is_finite() && view.pixels > 0.,
             "Invalid canvas transform"
         );
-        let viewport =
-            IntRect::from_xywh(0, 0, view.width, view.height).context("Invalid canvas viewport")?;
-        let transform =
-            Transform::from_scale(view.pixels, view.pixels).pre_translate(-view.x, -view.y);
+        let viewport = view.viewport()?;
+        let transform = view.transform();
         let moved = self.view.as_ref() != Some(&view);
         let mut damage = None;
         reconcile(
@@ -88,16 +96,44 @@ impl Editor {
                 layer.sample(transform, 0.)?;
             }
         }
-        let background = crate::paint::background(view.background.as_deref())?;
-        let grid = view.grid && background.is_opaque();
         self.view = Some(view);
-        let area = if moved {
-            viewport
-        } else if let Some(area) = pixels(damage, viewport) {
-            backdrop_damage(&self.layers, area, viewport)
+        if moved {
+            self.paint(viewport, frame)
         } else {
+            self.repaint(damage, viewport, frame)
+        }
+    }
+
+    /// Move one retained layer in the current view. Slots are relative to each
+    /// parent in the last painted tree, never indices into the document.
+    pub fn place(
+        &mut self,
+        slots: &[u32],
+        placement: [f32; 3],
+        frame: &Frame<'_>,
+    ) -> Result<Option<(IntRect, &Pixmap)>> {
+        let view = self.view.as_ref().context("Missing canvas view")?;
+        ensure!(placement.iter().all(|v| v.is_finite()), "Invalid placement");
+        let damage = place_layer(&mut self.layers, slots, placement, view.transform())?;
+        self.repaint(damage, view.viewport()?, frame)
+    }
+
+    fn repaint(
+        &mut self,
+        damage: Option<Rect>,
+        viewport: IntRect,
+        frame: &Frame<'_>,
+    ) -> Result<Option<(IntRect, &Pixmap)>> {
+        let Some(area) = pixels(damage, viewport) else {
             return Ok(None);
         };
+        self.paint(backdrop_damage(&self.layers, area, viewport), frame)
+    }
+
+    fn paint(&mut self, area: IntRect, frame: &Frame<'_>) -> Result<Option<(IntRect, &Pixmap)>> {
+        let view = self.view.as_ref().context("Missing canvas view")?;
+        let background = crate::paint::background(view.background.as_deref())?;
+        let grid = view.grid && background.is_opaque();
         if let Some(old) = self.tile.take() {
             self.scratch.recycle(old);
         }
@@ -128,6 +164,36 @@ impl Editor {
             Backdrop::Current,
         )?;
         Ok(Some((area, self.tile.insert(tile))))
+    }
+}
+
+// A pose change preserves artwork, sibling order and backdrop dependencies.
+// Ancestor filters expand damage just as they do in a structural update.
+fn place_layer(
+    layers: &mut [Layer],
+    slots: &[u32],
+    placement: [f32; 3],
+    parent: Transform,
+) -> Result<Option<Rect>> {
+    let (&slot, tail) = slots.split_first().context("Missing canvas layer path")?;
+    let layer = layers
+        .get_mut(slot as usize)
+        .context("Invalid canvas layer index")?;
+    let before = layer.sampled.bounds;
+    let damage = if tail.is_empty() {
+        layer.pose[..3].copy_from_slice(&placement);
+        None
+    } else {
+        let transform = layer
+            .transform(parent, layer.pose)
+            .pre_scale(layer.scale.0, layer.scale.1);
+        place_layer(&mut layer.children, tail, placement, transform)?
+    };
+    layer.sample(parent, 0.)?;
+    if tail.is_empty() || layer.effects.is_some() {
+        Ok(union(damage, union(before, layer.sampled.bounds)))
+    } else {
+        Ok(damage)
     }
 }
 

@@ -45,7 +45,7 @@ import { darkColorTheme, lightColorTheme } from '../../../platform/theme/common/
 import { TestThemeService } from '../../../platform/theme/test/common/testThemeService.js';
 import { TestConfigurationService as WorkbenchConfigurationService, TestWorkspaceService } from '../../../workbench/services/configuration/test/common/testServices.js';
 import { CanvasConfiguration } from '../../contrib/canvasEditor/common/canvasEditorConfiguration.js';
-import { CanvasWorkspaceId } from '../../contrib/canvas/common/canvasKinds.js';
+import { canvasModes, CanvasWorkspaceId } from '../../contrib/canvas/common/canvasKinds.js';
 import { CanvasEditorMode, CanvasTool } from '../../contrib/canvasEditor/common/canvasEditorModes.js';
 import { Emitter, Event as AshEvent, Event } from '../../../base/common/event.js';
 import { URI } from '../../../base/common/uri.js';
@@ -107,15 +107,16 @@ for (const [name, value] of Object.entries({
 	Object.defineProperty(globalThis, name, { configurable: true, value });
 }
 
-const { canvasDirectory, decodeCanvasPackage } = await import('../../contrib/canvas/common/model/canvasPackage.js');
+const { canvasDirectory, decodeCanvasPackage } = await import('../../contrib/canvas/common/storage/canvasPackage.js');
 const { documentFromShapes, parseCanvasDocument, serializeCanvasDocument } = await import('../../contrib/canvas/common/model/canvasDocument.js');
 const { InteractionEditor } = await import('../../contrib/design/browser/interactionEditor.js');
 const { CanvasTextToolbar } = await import('../../contrib/canvasEditor/browser/widget/canvasTextToolbar.js');
 const { CanvasEditorWidget } = await import('../../contrib/canvasEditor/browser/widget/canvasEditorWidget.js');
-const { CanvasWorkingCopy } = await import('../../contrib/canvasEditor/browser/canvasWorkingCopy.js');
-const { DesignSystemService, IDesignSystemService, readDesignSystemSource } = await import('../../contrib/canvasEditor/browser/designSystemService.js');
+const { CanvasWorkingCopy } = await import('../../contrib/canvasEditor/browser/workingCopy/canvasWorkingCopy.js');
+const { DesignSystemService, readDesignSystemSource } = await import('../../contrib/designSystem/browser/designSystemService.js');
+const { IDesignSystemService } = await import('../../contrib/designSystem/common/designSystem.js');
 const { CanvasWorkspace, canvasVersions } = await import('../../contrib/canvasEditor/browser/canvasWorkspace.js');
-const { CanvasWorkingCopyService, ICanvasWorkingCopyService } = await import('../../contrib/canvasEditor/browser/canvasWorkingCopyService.js');
+const { CanvasWorkingCopyService, ICanvasWorkingCopyService } = await import('../../contrib/canvasEditor/browser/workingCopy/canvasWorkingCopyService.js');
 const { CanvasEditorService, getCanvasEditor, ICanvasEditorService } = await import('../../contrib/canvasEditor/browser/canvasEditorService.js');
 const { CanvasLayersViewPane } = await import('../../contrib/canvasEditor/browser/canvasLayersView.js');
 const { CanvasPropertiesViewPane } = await import('../../contrib/canvasEditor/browser/canvasPropertiesView.js');
@@ -178,7 +179,7 @@ setup(() => designStorage.remove('artifacts.design.activeDocument', StorageScope
 const resource = URI.file('/design.ash');
 const { collectBytes } = await import('../../../base/common/byteStream.js');
 const { createArtifactArchive, openArtifactArchive } = await import('../../contrib/artifact/browser/artifactArchive.js');
-const { decodeCanvasSource } = await import('../../contrib/canvas/browser/canvasSource.js');
+const { decodeCanvasSource } = await import('../../contrib/canvas/browser/storage/canvasSource.js');
 async function readSource(files: IFileService, resource: URI, kind: 'design' | 'slides' | 'whiteboard' | 'motion' = 'design') {
 	const { bytes } = await files.readFileBytes(resource);
 	assert.deepEqual([...bytes.slice(0, 4)], [80, 75, 3, 4]);
@@ -1574,7 +1575,7 @@ test('Motion shares edits, isolates playheads and inserts assets into the displa
 test('Motion shares only visible timed scenes, resumes split animations and omits editing metadata', async () => {
 	using child = services.createChild();
 	using copies = registerCanvasWorkingCopies(child);
-	const { canvasHtmlPreview } = await import('../../contrib/canvasEditor/browser/rendering/canvasPreview.js');
+	const { canvasHtmlPreview } = await import('../../contrib/canvasEditor/browser/export/canvasPreview.js');
 	const { createMotionTemplate, motionTemplates } = await import('../../contrib/motion/common/motionTemplates.js');
 	const { text } = await import('./fixtures/artifactExampleShapes.js');
 	const [first, second] = createMotionTemplate({ template: motionTemplates()[4], seconds: 5, ratio: '9:16' });
@@ -1748,7 +1749,7 @@ test('Frame image properties, package media, backup recovery and SVG export keep
 });
 
 test('Canvas numbered paragraphs start at one in each text box and restart after ordinary text', async () => {
-	const { renderCanvasText } = await import('../../contrib/canvas/browser/rendering/canvasTextRendering.js');
+	const { renderCanvasText } = await import('../../contrib/canvas/browser/rendering/text/canvasTextRendering.js');
 	const shape = {
 		id: generateUuid(), kind: 'text' as const, text: 'A\nB\nC\nD', fontSize: 30, x: 0, y: 0, width: 200, height: 160, rotation: 0, fill: '#161616',
 		textRuns: [{ start: 0, end: 3, style: { listType: 'number' as const } }, { start: 6, end: 7, style: { listType: 'number' as const } }],
@@ -2505,7 +2506,7 @@ test('Whiteboard stores video and poster separately, rejects invalid sources and
 	const exported = await readSource(receiver.files, receiver.copyResource, copy.kind);
 	assert.equal(Buffer.compare(await collectBytes(exported.media.get(video.sha256)!), movie), 0);
 	// Repacking changes the ZIP checksum too. The independent media digest must still reject it.
-	const { encodeCanvasSource } = await import('../../contrib/canvas/browser/canvasSource.js');
+	const { encodeCanvasSource } = await import('../../contrib/canvas/browser/storage/canvasSource.js');
 	const parts = new Map(await encodeCanvasSource(imported));
 	parts.set(video.path, Uint8Array.of(1));
 	const damaged = await openArtifactArchive(await collectBytes(createArtifactArchive(copy.kind, parts)), new AbortController().signal);
@@ -4065,7 +4066,7 @@ test('Design system catalog copies folder data, retains bindings through profile
 
 test('Design system archives carry only the manifest and notes and require a single unambiguous source', async () => {
 	using fixture = new AutoSaveFixture();
-	const { designSystemArchive } = await import('../../contrib/canvasEditor/browser/designSystemService.js');
+	const { designSystemArchive } = await import('../../contrib/designSystem/browser/designSystemService.js');
 	const { VSBuffer } = await import('../../../base/common/buffer.js');
 	const { createZip } = await import('../../../base/common/zip.js');
 	const { unzipFiles } = await import('../../../base/browser/zip.js');
@@ -4154,7 +4155,8 @@ for (const kind of ['design', 'slides'] as const) test('Design system grants cre
 	const { artifactDraftProvider } = await import('../../contrib/artifact/common/artifactDraftService.js');
 	const { saveArtifactSessionBinding } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
 	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
-	const { IDesignSystemContextService, DesignSystemContextService } = await import('../../contrib/canvasEditor/browser/designSystemContext.js');
+	const { IDesignSystemContextService } = await import('../../contrib/designSystem/common/designSystem.js');
+	const { DesignSystemContextService } = await import('../../contrib/designSystem/browser/designSystemContext.js');
 	const { IDesignSystemTools } = await import('../../services/artifact/common/artifactHost.js');
 	const { DesignSystemTools } = await import('../../contrib/design/browser/designSystemTools.js');
 	using profiles = fixture.child.createInstance(DesignSystemService);
@@ -5038,7 +5040,7 @@ test('Delete and Backspace defer to the active path node or gradient stop, then 
 });
 
 test('SVG gradients preserve the color on each side of a transparent stop', async () => {
-	const { renderCanvasShape } = await import('../../contrib/canvas/browser/rendering/canvasSvgRenderer.js');
+	const { renderCanvasShape } = await import('../../contrib/canvas/browser/rendering/svg/canvasSvgRenderer.js');
 	for (const type of ['linear', 'radial'] as const) {
 		const stops = ['#ff0000', '#ffffff00', '#0000ff'].map((color, index) => ({ color, position: index / 2, id: generateUuid() }));
 		const fills = [{ type, id: generateUuid(), stops, handles: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }] as const }];
@@ -5349,6 +5351,51 @@ for (const kind of ['whiteboard', 'design', 'slides', 'motion'] as const) {
 	});
 }
 
+test('A native release during the first canvas read reloads the committed revision before editing', async () => {
+	using fixture = new AutoSaveFixture();
+	const id = generateUuid();
+	const resource = URI.joinPath(artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location), 'design', id);
+	const writers = new WebArtifactWrites(navigator.locks);
+	using released = new Emitter<void>();
+	fixture.child.registerInstance(IArtifactWriteService, {
+		onDidReconnect: Event.None,
+		onNativeRelease(target, listener) {
+			assert.equal(target.toString(), resource.toString());
+			return released.event(listener);
+		},
+		acquire: target => writers.acquire(target),
+	});
+	const shape: CanvasShape = { kind: 'rectangle', id: generateUuid(), fill: '#446688', x: 1, y: 2, width: 100, height: 40, rotation: 0 };
+	using owner = fixture.child.createInstance(CanvasWorkingCopy, { kind: 'design', id, resource, shapes: [shape] });
+	assert.ok(await owner.flushAutoSave());
+	const read = new DeferredPromise<void>(), resume = new DeferredPromise<void>();
+	fixture.afterRead = async () => {
+		fixture.afterRead = undefined;
+		await read.complete();
+		await resume.p;
+	};
+	using reader = fixture.child.createInstance(CanvasWorkingCopy, { kind: 'design', id, resource });
+	const writable = new DeferredPromise<void>();
+	using listener = reader.onDidChangeLabel(() => { if (!reader.isReadOnly) void writable.complete(); });
+	try {
+		await read.p;
+		owner.model.setTitle('Native commit');
+		assert.ok(await owner.flushAutoSave());
+		owner.dispose();
+		released.fire();
+	} finally {
+		await resume.complete();
+	}
+	await reader.ready;
+	if (reader.isReadOnly) await writable.p;
+	assert.equal(reader.isReadOnly, false);
+	assert.equal(reader.model.value.title, 'Native commit');
+	assert.equal(reader.model.canUndo, false);
+	reader.model.setTitle('Window commit');
+	assert.ok(await reader.flushAutoSave());
+	assert.equal((await readPackage(fixture.files, reader.savedResource!)).title, 'Window commit');
+});
+
 test('Closing the last canvas reference drains the save and releases ownership while retaining local undo', async () => {
 	using fixture = new AutoSaveFixture();
 	const writers = new WebArtifactWrites(navigator.locks);
@@ -5493,7 +5540,7 @@ test('Reconnecting a writer checks the saved revision and keeps a dirty backup o
 
 test('Invalid Ash archives fail before creating any artifact or directory', async () => {
 	const { importArtifactSource } = await import('../../contrib/artifact/browser/artifactSource.js');
-	const { encodeCanvasSource } = await import('../../contrib/canvas/browser/canvasSource.js');
+	const { encodeCanvasSource } = await import('../../contrib/canvas/browser/storage/canvasSource.js');
 	using fixture = new AutoSaveFixture();
 	using view = new ArtifactFixture(fixture.child);
 	const copy = fixture.createDocument();
@@ -5745,7 +5792,7 @@ test('The Library ignores non-package restore targets and observes a later stand
 	fixture.storage.store('artifacts.design.activeDocument', URI.file('/other.tmp').toString(), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	using view = new ArtifactFixture(fixture.child);
 	await view.copies.listArtifacts();
-	assert.equal(view.copies.observeDocument(CanvasWorkspaceId.Design).get(), undefined);
+	assert.equal(view.copies.observeDocument(CanvasWorkspaceId.Design).document.get(), undefined);
 	assert.deepEqual(view.copies.managedDocuments, []);
 	const design = view.copies.getDocument(CanvasWorkspaceId.Design);
 	new DocumentCommands(design.model).addFrame({ x: 0, y: 0 });
@@ -5757,7 +5804,8 @@ test('The Library ignores non-package restore targets and observes a later stand
 	view.dispose();
 	using restored = registerCanvasWorkingCopies(fixture.child);
 	const current = restored.observeDocument(CanvasWorkspaceId.Design);
-	const copy = current.get();
+	await current.ready;
+	const copy = current.document.get();
 	assert.ok(copy);
 	await copy.ready;
 	assert.equal(copy.model.value.shapes.length, 1);
@@ -6287,6 +6335,10 @@ test('Opening a slide link follows the same page after reordering the deck', asy
 	assert.equal(await open(generateUuid()), false);
 });
 
+function toolDocument(shapes: readonly CanvasShape[], kind: keyof typeof canvasModes = 'slides'): string {
+	return serializeCanvasDocument({ ...documentFromShapes(shapes), mode: canvasModes[kind] });
+}
+
 test('Slides tool edits retain the editable direction and later exit until motion is explicitly cleared', async () => {
 	const { canvasEdits } = await import('../../contrib/canvas/common/commands/canvasEdits.js');
 	const { animationRows, changeDirection, slideSteps } = await import('../../contrib/slides/common/slideAnimation.js');
@@ -6294,7 +6346,7 @@ test('Slides tool edits retain the editable direction and later exit until motio
 	const { shape } = row;
 	assert.ok(shape.motion.out);
 	for (const motion of [shape.motion, changeDirection(shape, true, 3)]) {
-		const saved = serializeCanvasDocument(documentFromShapes([{ ...shape, motion }]));
+		const saved = toolDocument([{ ...shape, motion }]);
 		const next = canvasEdits('slides', saved, [{ type: 'motion', id: shape.id, duration: 715 }]);
 		assert.deepEqual(next.shapes[0].motion, { ...motion, duration: 715 });
 		const cleared = canvasEdits('slides', serializeCanvasDocument(next), [{ type: 'clearMotion', id: shape.id }]);
@@ -6309,7 +6361,7 @@ test('Slides appends an exit only on request and keeps identical layers independ
 	const primary = { ...presetMotion(shape, 'left', false), duration: 925 };
 	const original = { ...shape, motion: primary };
 	const other = { ...original, id: generateUuid() };
-	const content = serializeCanvasDocument(documentFromShapes([original, other]));
+	const content = toolDocument([original, other]);
 	const add = { type: 'slideExit', action: 'add', id: other.id, effect: 'grow' } as const;
 	const update = { ...add, action: 'update', effect: 'pop', duration: 650 } as const;
 	assert.throws(() => canvasEdits('slides', content, [update]), /separate exit/);
@@ -6326,7 +6378,7 @@ test('Slides appends an exit only on request and keeps identical layers independ
 	const steps = slideSteps(canvasEdits('slides', saved, [update]).shapes);
 	assert.deepEqual(steps[1].shapes.map(item => item.motion.cue?.effect), ['left', 'left']);
 	assert.deepEqual(steps[2].exits?.map(item => [item.id, item.motion.cue?.effect, item.motion.duration]), [[other.id, 'pop', 650]]);
-	const exitOnly = serializeCanvasDocument(documentFromShapes([{ ...other, motion: changeDirection(other, true, 2) }]));
+	const exitOnly = toolDocument([{ ...other, motion: changeDirection(other, true, 2) }]);
 	assert.throws(() => canvasEdits('slides', exitOnly, [add]), /no separate exit/);
 	assert.throws(() => canvasEdits('slides', exitOnly, [update]), /separate exit/);
 });
@@ -6337,7 +6389,7 @@ test('Slides can edit the original exit while Type temporarily hides it', async 
 	const [{ shape }] = animationRows(slideSteps(createSlides()));
 	const motion = changeDirection(shape, true, 3);
 	assert.ok(motion.out);
-	const content = serializeCanvasDocument(documentFromShapes([{ ...shape, motion }]));
+	const content = toolDocument([{ ...shape, motion }]);
 	const edit = { type: 'slideExit' as const, action: 'update' as const, id: shape.id, duration: 680, delay: 0, easing: 'default' as const };
 	const next = canvasEdits('slides', content, [edit]);
 	const reopened = parseCanvasDocument(serializeCanvasDocument(next));
@@ -6351,7 +6403,7 @@ test('Slides can edit the original exit while Type temporarily hides it', async 
 		['rise', 380, 1, 125], ['fade', 680, 2, 0],
 	]);
 	for (const kind of ['motion', 'design', 'whiteboard'] as const) {
-		assert.throws(() => canvasEdits(kind, content, [edit]), /separate exit/);
+		assert.throws(() => canvasEdits(kind, toolDocument([{ ...shape, motion }], kind), [edit]), /separate exit/);
 	}
 	assert.throws(() => canvasEdits('slides', content, [{ ...edit, step: 1 }]), /after the primary/);
 	assert.throws(() => canvasEdits('slides', content, [{ ...edit, duration: 0 }]));
@@ -6367,7 +6419,7 @@ test('Removing a separate Slides exit preserves the primary motion and every oth
 	for (const motion of [shape.motion, changeDirection(shape, true, 3)]) {
 		const { out, ...primary } = motion;
 		assert.ok(out);
-		const content = serializeCanvasDocument(documentFromShapes([{ ...shape, motion }, other]));
+		const content = toolDocument([{ ...shape, motion }, other]);
 		const edited = canvasEdits('slides', content, [{ ...remove, effect: null, after: null }]);
 		const saved = serializeCanvasDocument(edited);
 		const [target, sibling] = parseCanvasDocument(saved).shapes;
@@ -6379,7 +6431,7 @@ test('Removing a separate Slides exit preserves the primary motion and every oth
 		assert.throws(() => canvasEdits('slides', saved, [remove]), /separate exit/);
 		assert.throws(() => canvasEdits('slides', content, [{ ...remove, after: false }]), /omit the effect/);
 		assert.throws(() => canvasEdits('slides', content, [{ ...remove, duration: 100 }]), /omit the effect/);
-		assert.throws(() => canvasEdits('motion', content, [remove]), /separate exit/);
+		assert.throws(() => canvasEdits('motion', toolDocument([{ ...shape, motion }, other], 'motion'), [remove]), /separate exit/);
 	}
 });
 
@@ -7606,7 +7658,7 @@ test('Connected Word documents use the live editor for bound tools and revoke ac
 
 test('Artifact creation saves the first content and supports immediate versioned edits without opening a background chat', async () => {
 	using fixture = new AutoSaveFixture();
-	await import('../../contrib/canvasEditor/browser/canvasDrafts.js');
+	await import('../../contrib/canvasEditor/browser/agent/canvasDrafts.js');
 	const { IArtifactDraftService } = await import('../../contrib/artifact/common/artifactDraftService.js');
 	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
 	const { ISessionsService } = await import('../../../workbench/contrib/sessions/browser/sessionsService.js');
@@ -8201,7 +8253,7 @@ test('Bound Motion tools read a large film by scene and still detect edits outsi
 
 test('The editor and bound tool save the same rotated-frame edit and artifact revision', async () => {
 	using fixture = new AutoSaveFixture();
-	await import('../../contrib/canvasEditor/browser/canvasDrafts.js');
+	await import('../../contrib/canvasEditor/browser/agent/canvasDrafts.js');
 	const { saveArtifactSessionBinding } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
 	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
 	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
@@ -8217,8 +8269,12 @@ test('The editor and bound tool save the same rotated-frame edit and artifact re
 	const caller = { ...target, turnId: 'edit', artifact: { type: 'bound', kind: 'design', origin: 'chat', bindingId: 'frame' } as const };
 	const tools = fixture.child.createInstance(ArtifactHost);
 	const signal = new AbortController().signal;
-	const read = async () => await tools.execute(caller, { type: 'readBoundArtifact' }, signal) as { revision: string; };
+	const files: string[] = [];
+	const remember = (revision: string) => { files.push(revision); };
+	const read = async () => await tools.execute(caller, { type: 'readBoundArtifact' }, signal, remember) as { revision: string; };
 	const original = await read();
+	assert.deepEqual(files, [document.savedRevision]);
+	assert.ok(!('artifactFileRevision' in original));
 	const { model } = document;
 	const entry = model.getShapeEntry(id)!;
 	const delta = canvasParentDelta(entry, { x: 12, y: 0 });
@@ -8227,10 +8283,13 @@ test('The editor and bound tool save the same rotated-frame edit and artifact re
 	const edited = model.serialized;
 	const gesture = await read();
 	assert.notEqual(gesture.revision, original.revision);
+	assert.notEqual(files[1], files[0]);
+	assert.equal(files[1], document.savedRevision);
 	model.undo();
 	const saved = await tools.execute(caller, {
 		type: 'editBoundCanvas', revision: original.revision, edits: [{ type: 'update', id, fields: { y: 18 } }],
-	}, signal);
+	}, signal, remember);
+	assert.equal(files[2], document.savedRevision);
 	assert.equal(saved.revision, gesture.revision);
 	assert.equal(model.serialized, edited);
 	assert.equal(document.isDirty, false);
@@ -8251,7 +8310,7 @@ test('The editor and bound tool save the same rotated-frame edit and artifact re
 
 test('A tool saves its accepted batch even when an editor immediately publishes another change', async () => {
 	using fixture = new AutoSaveFixture();
-	await import('../../contrib/canvasEditor/browser/canvasDrafts.js');
+	await import('../../contrib/canvasEditor/browser/agent/canvasDrafts.js');
 	const { artifactDraftProvider } = await import('../../contrib/artifact/common/artifactDraftService.js');
 	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
 	fixture.child.registerInstance(ICanvasWorkingCopyService, canvases);
@@ -8297,7 +8356,7 @@ test('A tool saves its accepted batch even when an editor immediately publishes 
 
 test('A bound canvas edit cannot commit across a user edit and undo during archival', async () => {
 	using fixture = new AutoSaveFixture();
-	await import('../../contrib/canvasEditor/browser/canvasDrafts.js');
+	await import('../../contrib/canvasEditor/browser/agent/canvasDrafts.js');
 	const { artifactDraftProvider } = await import('../../contrib/artifact/common/artifactDraftService.js');
 	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
 	fixture.child.registerInstance(ICanvasWorkingCopyService, canvases);

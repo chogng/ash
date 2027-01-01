@@ -130,6 +130,7 @@ impl ReloadableTools {
             .denied
             .extend(generation.catalog.iter().filter_map(|tool| {
                 (tool.source == ash_app_server_protocol::protocol::agent::ToolSourceDto::Host
+                    && !scope.native_canvas
                     && !app_tools::supports_window(&tool.name, host))
                 .then_some(tool.name.as_str())
             }));

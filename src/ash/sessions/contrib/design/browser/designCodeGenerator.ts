@@ -1,7 +1,7 @@
 import { svg as createSvg } from '../../../../base/browser/dom.js';
 import { canvasEffectPadding } from '../../canvas/common/model/canvasEffects.js';
-import { canvasPaintBackground } from '../../canvas/browser/rendering/canvasPaintRendering.js';
-import { renderCanvasTextFrame } from '../../canvas/browser/rendering/canvasTextRendering.js';
+import { canvasPaintBackground } from '../../canvas/browser/rendering/svg/canvasPaintRendering.js';
+import { renderCanvasTextFrame } from '../../canvas/browser/rendering/text/canvasTextRendering.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { localize } from '../../../../nls.js';
 import { serializeCanvasDocument, type CanvasDocument, type CanvasGridTrack, type CanvasShape } from '../../canvas/common/model/canvasDocument.js';
@@ -9,7 +9,7 @@ import { flattenCanvasShapes } from '../../canvas/common/model/canvasShapes.js';
 import { canvasGridLayout, inCanvasLayout } from '../../canvas/common/model/layout.js';
 import type { CanvasImageSource } from '../../canvas/browser/rendering/canvasMedia.js';
 import { getCanvasRenderBounds } from '../../canvas/browser/rendering/canvasRenderBounds.js';
-import { canvasAnimation, renderCanvasShape } from '../../canvas/browser/rendering/canvasSvgRenderer.js';
+import { canvasAnimation, renderCanvasShape } from '../../canvas/browser/rendering/svg/canvasSvgRenderer.js';
 
 /** Generates runnable source from committed data, retaining IDs and JSON for agent edits. */
 export function generateDesignCode(document: CanvasDocument, images: ReadonlyMap<string, CanvasImageSource> = new Map()): string {

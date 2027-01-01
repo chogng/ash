@@ -9,6 +9,39 @@ use crate::store;
 use crate::store::Prepared;
 use crate::store::Store;
 
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(
+        typescript_type = "{ text(shape: string, width: number, height: number, auto: boolean, wrap: boolean): Float64Array; project(input: string): unknown }"
+    )]
+    pub type ToolHost;
+
+    #[wasm_bindgen(method, catch)]
+    fn project(this: &ToolHost, input: &str) -> Result<JsValue, JsValue>;
+
+    #[wasm_bindgen(method, catch)]
+    fn text(
+        this: &ToolHost,
+        shape: &str,
+        width: f64,
+        height: f64,
+        auto: bool,
+        wrap: bool,
+    ) -> Result<Box<[f64]>, JsValue>;
+}
+
+fn measure_text(
+    host: &ToolHost,
+) -> impl FnMut(&serde_json::Value, [f64; 2], bool, bool) -> Result<[f64; 2], Error> + '_ {
+    |shape, [width, height], auto, wrap| {
+        host.text(&shape.to_string(), width, height, auto, wrap)
+            .map_err(|_| Error::InvalidDocument)?
+            .as_ref()
+            .try_into()
+            .map_err(|_| Error::InvalidDocument)
+    }
+}
+
 impl CanvasFrames {
     fn path_slots(&self) -> Vec<u32> {
         self.0.paths.iter().map(|(slot, _)| *slot as u32).collect()
@@ -25,7 +58,28 @@ pub struct CanvasCheckpoint(store::Checkpoint);
 pub struct CanvasWrite(Option<Prepared<JsValue>>);
 
 #[wasm_bindgen]
+impl CanvasWrite {
+    #[wasm_bindgen(getter)]
+    pub fn projection(&self) -> Result<JsValue, JsError> {
+        Ok(self
+            .0
+            .as_ref()
+            .ok_or(Error::StaleVersion)?
+            .projection()
+            .clone())
+    }
+}
+
+#[wasm_bindgen]
 impl CanvasStore {
+    #[wasm_bindgen(js_name = openDraft)]
+    pub fn open_draft(manifest: &str) -> Result<Self, JsError> {
+        Ok(Self(Store::open_manifest(
+            serde_json::from_str(manifest)?,
+            JsValue::UNDEFINED,
+        )?))
+    }
+
     #[wasm_bindgen(constructor)]
     pub fn new(input: &str, projection: JsValue) -> Result<Self, JsError> {
         Ok(Self(Store::open(input, projection)?))
@@ -129,18 +183,80 @@ impl CanvasStore {
         Ok(self.0.plan_edit(base, slots, command)?)
     }
 
-    #[wasm_bindgen(js_name = planTools)]
-    pub fn plan_tools(
+    /// Resolve a literal proposal before exposing its write handle to the pane.
+    #[wasm_bindgen(js_name = prepareEditor)]
+    pub fn prepare_editor(
+        &self,
+        base: &str,
+        input: &str,
+        layers: bool,
+        projection: JsValue,
+        host: &ToolHost,
+    ) -> Result<CanvasWrite, JsValue> {
+        let edit = if layers {
+            self.0.prepare_layers(base, input, projection)
+        } else {
+            self.0.prepare(base, input, projection)
+        }
+        .map_err(JsError::from)?;
+        let Some(plan) = self
+            .0
+            .resolve_editor(&edit, &mut measure_text(host))
+            .map_err(JsError::from)?
+        else {
+            return Ok(CanvasWrite(Some(edit)));
+        };
+        let projection = host.project(plan.input())?;
+        Ok(CanvasWrite(Some(plan.prepare(projection))))
+    }
+
+    /// Project a checked transaction once. The host never serializes the tree
+    /// back into Rust and cannot publish a failed projection.
+    #[wasm_bindgen(js_name = prepareTools)]
+    pub fn prepare_tools(
         &self,
         base: &str,
         kind: &str,
         edits: &str,
         images: &str,
         resources: Option<String>,
-    ) -> Result<String, JsError> {
-        Ok(self
+        host: &ToolHost,
+    ) -> Result<CanvasWrite, JsValue> {
+        if resources.is_none()
+            && !self.projection(0).is_undefined()
+            && let Some(delta) = self
+                .0
+                .position_changes(base, kind, edits, images)
+                .map_err(JsError::from)?
+        {
+            let input = delta.to_string();
+            let projection = host.project(&input)?;
+            return Ok(self.prepare_layers(base, &input, projection)?);
+        }
+        let resources = if let Some(input) = resources {
+            let mut file = serde_json::json!({"resources":serde_json::from_str::<serde_json::Value>(&input).map_err(JsError::from)?});
+            store::resolve_libraries(&mut file).map_err(JsError::from)?;
+            Some(file["resources"].take())
+        } else {
+            None
+        };
+        let file = self
             .0
-            .plan_tools(base, kind, edits, images, resources.as_deref())?)
+            .resolve_tools(
+                base,
+                kind,
+                edits,
+                images,
+                resources,
+                &mut measure_text(host),
+            )
+            .map_err(JsError::from)?;
+        let projection = host.project(&file.to_string())?;
+        Ok(CanvasWrite(Some(
+            self.0
+                .prepare_manifest(base, file, projection)
+                .map_err(JsError::from)?,
+        )))
     }
 
     pub fn prepare(
@@ -254,16 +370,6 @@ impl CanvasStore {
 #[wasm_bindgen(js_name = encodeCanvas)]
 pub fn encode_canvas(input: &str) -> Result<String, JsError> {
     Ok(store::encode_projection(input)?)
-}
-
-#[wasm_bindgen(js_name = planCanvasTools)]
-pub fn plan_canvas_tools(
-    kind: &str,
-    input: &str,
-    edits: &str,
-    images: &str,
-) -> Result<String, JsError> {
-    Ok(store::plan_tools(kind, input, edits, images)?)
 }
 
 #[wasm_bindgen(js_name = textReplacement)]
@@ -493,11 +599,6 @@ impl CanvasArchive {
     pub fn checkpoint(self) -> CanvasCheckpoint {
         CanvasCheckpoint(self.0.checkpoint)
     }
-}
-
-#[wasm_bindgen(js_name = chartUpdates)]
-pub fn chart_updates(input: &str) -> Result<String, JsError> {
-    Ok(store::chart_updates(input)?)
 }
 
 #[wasm_bindgen(js_name = copyLinks)]

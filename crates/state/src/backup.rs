@@ -94,6 +94,20 @@ impl SqliteBackupStore {
         Ok(Self { connection: db })
     }
 
+    /// Recovery belongs to the resource across all windows of this client.
+    pub async fn has_resource(&self, client_id: &str, resource: &str) -> Result<bool, BackupError> {
+        validate_id(client_id)?;
+        let mut connection = self.connection.lock().await;
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM backup_contents WHERE client_id = ?1 AND resource = ?2)",
+        )
+        .bind(client_id)
+        .bind(resource)
+        .fetch_one(&mut *connection)
+        .await
+        .map_err(storage_error)
+    }
+
     pub async fn workspaces(&self, client_id: &str) -> Result<Vec<BackupWorkspace>, BackupError> {
         validate_id(client_id)?;
         let mut connection = self.connection.lock().await;

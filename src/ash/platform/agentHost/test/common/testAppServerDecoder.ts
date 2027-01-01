@@ -1,7 +1,7 @@
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { WebWorkerServer, type WebWorkerClientPort } from '../../../../base/common/worker/webWorker.js';
-import { appServerDecodeChannel, appServerDecodeHandler } from '../../browser/appServerProtocolDecoding.js';
+import { appServerDecodeChannel, appServerDecodeHandler } from '../../common/appServerProtocolDecoding.js';
 
 /** Exercises the production Worker channel with manually released, cloned jobs. */
 export class TestAppServerDecodePort extends Disposable implements WebWorkerClientPort {

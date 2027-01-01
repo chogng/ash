@@ -6,7 +6,8 @@ import { basename } from '../../../../base/common/resources.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
-import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
+import { ICanvasGrants, type CanvasLibraryChange } from '../../../../platform/artifactCatalog/common/canvasGrants.js';
+import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import type { IActiveSessionThread } from '../../../../workbench/services/sessions/common/session.js';
 import { requireFolder, validateFolderName, type LibraryFolder } from '../../library/browser/library.js';
@@ -117,9 +118,11 @@ export class AssetLibraryService extends Disposable implements IAssetLibraryServ
 	private readonly name: string;
 	private database?: Promise<IndexedDB>;
 	private channel?: BroadcastChannel;
+	private readonly grants: ICanvasGrants | undefined;
 
-	constructor(@IUserDataProfileService profiles: IUserDataProfileService) {
+	constructor(@IUserDataProfileService profiles: IUserDataProfileService, @IInstantiationService services?: IInstantiationService) {
 		super();
+		this.grants = services?.getOptional(ICanvasGrants);
 		this.name = 'ash.library.' + profiles.currentProfile.id;
 		this._register(toDisposable(() => {
 			this.channel?.close();
@@ -163,7 +166,7 @@ export class AssetLibraryService extends Disposable implements IAssetLibraryServ
 	}
 
 	// Read and mutate inside one live transaction so simultaneous windows never replace each other's memberships.
-	private async write(change: (index: CollectionIndex, data: IDBObjectStore) => void): Promise<void> {
+	private async write(change: (index: CollectionIndex, data: IDBObjectStore) => void, invalidate?: CanvasLibraryChange): Promise<void> {
 		const db = await this.open();
 		let failure: unknown;
 		try {
@@ -188,6 +191,9 @@ export class AssetLibraryService extends Disposable implements IAssetLibraryServ
 			this.changed.fire();
 			this.channel?.postMessage(null);
 		}
+		// The issuing window can already be gone. Invalidate by selection at the
+		// profile owner, including in-flight turns that hold a decoded snapshot.
+		if (invalidate) await this.grants?.update({ type: 'invalidate', change: invalidate });
 	}
 
 	async createFolder(name: string, assetIds: readonly string[]): Promise<string> {
@@ -197,7 +203,7 @@ export class AssetLibraryService extends Disposable implements IAssetLibraryServ
 	}
 
 	renameFolder(id: string, name: string): Promise<void> {
-		return this.write(index => { requireFolder(index.collections, id).name = validateFolderName(index.collections, name, id); });
+		return this.write(index => { requireFolder(index.collections, id).name = validateFolderName(index.collections, name, id); }, { type: 'collection', id });
 	}
 
 	deleteFolder(id: string): Promise<void> {
@@ -207,7 +213,7 @@ export class AssetLibraryService extends Disposable implements IAssetLibraryServ
 			for (const [document, pinned] of index.pins) {
 				if (pinned === id) index.pins.delete(document);
 			}
-		});
+		}, { type: 'collection', id });
 	}
 
 	changeMembers(id: string, assetIds: readonly string[], add: boolean): Promise<void> {
@@ -217,14 +223,14 @@ export class AssetLibraryService extends Disposable implements IAssetLibraryServ
 				if (add) collection.assetIds.add(asset);
 				else collection.assetIds.delete(asset);
 			}
-		});
+		}, add ? undefined : { type: 'collection', id });
 	}
 
 	pinCollection(documentId: string, folderId: string | undefined): Promise<void> {
 		return this.write(index => {
 			if (folderId) index.pins.set(documentId, requireFolder(index.collections, folderId).id);
 			else index.pins.delete(documentId);
-		});
+		}, { type: 'pin', documentId });
 	}
 
 	private add(asset: SavedAsset, folderId?: string): Promise<void> {
@@ -261,14 +267,14 @@ export class AssetLibraryService extends Disposable implements IAssetLibraryServ
 	}
 
 	update(asset: SavedAsset): Promise<void> {
-		return this.write((_, data) => data.put(asset, asset.id));
+		return this.write((_, data) => data.put(asset, asset.id), { type: 'asset', id: asset.id });
 	}
 
 	remove(id: string): Promise<void> {
 		return this.write((index, data) => {
 			data.delete(id);
 			for (const collection of index.collections) collection.assetIds.delete(id);
-		});
+		}, { type: 'asset', id });
 	}
 }
 

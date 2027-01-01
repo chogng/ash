@@ -30,6 +30,87 @@ fn invocation(payload: Value) -> ExtensionInvocation {
 }
 
 #[tokio::test]
+async fn native_still_jobs_isolate_channels_and_preserve_transparency_and_crop() {
+    let host = ExtensionHostSupervisor::start_product_resource(
+        Path::new(env!("CARGO_BIN_EXE_ash-media-processing")),
+        "ash.media-processing",
+        1024 * 1024,
+    )
+    .await
+    .unwrap();
+    let invoke = |request| {
+        let mut call = invocation(request);
+        call.registration_id = "media.still.v1".into();
+        host.invoke(call)
+    };
+    for (format, missing) in [("png", false), ("jpeg", false), ("png", true)] {
+        let started = invoke(json!({"type":"begin"})).await.unwrap().payload;
+        let job = &started["job"];
+        assert!(
+            host.invoke(invocation(
+                json!({"type":"append","job":job,"name":"scene","offset":0,"size":2,"data":"e30="})
+            ))
+            .await
+            .is_err()
+        );
+        let root = json!({"kind":"group","id":"","width":32,"height":24,"x":0,"y":0,"rotation":0,"contentWidth":32,"contentHeight":24,
+            "children":[{"id":"layer","kind":"rectangle","x":-4,"y":3,"width":16,"height":10,"rotation":90,"fill":"#00ff00"}]});
+        let images = if missing {
+            json!([{"id":"unknown","sha256":"a".repeat(64)}])
+        } else {
+            json!([])
+        };
+        let scene=json!({"version":1,"width":64,"height":48,"source":{"type":"drawing","format":format,"root":root,"viewWidth":32,"viewHeight":24,"images":images}}).to_string();
+        for (i, part) in scene.as_bytes().chunks(96).enumerate() {
+            invoke(json!({"type":"append","job":job,"name":"scene","offset":i*96,"size":scene.len(),"data":STANDARD.encode(part)})).await.unwrap();
+        }
+        invoke(json!({"type":"render","job":job})).await.unwrap();
+        let result = tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                let p = invoke(json!({"type":"poll","job":job}))
+                    .await
+                    .unwrap()
+                    .payload;
+                if p["type"] != "progress" {
+                    break p;
+                }
+                tokio::time::sleep(Duration::from_millis(15)).await;
+            }
+        })
+        .await
+        .unwrap();
+        if missing {
+            assert_eq!(result["type"], "failed");
+        } else {
+            assert_eq!(result["type"], "output", "{result}");
+            let bytes = invoke(json!({"type":"read","job":job,"offset":0}))
+                .await
+                .unwrap()
+                .payload;
+            let data = STANDARD.decode(bytes["data"].as_str().unwrap()).unwrap();
+            assert_eq!(result["size"], data.len());
+            let image = image::load_from_memory(&data).unwrap().to_rgba8();
+            assert_eq!(image.dimensions(), (64, 48));
+            assert!(image.get_pixel(6, 16).0[1] > 240);
+            assert!(image.get_pixel(6, 16).0[0] < 15);
+            if format == "png" {
+                assert_eq!(image.get_pixel(50, 40).0, [0, 0, 0, 0]);
+                assert_eq!(image.get_pixel(0, 16).0, [0, 255, 0, 255]);
+            } else {
+                assert_eq!(image.get_pixel(50, 40).0, [255; 4]);
+            }
+        }
+        invoke(json!({"type":"release","job":job})).await.unwrap();
+        assert!(
+            invoke(json!({"type":"read","job":job,"offset":0}))
+                .await
+                .is_err()
+        );
+    }
+    host.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn native_extension_renders_a_snapshot_and_releases_its_output() {
     let host = ExtensionHostSupervisor::start_product_resource(
         Path::new(env!("CARGO_BIN_EXE_ash-media-processing")),
@@ -138,6 +219,44 @@ async fn encoded_video_and_audio_follow_retimed_cuts() -> anyhow::Result<()> {
         512 * 1024,
     )
     .await?;
+    let still = |input| {
+        let mut request = invocation(input);
+        request.registration_id = "media.still.v1".into();
+        host.invoke(request)
+    };
+    let poster = json!({"version":1, "width":96, "height":54, "source":{
+        "type":"videoPoster", "sha256":digest, "mediaType":"video/mp4"
+    }})
+    .to_string();
+    let job = still(json!({"type":"begin"})).await?.payload["job"].clone();
+    for (name, bytes) in [
+        ("scene", poster.as_bytes()),
+        (digest.as_str(), data.as_slice()),
+    ] {
+        still(json!({"type":"append", "job":job, "name":name, "data":STANDARD.encode(bytes), "offset":0, "size":bytes.len()})).await?;
+    }
+    still(json!({"type":"render", "job":job})).await?;
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let reply = still(json!({"type":"poll","job":job})).await?.payload;
+            if reply["type"] == "output" {
+                break;
+            }
+            assert_eq!(reply["type"], "progress", "{reply}");
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+        Ok::<_, anyhow::Error>(())
+    })
+    .await??;
+    let bytes = still(json!({"type":"read", "job":job, "offset":0}))
+        .await?
+        .payload;
+    let decoded =
+        image::load_from_memory(&STANDARD.decode(bytes["data"].as_str().unwrap())?)?.to_rgb8();
+    assert_eq!(decoded.dimensions(), (96, 54));
+    let [r, g, b] = decoded.get_pixel(24, 25).0;
+    assert!(r > 235 && g < 20 && b < 20);
+    still(json!({"type":"release", "job":job})).await?;
     let invoke = |input| host.invoke(invocation(input));
     for format in ["gif", "mp4", "png"] {
         let scene = if format == "png" {

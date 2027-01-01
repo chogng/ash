@@ -9,10 +9,11 @@ import { ILayoutService } from '../../../../platform/layout/browser/layoutServic
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { artifactNameMaxLength, isArtifactName } from '../../artifact/common/artifactWorkspace.js';
-import { compileDesignSystem, designSystemManifest, IDesignSystemService, type DesignSystem, type DesignSystemSource } from '../../canvasEditor/browser/designSystemService.js';
-import { CanvasStillView } from '../../canvas/browser/rendering/canvasStillView.js';
+import { compileDesignSystem, designSystemManifest } from '../../designSystem/browser/designSystemService.js';
+import { IDesignSystemService, type DesignSystem, type DesignSystemSource } from '../../designSystem/common/designSystem.js';
+import { CanvasStillView } from '../../canvas/browser/rendering/still/canvasStillView.js';
 import { maxDesignGuidanceLength, type CanvasLibrary } from '../../canvas/common/model/canvasResources.js';
-import { designShadowValues, designVariableReader } from '../../canvas/common/model/canvasDesignTokens.js';
+import { designShadowValues, designVariableReader } from '../../designSystem/common/designTokens.js';
 import { createDesignSystemFrame } from '../common/designSystemFrame.js';
 import './designSystemReview.css';
 

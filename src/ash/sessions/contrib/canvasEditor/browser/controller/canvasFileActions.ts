@@ -1,13 +1,13 @@
 import type { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
-import { canvasSvgExport } from '../../../canvas/browser/export/canvasImageFormats.js';
+import { canvasSvgExport } from '../export/canvasImageFormats.js';
 import { withArtifactSource } from '../../../artifact/browser/artifactSource.js';
 import { type ArtifactExportSource, exportArtifact } from '../../../artifact/browser/artifactExport.js';
 import type { CanvasEditorWidget } from '../widget/canvasEditorWidget.js';
 import type { ArtifactCardOutput } from '../../../artifact/browser/artifactCatalog.js';
 import { canvasDocumentResource } from '../../../canvas/common/canvasKinds.js';
-import { canvasHtmlPreview } from '../rendering/canvasPreview.js';
+import { canvasHtmlPreview } from '../export/canvasPreview.js';
 import { getCanvasDocumentOptions } from '../canvasDocumentOptions.js';
-import type { CanvasWorkingCopy } from '../canvasWorkingCopy.js';
+import type { CanvasWorkingCopy } from '../workingCopy/canvasWorkingCopy.js';
 
 export function canvasCardOutput(services: IInstantiationService, document: CanvasWorkingCopy, active: () => boolean = () => true): ArtifactCardOutput {
 	const id = document.model.value.documentId;

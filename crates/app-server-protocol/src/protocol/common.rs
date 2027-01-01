@@ -34,6 +34,14 @@ pub struct ClientCapabilities {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub window: Option<ash_protocol::WorkbenchWindow>,
+    /// A profile-scoped desktop storage owner, independent of a renderer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub artifact_storage: Option<u32>,
+    /// Submits saved canvas tasks, without advertising any window operations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub artifact_tasks: Option<u32>,
     #[serde(default)]
     #[ts(optional = nullable)]
     pub app_tools: Option<crate::protocol::app_tools::AppToolsCapability>,

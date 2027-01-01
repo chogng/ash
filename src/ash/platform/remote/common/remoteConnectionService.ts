@@ -4,7 +4,7 @@ import { Disposable, toDisposable, type IDisposable } from '../../../base/common
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
 import { createSshRemoteAuthority } from './remote.js';
 import { createSshRemoteWorkspaceUri } from './remote.js';
-import { getRemoteWorkspacePath } from './remote.js';
+import { getRemoteWorkspacePath, validateRemoteConnectionResolverPrefix } from './remote.js';
 
 const CONNECTION_NAME_PATTERN = /^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/;
 
@@ -148,11 +148,6 @@ export class RemoteConnectionService extends Disposable implements IRemoteConnec
 			this.pending.delete(controller);
 		}
 	}
-}
-
-export function validateRemoteConnectionResolverPrefix(value: string): string {
-	if (!/^[a-z][a-z0-9-]{0,63}$/.test(value)) { throw new TypeError('Invalid Remote authority prefix'); }
-	return value;
 }
 
 function getRemoteConnectionAuthorityPrefix(authority: string): string {

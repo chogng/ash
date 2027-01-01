@@ -3,12 +3,13 @@ import { CancellationTokenSource } from '../../../../base/common/cancellation.js
 import { basename } from '../../../../base/common/resources.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { localize, localize2 } from '../../../../nls.js';
+import { IArtifactArchiveService } from '../../../../platform/artifactCatalog/browser/artifactArchiveService.js';
 import { IDialogService, IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
-import { createArtifactArchive, openArtifactArchive, type ArtifactEntries, type ArtifactParts } from './artifactArchive.js';
+import { artifactArchiveFiles, createArtifactArchive, openArtifactArchive, readArtifactDirectory, type ArtifactEntries, type ArtifactParts } from './artifactArchive.js';
 import type { ArtifactExportFormat } from './artifactExport.js';
 
 const extension = 'ash';
@@ -29,7 +30,8 @@ function validateSource(resource: URI): void {
 }
 
 export async function importArtifactSource(services: IInstantiationService, source: ZipSource, signal: AbortSignal): Promise<void> {
-	const { kind, entries } = await openArtifactArchive(source, signal);
+	await using directory = await services.getOptional(IArtifactArchiveService)?.unpack(source, signal);
+	const { kind, entries } = directory ? await readArtifactDirectory(directory.entries) : await openArtifactArchive(source, signal);
 	const importer = importers.get(kind);
 	if (!importer) throw new TypeError(localize('sessions.artifacts.unsupportedSource', 'Unsupported Ash file type.'));
 	signal.throwIfAborted();
@@ -79,7 +81,9 @@ export async function saveArtifactSource(services: IInstantiationService, kind: 
 	validateSource(resource);
 	const parts = await provide();
 	if (!parts || signal.aborted) return undefined;
-	const archive = createArtifactArchive(kind, parts);
+	await using packed = await services.getOptional(IArtifactArchiveService)?.pack(artifactArchiveFiles(kind, parts), signal);
+	const archive = packed ?? createArtifactArchive(kind, parts);
+	signal.throwIfAborted();
 	using cancellation = CancellationTokenSource.fromAbortSignal(signal);
 	await services.get(IFileService).writeFileStream(resource, archive.stream(), cancellation.token, { sizeBytes: archive.size, overwrite: true });
 	return resource;

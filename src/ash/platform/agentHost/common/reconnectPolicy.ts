@@ -1,6 +1,8 @@
 /** Retry limits for a connection owner; protocol state and timers stay with that owner. */
 export interface IRemoteAgentHostReconnectPolicy {
 	readonly autoRestore: boolean;
+	/** An application service can outlive a failed first connection. */
+	readonly retryInitial?: boolean;
 	readonly initialDelayMs: number;
 	readonly maxDelayMs: number;
 	readonly maxAttempts: number;

@@ -93,6 +93,8 @@ export interface AshElectronRendererApi extends IWorkbenchHost {
 	readonly workspaceStartupScheduled: Promise<void>;
 	/** Settles after the first directory binding, including a declined startup prompt. */
 	readonly workspaceDirectoriesReady: Promise<void>;
+	/** Joins the current directory binding, including a replacement or explicit retry. */
+	readonly whenWorkspaceDirectoriesReady: () => Promise<void>;
 	/** Releases any startup authorization decision once the window is ready. */
 	readonly startWorkspaceDirectories: (options?: WorkspaceStartupOptions) => void;
 	readonly reloadWorkspaceDirectories: () => Promise<void>;
@@ -260,6 +262,11 @@ export async function createElectronRendererApi(contributions: readonly Electron
 			}
 			return workspaceInitialization.promise;
 		};
+		const whenWorkspaceDirectoriesReady = async (): Promise<void> => {
+			if (!enabled) return;
+			await connection.whenConnected();
+			await restoreWorkspace();
+		};
 		const setWorkspaceFolders = (folders: readonly EnvDirSetEntry[]): Promise<unknown> => {
 			const generation = client.generation;
 			// Reconnection still reads the old Main identity until the transition commits.
@@ -347,7 +354,7 @@ export async function createElectronRendererApi(contributions: readonly Electron
 			if (client.capabilities?.contracts.symphony?.version === 4) { backend = { ...backend, symphony: resources.add(new AppServerSymphonyService(client)) }; }
 			if (client.capabilities?.contracts.automation?.version === 1) { backend = { ...backend, automation: resources.add(new AppServerAutomationService(client)) }; }
 			const terminals = resources.add(new ReconnectableTerminalProcessService(client, {
-				whenDirectoriesReady: async () => { await connection.whenConnected(); await restoreWorkspace(); },
+				whenDirectoriesReady: whenWorkspaceDirectoriesReady,
 				lifetimeToken: remoteConnection.kind === 'local' ? () => invoke<string>(TERMINAL_WINDOW_LIFETIME_CHANNEL) : undefined,
 			}));
 			backend = { ...backend, terminal: terminals };
@@ -425,11 +432,12 @@ export async function createElectronRendererApi(contributions: readonly Electron
 			workspace: workspaceApi,
 			workspaceStartupScheduled: workspaceStartupScheduled.p,
 			workspaceDirectoriesReady,
+			whenWorkspaceDirectoriesReady,
 			startWorkspaceDirectories: options => { void workspaceWindowReady.complete(options); },
 			reloadWorkspaceDirectories: async () => { if (enabled) await restoreWorkspace({ force: true }); },
 			bindLocalWorkspaceFolder: async folder => {
 				if (!enabled || remoteConnection.kind !== 'local') return false;
-				await workspaceDirectoriesReady;
+				await whenWorkspaceDirectoriesReady();
 				if (resources.isDisposed || client.state !== 'ready') return false;
 				if (additionalFolders.has(folder.id) && hasDevelopmentPermissions(await backend.workspaceTrust.readWorkspaceDirectory(folder.id))) return true;
 				const existing = await backend.workspaceTrust.readDirectory(folder.uri.fsPath);

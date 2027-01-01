@@ -19,9 +19,11 @@ export class AppServerAppToolsHost extends Disposable {
 		this._register(client.registerRequestHandler(APP_SERVER_SERVER_REQUESTS['app/request'], async (params, context) => {
 			const signal = AbortSignal.any([context.signal, this.lifetime.signal]);
 			throwIfCancelled(signal);
-			const result = await this.execute(params, signal);
+			let artifactFileRevision: string | undefined;
+			const result = await this.execute(params, signal, revision => { artifactFileRevision = revision; });
 			throwIfCancelled(signal);
-			return { json: JSON.stringify(result) };
+			const json = JSON.stringify(result);
+			return artifactFileRevision === undefined ? { json } : { json, artifactFileRevision };
 		}));
 		this._register(client.onStateChange(state => {
 			if (state !== 'ready') {
@@ -30,7 +32,7 @@ export class AppServerAppToolsHost extends Disposable {
 		}));
 	}
 
-	private async execute({ operation, ...caller }: AppHostRequestParams, signal: AbortSignal): Promise<unknown> {
+	private async execute({ operation, ...caller }: AppHostRequestParams, signal: AbortSignal, recordFileRevision: (revision: string) => void): Promise<unknown> {
 		switch (operation.type) {
 			case 'ashExtensionCreate':
 			case 'ashExtensionCheck':
@@ -51,7 +53,7 @@ export class AppServerAppToolsHost extends Disposable {
 			case 'editBoundSheet':
 			case 'editBoundCanvas':
 				if (!caller.artifact || caller.artifact.type === 'external') throw new Error('Missing native Artifact target for this Turn');
-				return this.host.artifacts.execute({ ...caller, artifact: caller.artifact }, operation, signal);
+				return this.host.artifacts.execute({ ...caller, artifact: caller.artifact }, operation, signal, recordFileRevision);
 			case 'getComparisonModels':
 			case 'createModelComparison':
 			case 'listModelComparisons':

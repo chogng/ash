@@ -1,7 +1,6 @@
 import { isCanvasColor } from '../../canvas/common/model/canvasPaint.js';
 import { interactionScrollTargets, interactionScrollRange } from '../common/interactionScroll.js';
-import { interactionVariants, defaultInteractionTransition, flattenInteractionActions, isInteractionUrl, interactionFrames, interactionOwner, isCanvasLinkFrame, type CanvasInteraction, type InteractionStep, type InteractionSpring, interactionExpressionType, type InteractionExpression } from '../../canvas/common/model/canvasInteractions.js';
-import { NativeBoard } from '../../canvas/common/model/canvasNativeBoard.js';
+import { interactionVariants, defaultInteractionTransition, flattenInteractionActions, isInteractionUrl, interactionFrames, interactionOverlayRoots, interactionOwner, isCanvasLinkFrame, type CanvasInteraction, type InteractionStep, type InteractionSpring, interactionExpressionType, type InteractionExpression } from '../../canvas/common/model/canvasInteractions.js';
 import { flattenCanvasShapes } from '../../canvas/common/model/canvasShapes.js';
 import { CanvasEditorMode } from '../../canvasEditor/common/canvasEditorModes.js';
 import { InteractionCommands } from '../common/interactionCommands.js';
@@ -45,7 +44,7 @@ export class InteractionEditor extends Disposable implements ICanvasEditorContri
 	public afterRender({ scale, shapes }: CanvasRenderContext): void {
 		const active = this.context.currentMode === CanvasEditorMode.Design;
 		this.update(scale, active);
-		this.playButtons.update(active && !this.context.workingCopy.isBusy && !NativeBoard.get(shapes) ? shapes : []);
+		this.playButtons.update(active && !this.context.workingCopy.isBusy ? interactionOverlayRoots(shapes) : []);
 	}
 	public readonly previewDomNode: HTMLElement;
 	private readonly fields: HTMLElement;
@@ -85,8 +84,7 @@ export class InteractionEditor extends Disposable implements ICanvasEditorContri
 		const focusKey = this.domNode.contains(focused) ? focused?.dataset.interactionControl : undefined;
 		this.controls.clear(); this.parent = undefined; this.fields.replaceChildren();
 		const doc = this.context.workingCopy.model.value;
-		const board = NativeBoard.get(doc.shapes);
-		const frames = board && !board.frame ? [] : interactionFrames(doc.shapes);
+		const frames = interactionFrames(doc.shapes);
 		const shape = this.context.selection.singleShape;
 		this.button('preview', localize('sessions.design.interactions.preview', 'Play preview'), () => this.showPreview(), frames.some(isCanvasLinkFrame));
 		this.check('connections', localize('sessions.design.interactions.connections', 'Show connections'), this.showConnections, value => { this.showConnections = value; this.connections.update(this.scale, this.active && value); });
@@ -96,7 +94,7 @@ export class InteractionEditor extends Disposable implements ICanvasEditorContri
 		}
 		if (!shape) { this.fields.append(h(this.context.ownerDocument, 'p', {}, localize('sessions.design.interactions.selectHotspot', 'Select a layer to add an interaction. Drag its connection handle to a destination screen, or use the fields below.'))); return; }
 		this.renderScroll(shape);
-		const variants = board ? [] : interactionVariants(doc.shapes, shape.id, getCanvasLibraryShapes(doc.resources));
+		const variants = interactionVariants(doc.shapes, shape.id, getCanvasLibraryShapes(doc.resources));
 		this.button('add', localize('sessions.design.interactions.add', 'Add interaction'), () => {
 			const owner = interactionOwner(doc.shapes, shape.id);
 			const destination = (owner ? frames.find(frame => frame.id !== owner.id) : undefined) ?? variants[0];

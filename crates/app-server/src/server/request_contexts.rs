@@ -1214,11 +1214,36 @@ impl super::app_tools_operations::AppToolsRequestProcessorContext for AppServer 
 }
 
 impl super::queue_operations::QueueRequestProcessorContext for AppServer {
-    fn artifact_host(&self, connection: u64) -> Option<String> {
-        self.client_host.artifact_host(connection)
+    fn artifact_host(
+        &self,
+        connection: u64,
+        intent: &ash_protocol::ArtifactIntent,
+    ) -> Option<String> {
+        let window = self.client_host.artifact_host(connection);
+        // Only the server can stamp a desktop canvas admission. Existing queue
+        // records and window-only intents retain their original connection identity.
+        if self.canvas.as_ref().is_some_and(|runtime| {
+            runtime.access(Some(connection), Some(intent)) != super::canvas::CanvasAccess::None
+        }) {
+            return Some(format!("canvas:{}", window.unwrap_or_default()));
+        }
+        window
     }
 
-    fn artifact_connection(&self, instance: &str) -> Option<u64> {
+    fn artifact_connection(
+        &self,
+        instance: &str,
+        intent: Option<&ash_protocol::ArtifactIntent>,
+    ) -> Option<u64> {
+        if let Some(window) = instance.strip_prefix("canvas:") {
+            if let Some(connection) = self.client_host.artifact_connection(window) {
+                return Some(connection);
+            }
+            let runtime = self.canvas.as_ref()?;
+            let id = runtime.storage_id()?;
+            return (runtime.access(Some(id), intent) == super::canvas::CanvasAccess::Native)
+                .then_some(id);
+        }
         self.client_host.artifact_connection(instance)
     }
 

@@ -2,9 +2,11 @@
 //! Store the ordered object table separately so history can share unchanged layers.
 
 pub(super) mod binary;
+mod document;
 mod edit;
 mod modes;
 mod selection;
+mod vector;
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -335,6 +337,14 @@ impl Root {
         self.header["artifactOrder"][0].as_str().unwrap()
     }
 
+    pub(super) fn mode(&self) -> &'static str {
+        super::schema::artifact_mode(&self.header["artifacts"][self.artifact()])
+    }
+
+    pub(super) fn slot(&self, id: &str) -> Option<usize> {
+        self.index.slots.get(id).copied()
+    }
+
     pub fn pages(&self) -> impl Iterator<Item = u32> + '_ {
         self.layers.iter().filter_map(|item| {
             item.record()?["sourcePage"]
@@ -452,7 +462,10 @@ impl Root {
     /// Retain ownership and controls across same-topology updates. A binding
     /// change can also replace document metadata in the same transaction.
     pub fn with_layers(&self, input: &str) -> Result<Self, Error> {
-        let mut delta: Value = serde_json::from_str(input).map_err(|_| invalid())?;
+        self.with_layer_values(serde_json::from_str(input).map_err(|_| invalid())?)
+    }
+
+    pub(super) fn with_layer_values(&self, mut delta: Value) -> Result<Self, Error> {
         let mut next = self.clone();
         if delta.is_object() {
             let mut metadata = Self::resolve(delta["header"].take(), None, true, None, &[])?;
@@ -510,6 +523,7 @@ impl Root {
                     change["subpaths"] = subpaths.clone();
                 }
                 if let Layer::Path(path) = slot.as_ref() {
+                    vector::fields(&mut change);
                     if &change != path.fields() {
                         *slot = Arc::new(Layer::Path(path.with_fields(change)));
                     }
@@ -672,6 +686,7 @@ impl Root {
                 return Err(Error::InvalidOwnership);
             }
             if frames.is_some() && shape["kind"] == "path" && shape["nodes"].is_number() {
+                vector::fields(&mut shape);
                 layers.push(Arc::new(Layer::Path(PackedPath::read(
                     shape,
                     &mut controls,
@@ -800,7 +815,11 @@ fn layer(previous: Option<&Arc<Layer>>, mut shape: Value) -> Arc<Layer> {
             },
         );
     }
-    order_primitive(&mut shape);
+    if shape["kind"] == "path" {
+        vector::fields(&mut shape);
+    } else {
+        order_primitive(&mut shape);
+    }
     if shape["kind"] == "path" && shape.get("network").is_some() {
         let record = shape.as_object_mut().unwrap();
         record.shift_remove("nodes");

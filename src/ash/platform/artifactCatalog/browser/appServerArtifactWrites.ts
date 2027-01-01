@@ -1,29 +1,35 @@
+import { encodeBase64, VSBuffer } from '../../../base/common/buffer.js';
+import { FileRevisionConflictError } from '../../files/common/files.js';
+import { maxArtifactBlockReadBytes, maxArtifactBlocksPerRead } from '../common/artifactBlocks.js';
 import { DeferredPromise } from '../../../base/common/async.js';
 import { Emitter, type Event } from '../../../base/common/event.js';
 import { DisposableStore } from '../../../base/common/lifecycle.js';
-import { Schemas } from '../../../base/common/network.js';
 import { extUriBiasedIgnorePathCase as paths } from '../../../base/common/resources.js';
-import { URI } from '../../../base/common/uri.js';
+import type { URI } from '../../../base/common/uri.js';
 import type { IChannel } from '../../../base/parts/ipc/common/ipc.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import { appServerRequest } from '../../agentHost/browser/appServerRequest.js';
-import { artifactFilesRoot, isArtifactDirectory } from '../common/artifactFiles.js';
+import { mountedArtifactPackage } from '../common/artifactFiles.js';
 import type { ArtifactWriteLease, IArtifactWriteService } from '../common/artifactWrites.js';
 
 /** The local connection owns claims even when the active workspace is remote. */
 export class AppServerArtifactWrites implements IArtifactWriteService {
 	readonly onDidReconnect: Event<void>;
-	private readonly profile = URI.from({ scheme: Schemas.vscodeUserData, path: '/user' });
 
 	constructor(private readonly client: AppServerProtocolClient, private readonly home: URI, private readonly files: IChannel) {
 		this.onDidReconnect = listener => client.onStateChange(state => { if (state === 'ready') listener(); });
 	}
 
+	onNativeRelease(target: URI, listener: () => void) {
+		const mounted = mountedArtifactPackage(paths.normalizePath(target), this.home);
+		const key = paths.getComparisonKey(mounted ?? target);
+		return this.files.listen<string>('nativeRelease')(resource => { if (resource === key) listener(); });
+	}
+
 	async acquire(target: URI): Promise<ArtifactWriteLease | undefined> {
 		const logical = paths.normalizePath(target);
-		const root = artifactFilesRoot(this.profile);
-		const mounted = isArtifactDirectory(logical, root);
-		const packageRoot = mounted ? URI.joinPath(artifactFilesRoot(this.home), logical.path.slice(root.path.length + 1)) : logical;
+		const mounted = mountedArtifactPackage(logical, this.home);
+		const packageRoot = mounted ?? logical;
 		const resource = paths.getComparisonKey(packageRoot);
 		const client = this.client;
 		const connection = client.generation;
@@ -60,6 +66,18 @@ export class AppServerArtifactWrites implements IArtifactWriteService {
 				get valid() { return !lifetime.isDisposed && current(); },
 				generation: mounted ? generation : undefined,
 				onDidLose: lost.event,
+				stageBlocks: mounted ? async blocks => {
+					if (blocks.length > maxArtifactBlocksPerRead || blocks.reduce((total, [, bytes]) => total + bytes.byteLength, 0) > maxArtifactBlockReadBytes) return false;
+					await this.files.call<void>('stageBlocks', { ...fence, blocks: blocks.map(([digest, bytes]) => ({ digest, data: encodeBase64(VSBuffer.wrap(bytes)) })) });
+					return true;
+				} : undefined,
+				publish: mounted ? async (expectedRevision, manifest, collect) => {
+					try { return await this.files.call<string>('publish', { ...fence, expectedRevision, manifest, collect }); }
+					catch (error) {
+						if (error instanceof Error && error.name === 'FileRevisionConflictError') throw new FileRevisionConflictError(target);
+						throw error;
+					}
+				} : undefined,
 				collectBlocks: mounted ? (expectedRevision, hashes) => this.files.call<void>('collectBlocks', { ...fence, expectedRevision, hashes }) : undefined,
 				deletePackage: mounted ? expectedRevision => this.files.call<void>('deleteOwned', { ...fence, expectedRevision }) : undefined,
 				dispose, [Symbol.dispose]: dispose,

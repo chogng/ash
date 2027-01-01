@@ -221,6 +221,8 @@ test('Agent changes on an existing instance override survive inherited updates a
 	editor.redo();
 	using reopened = open('design', editor.serialized);
 	assert.equal(reopened.getShapeEntry(copy.id)!.shape.width, 42);
+	assert.equal(reopened.serialized, saved);
+	assert.equal(serializeCanvasDocument(reopened.value), saved);
 });
 
 test('User and tool edits respect an ancestor lock across explicit unlock, undo and redo', async () => {

@@ -32,6 +32,10 @@ pub fn mode(header: &Value) -> &'static str {
     {
         return "composition";
     }
+    artifact_mode(artifact)
+}
+
+pub(crate) fn artifact_mode(artifact: &Value) -> &'static str {
     match artifact.get("mode") {
         None => "design",
         Some(m) => match m.as_str() {

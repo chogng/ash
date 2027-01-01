@@ -21,12 +21,17 @@ function initialShapes(kind: CanvasKind): readonly CanvasShape[] {
 const canvas = (page: Page) => page.locator('.ash-artifacts-workspace:visible .ash-sessions-design-view');
 const header = (page: Page) => page.locator('.ash-artifact-editor-header:visible');
 
-async function openPackage(page: Page, id: string) {
+async function openPackage(page: Page, id: string, kind: CanvasKind) {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	// A catalog refresh can replace the button between focus and key dispatch.
 	// Click waits for a stable, actionable card and resolves a replacement if detached.
 	await page.locator(`[data-artifact-workspace="canvas:${id}"]`).click();
-	await expect(canvas(page).locator('.ash-canvas-viewport')).toHaveAttribute('data-canvas-engine', 'rust');
+	if (kind === 'motion') {
+		// Motion opens in the film player. Its canvas viewport mounts only during scene editing.
+		await expect(canvas(page).locator('.ash-motion-stage')).toBeVisible();
+	} else {
+		await expect(canvas(page).locator('.ash-canvas-viewport')).toHaveAttribute('data-canvas-engine', 'rust');
+	}
 }
 
 async function edit(page: Page, kind: CanvasKind) {
@@ -77,7 +82,7 @@ for (const kind of ['whiteboard', 'design', 'slides', 'motion'] as const) {
 		await writeFile(manifest, serializeCanvasDocument(source));
 		const read = () => readSavedCanvas(manifest);
 		const first = await workbench.openAgentsWindow('electron');
-		await openPackage(first, id);
+		await openPackage(first, id, kind);
 		const opening = application.waitForEvent('window');
 		await application.evaluate(({ app }) => {
 			app.emit('second-instance', {}, [], process.cwd(), { launchArguments: ['--agents-window', '--new-window'] });
@@ -88,7 +93,7 @@ for (const kind of ['whiteboard', 'design', 'slides', 'motion'] as const) {
 		const native = await application.browserWindow(first);
 		const other = await application.browserWindow(second);
 		expect(await native.evaluate(w => w.webContents.getOSProcessId())).not.toBe(await other.evaluate(w => w.webContents.getOSProcessId()));
-		await openPackage(second, id);
+		await openPackage(second, id, kind);
 		await expect(canvas(second)).toHaveJSProperty('inert', true);
 		const tab = second.locator('[data-part="titlebar"]').getByRole('tab', { selected: true });
 		await expect(tab).toBeVisible();
@@ -122,7 +127,7 @@ for (const kind of ['whiteboard', 'design', 'slides', 'motion'] as const) {
 		await expect.poll(async () => (await read()).title).toBe('Second writer');
 		await Promise.all([second.waitForEvent('close'), other.evaluate(w => w.close())]);
 		const reopened = await workbench.openAgentsWindow('electron');
-		await openPackage(reopened, id);
+		await openPackage(reopened, id, kind);
 		await expect(header(reopened)).toContainText('Second writer');
 		await expect(canvas(reopened)).toHaveJSProperty('inert', false);
 		await expectSavedEdit(reopened, kind, updated.shapes);

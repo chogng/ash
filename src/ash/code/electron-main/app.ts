@@ -87,6 +87,8 @@ import { CloudChannel } from '../../platform/cloud/electron-main/cloudChannel.js
 import { CloudDeviceService } from '../../platform/cloud/electron-main/cloudDeviceService.js';
 import { CloudDeviceProcess } from '../../platform/cloud/node/cloudDeviceProcess.js';
 import { CloudMainService } from '../../platform/cloud/electron-main/cloudMainService.js';
+import { AppServerProfileConnection } from '../../platform/agentHost/node/appServerProfileConnection.js';
+import { AppServerArtifactStorage } from '../../platform/artifactCatalog/electron-main/appServerArtifactStorage.js';
 import { ArtifactFilesChannel } from '../../platform/artifactCatalog/electron-main/artifactFilesChannel.js';
 import { projectMaterialFilesChannel } from '../../platform/projects/common/projectMaterialFiles.js';
 import { ProjectMaterialFilesChannel } from '../../platform/projects/electron-main/projectMaterialFilesChannel.js';
@@ -464,6 +466,7 @@ export class AshApplication extends Disposable {
 	private readonly logService = this._register(this.loggerService.createLogger('main'));
 	private readonly maintenance = this._register(new MutableDisposable<IDisposable>());
 	private extensionHostDebug!: ElectronExtensionHostDebugBroadcastChannel;
+	private artifactStorage?: { connection: AppServerProfileConnection; storage: AppServerArtifactStorage; };
 	private closePersistentServicesPromise: Promise<void> | undefined;
 	private localAppServerRestart: Promise<void> | undefined;
 	private readonly appServerProcessDiagnostics = this._register(new AppServerProcessDiagnostics());
@@ -777,6 +780,7 @@ export class AshApplication extends Disposable {
 		const storage = this.storageMainService;
 		const invitationStorage = { scope: StorageScope.APPLICATION, id: 'application' };
 		this.windowServices.registerInstance(IApplicationStorageMainService, storage);
+		if (this.appServerStartupMode !== 'disabled') this.startArtifactStorage(artifactFiles);
 		const encryption = new EncryptionMainService(safeStorage);
 		this.windowServices.registerInstance(IEncryptionMainService, encryption);
 		const cloud = this.windowServices.createInstance(CloudMainService, !!launch.useInMemorySecretStorage);
@@ -1078,8 +1082,23 @@ export class AshApplication extends Disposable {
 		}
 	}
 
+	private startArtifactStorage(files: ArtifactFilesChannel): void {
+		const { launcher, generationFile } = createAppServerDaemonLauncher({
+			packageLocation: { appPath: app.getAppPath(), expectedVersion: app.getVersion(), isPackaged: app.isPackaged, platform: process.platform, resourcesPath: process.resourcesPath },
+			sourceEnvironment: process.env, profileRoot: this.profileRoot, electronExecutable: process.execPath, role: 'agents',
+		});
+		this._register(launcher);
+		const connection = this._register(new AppServerProfileConnection(launcher, this.profileRoot, {
+			clientName: 'ash-artifact-storage', clientVersion: app.getVersion(), capabilities: { artifactStorage: 1 },
+		}, (message, error) => this.logService.warn('artifactStorage', message, error)));
+		const storage = this._register(new AppServerArtifactStorage(connection.client, files, this.storageMainService));
+		this.artifactStorage = { connection, storage };
+		if (generationFile) this._register(this.registerDevelopmentAppServerConnection(generationFile, launcher, connection));
+		void connection.start().catch(error => this.logService.warn('artifactStorage', 'Application storage connection failed', error));
+	}
+
 	private createTray(): void {
-		if (process.platform !== 'win32' && process.platform !== 'darwin') return;
+		if (process.platform !== 'win32' && process.platform !== 'darwin' && !this.artifactStorage) return;
 		const iconDirectory = join(app.getAppPath(), 'resources', 'tray');
 		const iconSize = process.platform === 'darwin' ? 18 : 16;
 		const loadIcon = (color: 'black' | 'white') => {
@@ -1394,7 +1413,7 @@ export class AshApplication extends Disposable {
 
 	/** Electron does not finish a macOS quit after the state-save retry closes the last window. */
 	handleWindowAllClosed(): void {
-		if ((this.reopeningAgentsWindow || (process.platform === 'win32' && this.cloudDevices?.hosting)) && !this.quitRequested) return;
+		if ((this.artifactStorage || this.reopeningAgentsWindow || (process.platform === 'win32' && this.cloudDevices?.hosting)) && !this.quitRequested) return;
 		if (this.quitRequested && !this.closePersistentServicesPromise) {
 			this.logService.trace('lifecycle', 'Last native window closed during quit');
 		}
@@ -3254,12 +3273,23 @@ export class AshApplication extends Disposable {
 			this.logService.warn('lifecycle', 'Main quit is still waiting', { phase: 'services', pending: [...pending] });
 		}, 3_000);
 		const services = this.persistentServices;
+		// The profile must drain even when a participant fails. Keep each
+		// failure in the outer results for shutdown diagnostics.
+		const writers = [
+			close('invitations', () => this.invitationPersistence.catch(() => { })),
+			close('artifactStorage', async () => {
+				if (this.artifactStorage) {
+					try { await this.artifactStorage.storage.close(); }
+					finally { await this.artifactStorage.connection.stop(); }
+				}
+			}),
+		];
 		this.closePersistentServicesPromise = Promise.allSettled([
 			close('maintenance', () => this.maintenance.clear()),
 			close('extensionDevelopment', () => this.windowsMainService.closeExtensionDevelopmentWindows()),
 			close('remoteTunnel', () => this.remoteTunnel.value?.stopTunnel()),
-			close('invitations', () => this.invitationPersistence.catch(() => { }))
-				.then(() => close('storage', () => this.storageMainService.close())),
+			...writers,
+			Promise.allSettled(writers).then(() => close('storage', () => this.storageMainService.close())),
 			close('state', () => this.stateService.close()),
 			...(services ? [
 				close('configuration', () => services.configuration.dispose()),

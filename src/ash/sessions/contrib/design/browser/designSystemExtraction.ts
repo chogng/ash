@@ -19,7 +19,7 @@ import { writeNewChatDraftState } from '../../../../workbench/contrib/sessions/c
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { captureChatDraft, type ChatContextAttachment } from '../../../../workbench/services/chat/common/chatContextService.js';
 import { sessionDraftInputId, SHOW_ASH_CHAT_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
-import { IDesignSystemContextService } from '../../canvasEditor/browser/designSystemContext.js';
+import { IDesignSystemContextService } from '../../designSystem/common/designSystem.js';
 
 const extensions = ['css', 'scss', 'sass', 'less', 'json', 'ts', 'tsx', 'js', 'jsx', 'vue', 'svelte', 'html', 'md', 'yaml', 'yml'];
 

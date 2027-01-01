@@ -3,7 +3,7 @@ import { throwIfCancelled } from '../../../base/common/cancellation.js';
 import { CancellationError } from '../../../base/common/errors.js';
 import { type Event } from '../../../base/common/event.js';
 import { DisposableStore } from '../../../base/common/lifecycle.js';
-import { validateRemoteConnectionResolverPrefix } from '../../remote/common/remoteConnectionService.js';
+import { validateRemoteConnectionResolverPrefix } from '../../remote/common/remote.js';
 import { parseLinkPresentation } from '../../dataChannel/common/dataChannel.js';
 import { ExtensionHostInvocationError } from '../common/extensionHostApi.js';
 import type { ExtensionHostActivation, ExtensionHostCancellationReason, ExtensionHostFailureCode, ExtensionHostRuntimeFailure } from '../common/extensionHostApi.js';

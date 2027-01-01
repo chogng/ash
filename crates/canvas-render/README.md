@@ -9,7 +9,7 @@ inside the renderer.
 
 ## Editing a board
 
-Each [editor pane](../../src/ash/sessions/contrib/canvas/browser/rendering/canvasLiveView.ts)
+Each [editor pane](../../src/ash/sessions/contrib/canvas/browser/rendering/live/canvasLiveView.ts)
 owns a bitmap and a retained [editor tree](src/renderer/editor.rs).
 Ordinary artwork stays transparent above the editor grid. For blend modes
 and background blur the renderer composites against the page color. The
@@ -27,6 +27,15 @@ rectangle. Unchanged siblings at consecutive slots share a range in the
 patch. Background blur expands the rectangle to include intersecting
 filters and their inputs. Camera or page color changes and long chains of
 dependent filters can require a full redraw.
+
+For one position or rotation change in a stable view, `Editor::place`
+accepts a path of visible sibling slots and three coordinates. Each slot
+is relative to the retained parent. The browser checks that order, sibling
+counts, artwork and the backdrop are unchanged at every level. Rust updates
+the pose in place and repaints the old and new ink with the same filter
+rules as `Editor::update`. Structural edits, camera changes and multiple
+placements use the general patch. The document and renderer still run in
+separate WASM instances.
 
 The viewport includes a 48 CSS pixel border for small pans. Device scale and
 zoom determine the resolution, capped at 8192 pixels on either axis and
@@ -53,14 +62,14 @@ This keeps negative positions, rotation, overflow and export margins in the
 same coordinate system as SVG. A still omits motion tracks and uses each
 layer's authored pose and pinned poster.
 
-The [raster host](../../src/ash/sessions/contrib/canvas/browser/rendering/canvasRaster.ts)
+The [raster host](../../src/ash/sessions/contrib/canvas/browser/rendering/still/canvasRaster.ts)
 draws one sample in WASM and frees the renderer before encoding. Library and
 share covers fit within 640 × 360. PNG snapshots and PDF page images use two
 pixels per design unit up to 8192 pixels on either axis and 32 megapixels.
 PowerPoint keeps editable layers and uses transparent snapshots for artwork
 that needs flattening.
 
-[Read-only views](../../src/ash/sessions/contrib/canvas/browser/rendering/canvasStillView.ts)
+[Read-only views](../../src/ash/sessions/contrib/canvas/browser/rendering/still/canvasStillView.ts)
 retain the bitmap in the presentation viewport. Closing a view or reusing a
 thumbnail cancels its pending render. Interactive links, animation cues,
 scroll regions and playable media still need individual DOM targets.
@@ -94,6 +103,13 @@ surfaces cover their transformed ink, including overflow, and reuse
 
 ## Fidelity
 
+[Vector preparation](src/vector/mod.rs) accepts authored control points for
+complex live paths and native document export. It resolves network faces,
+holes, rounded corners, variable widths, stroke alignment and endpoint tips.
+Position changes reuse the compiled layer. The still and Motion adapters
+can also supply the earlier array of prepared paths. The live benchmark
+compares these independent inputs pixel for pixel.
+
 [Paint](src/paint.rs) samples linear, radial, angular and diamond gradients
 in layer coordinates. The three handles define the origin and both axes.
 Stops interpolate in premultiplied sRGB. Coincident stops form hard edges.
@@ -126,6 +142,14 @@ but does not implement arbitrary OpenType features or variation axes.
 Browser text rasterization, blur kernels, antialiasing, media decoding and
 lossy codecs can all introduce pixel differences.
 
+Converting text to editable paths uses a separate [outline API](src/outline.rs).
+The browser obtains permission for local fonts and measures the same line
+breaks as the displayed SVG. Each font handle owns the bytes for one
+conversion. Rust shapes the selected face with the requested features and
+variation axes, maps clusters to UTF-16 offsets and converts glyph contours
+to cubic segments. An unavailable face or missing glyph aborts the edit.
+This operation does not install fonts in the shared rasterizer.
+
 ## Verification
 
 Run `just verify ash-canvas-render` for [pixel tests](src/tests.rs). To measure
@@ -135,6 +159,7 @@ the WebAssembly renderer, run these commands at the repository root.
 pnpm test:unit src/ash/sessions/contrib/motion/test/browser/motion.test.ts
 node test/benchmarks/canvas/motion.mjs
 node test/benchmarks/canvas/run.mjs --live
+node test/benchmarks/canvas/outlines.mjs
 ```
 
 The live benchmark compares incremental pixels with a still and checks

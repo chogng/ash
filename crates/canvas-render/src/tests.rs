@@ -535,6 +535,46 @@ fn bundled_sans_synthesizes_small_caps_and_slants_only_the_italic_run() -> anyho
 }
 
 #[test]
+fn retained_placement_matches_nested_edits_and_rejects_invalid_slots() -> anyhow::Result<()> {
+    let mut direct = super::Editor::default();
+    let mut reference = super::Editor::default();
+    let frame = Frame {
+        time: 0.,
+        images: &HashMap::new(),
+        videos: &HashMap::new(),
+    };
+    let patch = |edits| {
+        serde_json::from_value(json!({
+            "view":{"x":-10,"y":-10,"pixels":1.5,"width":300,"height":240}, "edits":edits
+        }))
+    };
+    let shape = |id, x| json!({"id":id,"kind":"rectangle","x":x,"y":14,"width":12,"height":10,"rotation":0,"fill":"#aa0033"});
+    let initial = json!([
+        {"shape":shape("back", 5)},
+        {"shape":{"id":"page","kind":"frame","x":12,"y":9,"width":140,"height":110,
+            "rotation":17,"clip":true,"fill":"#eeeeee","children":[]},
+        "children":[{"shape":shape("left", 4)},{"shape":shape("target", 20)},{"shape":shape("right", 60)}]}
+    ]);
+    assert!(direct.place(&[0], [0.; 3], &frame).is_err());
+    direct.update(patch(initial.clone())?, &frame)?;
+    reference.update(patch(initial)?, &frame)?;
+    for path in [&[][..], &[2], &[1, 3], &[0, 0]] {
+        assert!(direct.place(path, [0.; 3], &frame).is_err());
+    }
+    assert!(direct.place(&[0], [f32::NAN; 3], &frame).is_err());
+    for pose in [[39., 21., 42.], [60., 14., 0.], [20., 14., 0.]] {
+        let edit = patch(json!([{"from":0},{"from":1,"children":[
+            {"from":0},{"from":1,"placement":pose},{"from":2}
+        ]}]))?;
+        let (expected_area, expected) = reference.update(edit, &frame)?.unwrap();
+        let (area, tile) = direct.place(&[1, 1], pose, &frame)?.unwrap();
+        assert_eq!(area, expected_area);
+        assert_eq!(tile.data(), expected.data());
+    }
+    Ok(())
+}
+
+#[test]
 fn editor_repaints_vacated_ink_inside_a_retained_slide() -> anyhow::Result<()> {
     let mut editor = super::Editor::default();
     let frame = Frame {

@@ -10,17 +10,12 @@ import { isRecord } from '../../../../base/common/types.js';
 import { StorageScope, StorageTarget, type IStorageService } from '../../../../platform/storage/common/storage.js';
 import { isChatCreationKind, type ChatCreationKind } from '../../../services/sessions/common/session.js';
 
-export const artifactSessionBindingKeyPrefix = 'sessions.artifacts.sessionBindings.';
+import { artifactSessionBindingKeyPrefix, artifactBindingKey, parseArtifactBindings, parseBinding, type SavedArtifactBinding } from '../../../../platform/artifactCatalog/common/artifactBindings.js';
+
+export { artifactSessionBindingKeyPrefix, artifactBindingKey };
 export const EXTERNAL_DOCUMENT_SCHEME = 'ash-external-document';
 
-export interface ArtifactSessionBinding {
-	readonly resource: URI;
-	readonly kind: ChatCreationKind;
-	readonly sessionId: string;
-	readonly threadId: string;
-	readonly creation?: { readonly id: string; readonly title: string; readonly turnId: string; };
-	readonly bindingId?: string;
-}
+export type ArtifactSessionBinding = SavedArtifactBinding<ChatCreationKind>;
 
 type StoredArtifactBinding = ArtifactSessionBinding & { readonly bindingId: string; };
 
@@ -68,10 +63,6 @@ export function observeArtifactSessionBindings(storage: IStorageService): IObser
 	});
 }
 
-export function artifactBindingKey(sessionId: string, threadId: string): string {
-	return artifactSessionBindingKeyPrefix + JSON.stringify([sessionId, threadId]);
-}
-
 export function artifactSelectionKey(sessionId: string, threadId: string): string {
 	return 'sessions.artifacts.activeResource.' + JSON.stringify([sessionId, threadId]);
 }
@@ -103,28 +94,7 @@ function withBindingId(binding: ArtifactSessionBinding): StoredArtifactBinding {
 }
 
 function readSavedBindings(storage: IStorageService, key: string): ArtifactSessionBinding[] {
-	const serialized = storage.get(key, StorageScope.WORKSPACE);
-	if (!serialized) return [];
-	try {
-		const value: unknown = JSON.parse(serialized);
-		return Array.isArray(value) ? value.flatMap(item => parseBinding(item, key) ?? []) : [];
-	} catch { return []; }
-}
-
-function parseBinding(binding: unknown, key: string): ArtifactSessionBinding | undefined {
-	try {
-		if (!isRecord(binding) || !isChatCreationKind(binding.kind) || typeof binding.resource !== 'string'
-			|| typeof binding.sessionId !== 'string' || !binding.sessionId || typeof binding.threadId !== 'string' || !binding.threadId
-			|| key !== artifactBindingKey(binding.sessionId, binding.threadId)) return undefined;
-		const resource = URI.parse(binding.resource);
-		const creation = binding.creation;
-		return {
-			...(isRecord(creation) && typeof creation.id === 'string' && typeof creation.title === 'string' && typeof creation.turnId === 'string'
-				&& { creation: { id: creation.id, title: creation.title, turnId: creation.turnId } }),
-			resource, kind: binding.kind, sessionId: binding.sessionId, threadId: binding.threadId,
-			...(typeof binding.bindingId === 'string' && /^[a-zA-Z0-9-]{1,128}$/u.test(binding.bindingId) && { bindingId: binding.bindingId }),
-		};
-	} catch { return undefined; }
+	return parseArtifactBindings(storage.get(key, StorageScope.WORKSPACE), key, isChatCreationKind);
 }
 
 /** A first request can target a local template. Remove its provisional binding if dispatch fails. */
@@ -202,7 +172,7 @@ export function migrateArtifactSessionBindings(storage: IStorageService): void {
 		if (!isRecord(value) || typeof value.sessionId !== 'string' || typeof value.threadId !== 'string'
 			|| key !== artifactSessionBindingKeyPrefix + value.threadId) continue;
 		const current = artifactBindingKey(value.sessionId, value.threadId);
-		const binding = parseBinding(value, current);
+		const binding = parseBinding(value, current, isChatCreationKind);
 		if (!binding) continue;
 		const bindings = readThreadBindings(storage, current);
 		if (!bindings.some(item => extUri.isEqual(item.resource, binding.resource))) storeBindings(storage, current, [binding, ...bindings]);

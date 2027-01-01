@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,8 +19,71 @@ import { DiskFileSystemProvider } from '../../../files/node/diskFileSystemProvid
 import { NullLoggerService } from '../../../log/common/log.js';
 import { NullPolicyService } from '../../../policy/common/policy.js';
 import { FileUserDataProvider } from '../../../userData/common/fileUserDataProvider.js';
+import { ArtifactBlockService } from '../../browser/artifactBlockService.js';
+import { maxArtifactBlockReadBytes, maxArtifactBlocksPerRead } from '../../common/artifactBlocks.js';
 import { artifactFilesLocation, artifactFolder } from '../../common/artifactFiles.js';
+import { Event } from '../../../../base/common/event.js';
+import type { AppServerProtocolClient } from '../../../agentHost/common/appServerProtocolClient.js';
+import { StorageScope, StorageTarget } from '../../../storage/common/storage.js';
+import { artifactBindingKey } from '../../common/artifactBindings.js';
+import { AppServerArtifactStorage } from '../../electron-main/appServerArtifactStorage.js';
 import { ArtifactFilesChannel } from '../../electron-main/artifactFilesChannel.js';
+
+test('Mounted block reads batch in order, enforce limits and reject corrupt content', async () => {
+	const directory = await mkdtemp(join(tmpdir(), 'ash-artifact-blocks-'));
+	try {
+		using lifetime = new DisposableStore();
+		const profile = URI.file(directory);
+		const files = lifetime.add(new FileService());
+		lifetime.add(files.registerProvider('file', lifetime.add(new DiskFileSystemProvider([profile]))));
+		const configuration = lifetime.add(new ConfigurationService(URI.joinPath(profile, 'settings.json'), files, new NullPolicyService(), new NullLoggerService()));
+		await configuration.initialize();
+		const channel = lifetime.add(new ArtifactFilesChannel(profile, id => id === 'sessions', async () => undefined, configuration));
+		const calls: string[] = [];
+		const service = new ArtifactBlockService(profile, {
+			call: (command, value, token) => {
+				calls.push(command);
+				return channel.call('sessions', command, value, token);
+			},
+			listen: () => { throw new Error('Unexpected subscription'); },
+		});
+		const id = generateUuid();
+		const logical = URI.from({ scheme: Schemas.vscodeUserData, path: '/user/Artifacts/design/' + id });
+		const root = URI.joinPath(profile, artifactFolder, 'design', id);
+		const controller = new AbortController();
+		const reader = service.reader(logical, controller.signal)!;
+		assert.equal(service.reader(root, controller.signal), undefined);
+		assert.equal(reader('a'.repeat(64), maxArtifactBlockReadBytes + 1), undefined);
+		const write = async (data: number[]) => {
+			const bytes = Uint8Array.from(data);
+			const digest = createHash('sha256').update(bytes).digest('hex');
+			const file = URI.joinPath(root, 'blocks', digest);
+			await files.writeFileBytes(file, bytes, { create: true, overwrite: false });
+			return { digest, size: bytes.length };
+		};
+		const first = await write([1, 2, 3]);
+		const second = await write([4, 5]);
+		const read = (block: typeof first) => reader(block.digest, block.size)!;
+		const results = await Promise.all([second, first, second].map(read));
+		assert.deepEqual(results.map(bytes => [...bytes]), [[4, 5], [1, 2, 3], [4, 5]]);
+		assert.deepEqual(calls, ['readBlocks']);
+		await Promise.all(Array.from({ length: maxArtifactBlocksPerRead + 1 }, () => read(first)));
+		assert.equal(calls.length, 3);
+		const request = { resource: root.toString(), blocks: [first] };
+		await assert.rejects(channel.call('other', 'readBlocks', request));
+		await assert.rejects(channel.call('sessions', 'readBlocks', { ...request, resource: profile.toString() }));
+		await assert.rejects(channel.call('sessions', 'readBlocks', { ...request, blocks: Array(maxArtifactBlocksPerRead + 1).fill(first) }));
+		await assert.rejects(reader('../manifest.json', 4)!);
+		await assert.rejects(reader(first.digest, 1)!);
+		await files.writeFileBytes(URI.joinPath(root, 'blocks', first.digest), Uint8Array.of(3, 2, 1), { create: false, overwrite: true });
+		await assert.rejects(read(first), /Invalid artifact block content/);
+		const pending = read(second);
+		controller.abort();
+		await assert.rejects(pending, { name: 'AbortError' });
+	} finally {
+		await rm(directory, { force: true, recursive: true });
+	}
+});
 
 test('Artifact storage keeps profile URIs and routes pending saves across relocation and restart', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'ash-artifact-storage-'));
@@ -160,6 +224,102 @@ test('The artifact mount fences writes, deletes and delayed releases by IPC owne
 		await assert.rejects(readFile(block.fsPath), { code: 'ENOENT' });
 		await remove(latest.revision);
 		await assert.rejects(readFile(resource.fsPath), { code: 'ENOENT' });
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test('Saved canvas storage revalidates the binding, owner, mount and manifest at publication', async () => {
+	const directory = await mkdtemp(join(tmpdir(), 'ash-native-canvas-'));
+	try {
+		using lifetime = new DisposableStore();
+		const profile = URI.file(directory);
+		const files = lifetime.add(new FileService());
+		lifetime.add(files.registerProvider('file', lifetime.add(new DiskFileSystemProvider([profile]))));
+		const configuration = lifetime.add(new ConfigurationService(URI.joinPath(profile, 'settings.json'), files, new NullPolicyService(), new NullLoggerService()));
+		await configuration.initialize();
+		const relocated = join(directory, 'new');
+		await mkdir(relocated);
+		const channel = lifetime.add(new ArtifactFilesChannel(profile, id => id === 'window', async () => relocated, configuration));
+		const id = generateUuid();
+		const root = URI.joinPath(profile, 'Artifacts', 'design', id);
+		await files.createDirectory(root);
+		const target = root.joinPathSegment('manifest.json');
+		const original = await files.writeFile({ resource: target, content: '{}' }, { create: true, overwrite: false });
+		const params = { sessionId: 'session', threadId: 'thread', turnId: 'turn', kind: 'design', bindingId: generateUuid() } as const;
+		const key = artifactBindingKey(params.sessionId, params.threadId);
+		const binding = { ...params, resource: 'ash-artifacts:/design/' + id };
+		let bindings = [binding];
+		const client = { onStateChange: Event.None, registerRequestHandler: () => new DisposableStore() } as unknown as AppServerProtocolClient;
+		const host = lifetime.add(new AppServerArtifactStorage(client, channel, {
+			getItemsIfExists: async identity => {
+				assert.deepEqual(identity, { scope: StorageScope.WORKSPACE, id: 'sessions' });
+				return { identity, entries: { [key]: { target: StorageTarget.MACHINE, value: JSON.stringify(bindings) } }, revision: 1, isNew: false };
+			},
+		}));
+		const controller = new AbortController();
+		const request = (action: Parameters<typeof host.request>[0]['action']) => host.request({ ...params, action }, controller.signal);
+		const locate = { type: 'locate' } as const;
+		const location = await request(locate);
+		assert.ok(location.type === 'located');
+		assert.equal(location.directory, URI.joinPath(profile, 'Artifacts').fsPath);
+		assert.equal(location.documentId, id);
+		for (const bad of [[binding, binding], [{ ...binding, resource: binding.resource + '/other' }], [{ ...binding, bindingId: generateUuid() }], []]) {
+			bindings = bad;
+			assert.equal((await request(locate)).type, 'unavailable');
+		}
+		bindings = [binding];
+		assert.equal((await host.request({ ...params, action: locate, threadId: 'wrong' }, controller.signal)).type, 'unavailable');
+		const generation = generateUuid();
+		const reserve = { type: 'reserve', documentId: id, generation, mount: location.mount } as const;
+		assert.equal((await request({ ...reserve, mount: generateUuid() })).type, 'conflict');
+		const releases: string[] = [];
+		lifetime.add(channel.listen<string>('window', 'nativeRelease')(resource => releases.push(resource)));
+		const old = Symbol();
+		await channel.releaseNative(old, { resource: location.resource, generation });
+		assert.deepEqual(releases, [location.resource]);
+		assert.equal((await request(reserve)).type, 'reserved');
+		await channel.releaseNative(old, { resource: location.resource, generation });
+		assert.deepEqual(releases, [location.resource]);
+		await assert.rejects(channel.call('window', 'relocate'), { name: 'FileRevisionConflictError' });
+		const claim = async () => {
+			const result = new DeferredPromise<boolean>();
+			const subscription = channel.listen<boolean>('window', 'writeFence', { resource: root.toString(), generation })(value => { void result.complete(value); });
+			return { subscription, accepted: await result.p };
+		};
+		const busy = await claim();
+		assert.equal(busy.accepted, false);
+		busy.subscription.dispose();
+		const bytes = Buffer.from('content!');
+		const digest = createHash('sha256').update(bytes).digest('hex');
+		await files.writeFileBytes(URI.joinPath(root, 'blocks', digest), bytes, { create: true, overwrite: false });
+		const manifest = JSON.stringify({ documentId: id, schemaVersion: 4, mode: 'design', blocks: [[digest, bytes.length]] });
+		const publish = { type: 'publish' as const, documentId: id, generation, expectedRevision: original.revision, manifest, collect: [digest] };
+		bindings = [];
+		assert.equal((await request(publish)).type, 'unavailable');
+		bindings = [binding];
+		assert.equal((await request({ ...publish, generation: generateUuid() })).type, 'conflict');
+		assert.equal((await request({ ...publish, expectedRevision: digest })).type, 'conflict');
+		assert.equal(await readFile(target.fsPath, 'utf8'), '{}');
+		const published = await request(publish);
+		assert.ok(published.type === 'published');
+		assert.equal(await readFile(target.fsPath, 'utf8'), manifest);
+		assert.equal((await request(publish)).type, 'conflict');
+		controller.abort();
+		await assert.rejects(request(locate), { name: 'AbortError' });
+		await host.close();
+		assert.deepEqual(releases, [location.resource, location.resource]);
+		const window = await claim();
+		assert.ok(window.accepted);
+		const fence = { resource: root.toString(), generation };
+		const stage = (data: string) => channel.call('window', 'stageBlocks', { ...fence, blocks: [{ digest, data }] });
+		await stage(bytes.toString('base64'));
+		await assert.rejects(stage('Yg=='), /Invalid artifact block content/);
+		await files.writeFileBytes(URI.joinPath(root, 'blocks', digest), Buffer.from('broken'), { create: false, overwrite: true });
+		await assert.rejects(stage(bytes.toString('base64')), /Invalid existing artifact block/);
+		window.subscription.dispose();
+		await assert.rejects(stage(bytes.toString('base64')), { name: 'FileRevisionConflictError' });
+		await channel.call('window', 'relocate');
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}

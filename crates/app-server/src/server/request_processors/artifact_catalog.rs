@@ -27,9 +27,13 @@ use ash_artifact_catalog::SqliteArtifactCatalog;
 use serde_json::Value;
 use std::sync::Arc;
 
+#[path = "artifact_archive.rs"]
+mod archive;
+
 #[derive(Clone, Default)]
 pub(super) struct ArtifactCatalogRequestProcessor {
-    writers: Arc<ash_artifact_catalog::ArtifactWriters>,
+    pub(super) writers: Arc<ash_artifact_catalog::ArtifactWriters>,
+    archives: Arc<archive::Uploads>,
     store: Option<Arc<SqliteArtifactCatalog>>,
     documents: Option<Arc<ash_documents::Documents>>,
 }
@@ -41,6 +45,7 @@ impl ArtifactCatalogRequestProcessor {
     ) -> Self {
         Self {
             writers: Arc::default(),
+            archives: Arc::default(),
             store: Some(store),
             documents,
         }
@@ -137,6 +142,7 @@ impl ArtifactCatalogRequestProcessor {
 
     pub(super) fn connection_closed(&self, owner: u64) {
         self.writers.disconnect(owner);
+        self.archives.disconnect(owner);
     }
 
     pub(super) fn remove_document(

@@ -1,3 +1,4 @@
+use ash_async_utils::CancellationToken;
 use ash_file_system::MAX_FILE_TRANSFER_BYTES;
 use sha2::Digest;
 use sha2::Sha256;
@@ -7,6 +8,7 @@ use std::io::Cursor;
 use std::io::Read;
 use std::io::Seek;
 use std::io::SeekFrom;
+use std::io::Write;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -16,6 +18,30 @@ pub const MAX_RESOURCE_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_READ_CHUNK_BYTES: usize = 262_144;
 const MAX_RESOURCES_PER_CONNECTION: usize = 128;
 const MAX_RESOURCE_BYTES_PER_CONNECTION: usize = 64 * 1024 * 1024;
+
+pub(crate) struct SnapshotWriter<'a> {
+    pub(crate) file: &'a mut std::fs::File,
+    pub(crate) cancellation: &'a CancellationToken,
+}
+
+impl Write for SnapshotWriter<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if self.cancellation.is_cancelled() {
+            return Err(std::io::Error::other("file snapshot cancelled"));
+        }
+        self.file.write(bytes)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.file.flush()
+    }
+}
+
+impl Seek for SnapshotWriter<'_> {
+    fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> {
+        self.file.seek(position)
+    }
+}
 
 pub struct ResourceStore {
     next_id: AtomicU64,

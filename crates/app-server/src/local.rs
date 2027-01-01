@@ -954,6 +954,7 @@ pub struct LocalProfileRuntime {
 
 struct LocalProfileStores {
     directory_cleanup: Arc<crate::server::session_directory_cleanup::ProfileDirectoryCleanup>,
+    canvas: Arc<crate::server::canvas::CanvasRuntime>,
     backup: Arc<ash_state::SqliteBackupStore>,
     artifact_catalog: Arc<ash_artifact_catalog::SqliteArtifactCatalog>,
     debug_workspaces: Arc<ash_debug_manager::DebugWorkspaceStore>,
@@ -1085,8 +1086,10 @@ impl LocalProfileStores {
             memories,
             learning,
         ) = tokio::try_join!(state_stores, memories_open, learning_open)?;
+        let backup = Arc::new(backup);
         Ok(Self {
-            backup: Arc::new(backup),
+            canvas: Arc::new(crate::server::canvas::CanvasRuntime::new(backup.clone())),
+            backup,
             artifact_catalog: Arc::new(artifact_catalog),
             debug_workspaces: Arc::new(debug_workspaces),
             projects: Arc::new(ash_projects::ProjectCoordinator::new(Arc::new(
@@ -2442,6 +2445,7 @@ async fn open_directory_server(
     )
     .await
     .map_err(open_error)?
+    .with_canvas_runtime(stores.canvas.clone())
     .with_login_service(login_service)
     .with_chatgpt_account(Arc::new(ash_chatgpt::ChatGptAccount::new(chatgpt_oauth)))
     .with_kimi_account(kimi_oauth)

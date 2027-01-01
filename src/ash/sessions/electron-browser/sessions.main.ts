@@ -17,6 +17,7 @@ import '../../workbench/contrib/url/browser/url.contribution.js';
 import { IPolicyService } from '../../platform/policy/common/policy.js';
 import { PolicyChannelClient } from '../../platform/policy/common/policyIpc.js';
 import { FileUserDataProvider } from '../../platform/userData/common/fileUserDataProvider.js';
+import { AppServerRemoteError } from '../../platform/agentHost/common/appServerError.js';
 import { AppServerProtocolClient } from '../../platform/agentHost/browser/appServerProtocolClient.js';
 import { AppServerIdeHost, confirmConversationHandoff } from '../../workbench/services/editor/browser/appServerIdeHost.js';
 import { IEnvironmentVariableService } from '../../workbench/contrib/terminal/common/environmentVariable.js';
@@ -57,6 +58,11 @@ import { ProxyChannel } from '../../base/parts/ipc/common/ipc.js';
 import { IBrowserPasswordService } from '../../platform/browserView/common/browserPasswordService.js';
 import { IBrowserViewService, ipcBrowserViewChannelName } from '../../platform/browserView/common/browserView.js';
 import { artifactFilesChannel, artifactFolder } from '../../platform/artifactCatalog/common/artifactFiles.js';
+import { AppServerArtifactArchives, IArtifactArchiveService } from '../../platform/artifactCatalog/browser/artifactArchiveService.js';
+import { AppServerCanvasGrants } from '../../platform/artifactCatalog/browser/appServerCanvasGrants.js';
+import { ICanvasGrants } from '../../platform/artifactCatalog/common/canvasGrants.js';
+import { IArtifactBlockService } from '../../platform/artifactCatalog/common/artifactBlocks.js';
+import { ArtifactBlockService } from '../../platform/artifactCatalog/browser/artifactBlockService.js';
 import { DiskFileSystemProviderClient } from '../../platform/files/common/diskFileSystemProviderClient.js';
 import { IMainProcessService } from '../../platform/ipc/common/mainProcessService.js';
 import { URLHandlerChannelClient } from '../../platform/url/common/urlIpc.js';
@@ -109,6 +115,7 @@ export async function main(
 							// The composer must wait for that context's directory binding.
 							const generation = workspaceGeneration;
 							await workspaceChange;
+							await api.whenWorkspaceDirectoriesReady();
 							if (sessions.isDisposed || generation !== workspaceGeneration) throw new CancellationError();
 						}
 						await workbench.acceptHandoff(handoff.options);
@@ -262,6 +269,11 @@ export async function main(
 		));
 		const playwrightService = profileServices.get(IPlaywrightService);
 		serviceCollection.set(IMainProcessService, mainProcessService);
+		if (localBrowserClient) {
+			serviceCollection.set(ICanvasGrants, new AppServerCanvasGrants(localBrowserClient));
+			serviceCollection.set(IArtifactArchiveService, new AppServerArtifactArchives(localBrowserClient));
+		}
+		serviceCollection.set(IArtifactBlockService, new ArtifactBlockService(api.userDataHome, mainProcessService.getChannel(artifactFilesChannel)));
 		// UI-only development hosts start without an App Server. A reconnecting
 		// server still owns its client and keeps the normal generation checks.
 		serviceCollection.set(IArtifactWriteService, localBrowserClient
@@ -334,8 +346,13 @@ export async function main(
 				workspace = initialWorkspace;
 				workspaceSelection = selectionFromWorkspace(workspace);
 			}
+		}).catch(error => {
+			// A background turn can keep the previous workspace busy. An empty local
+			// window can show profile data while draft handoffs still require a binding.
+			if (!workspaceAuthority && !initialWorkspace.folders.length &&
+				error instanceof AppServerRemoteError && error.errorName === 'EnvironmentBusy') return;
+			throw error;
 		});
-		// Workbench construction will take ownership of startup errors.
 		void initialWorkspaceReady.catch(() => undefined);
 		workspaceChange = initialWorkspaceReady;
 		const workspaceSubscription = workspaceContext.onDidChange(value => {

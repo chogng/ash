@@ -1,4 +1,4 @@
-import type { CanvasPathLayers } from './canvasPathLayers.js';
+import type { CanvasVisibleShapes } from './live/canvasVisibleScene.js';
 import type { CanvasBounds } from '../../common/canvasGeometry.js';
 import { getCanvasVectorContours, ensureCanvasVectorGeometry } from './canvasVectorGeometry.js';
 import type { CanvasShape } from '../../common/model/canvasDocument.js';
@@ -30,6 +30,19 @@ function contours(shape: CanvasPath) {
 		if (ends.length) paths.push({ d: canvasPathData(ends, bounds), fill: stroke, strokeOutline: true });
 	}
 	return paths;
+}
+
+/** The live renderer accepts editable controls for compound paths. Their
+ * generated outlines can be much larger than the original network or stops.
+ * Portable still and Motion snapshots keep the existing draw contract. */
+function liveContours(shape: CanvasPath) {
+	if (!needsCanvasPathGroup(shape)) return contours(shape);
+	const { width, height, fill, nodes, closed, subpaths, network, widthPoints, strokeWidth, stroke, strokeCap,
+		strokeJoin, strokeAlignment, dashArray, fillRule, cornerSmoothing } = shape;
+	return {
+		width, height, fill, nodes, closed, subpaths, network, widthPoints, strokeWidth, stroke, strokeCap,
+		strokeJoin, strokeAlignment, dashArray, fillRule, cornerSmoothing
+	};
 }
 
 /** Keep link styling without including link destinations in the native job. */
@@ -64,7 +77,7 @@ function layer(shape: CanvasShape, still?: Still, origin?: CanvasBounds, shallow
 		motion: !still && motion ? { duration: motion.duration, loop: motion.loop, keyframes: motion.keyframes } : undefined
 	};
 	switch (shape.kind) {
-		case 'path': return { ...base, paths: contours(shape) };
+		case 'path': return { ...base, paths: shallow ? liveContours(shape) : contours(shape) };
 		case 'rectangle': case 'ellipse': return base;
 		case 'image':
 			still?.versions.add(shape.assetVersionId);
@@ -120,6 +133,11 @@ interface Edit {
 	readonly children?: readonly Edit[];
 }
 
+interface Placement {
+	readonly slots: readonly number[];
+	readonly shape: CanvasShape;
+}
+
 // A drag preserves the immutable local artwork, including text runs and
 // vector controls. Boolean operands are part of the compiled contour.
 function sameArtwork(a: CanvasShape, b: CanvasShape): boolean {
@@ -134,13 +152,14 @@ function sameArtwork(a: CanvasShape, b: CanvasShape): boolean {
 
 /** Walk the same culled siblings as the interaction layer. A retained slot is
  * local to its parent. Reparented nodes therefore get fresh local transforms. */
-export function projectCanvasEdits(shapes: readonly CanvasShape[], previous?: ReadonlyMap<string, CanvasNode>, layers?: CanvasPathLayers, editingId?: string, uploads?: ReadonlySet<string>) {
+export function projectCanvasEdits(shapes: readonly CanvasShape[], previous?: ReadonlyMap<string, CanvasNode>, layers?: CanvasVisibleShapes, editingId?: string, uploads?: ReadonlySet<string>) {
 	const still: Still = { versions: new Set(), text: [] };
 	let needsBackground = false;
-	function visit(list: readonly CanvasShape[], prior?: ReadonlyMap<string, CanvasNode>, parent?: CanvasShape): { nodes: ReadonlyMap<string, CanvasNode>; edits: Edit[]; changed: boolean; } {
+	function visit(list: readonly CanvasShape[], prior?: ReadonlyMap<string, CanvasNode>, parent?: CanvasShape): { nodes: ReadonlyMap<string, CanvasNode>; edits: Edit[]; changed: boolean; placement?: Placement; } {
 		const nodes = new Map<string, CanvasNode>();
 		const edits: Edit[] = [];
 		let run: Edit | undefined;
+		let placement: Placement | undefined;
 		const count = layers?.count(parent) ?? list.length;
 		let changed = false;
 		for (let i = 0; i < count; i++) {
@@ -170,6 +189,11 @@ export function projectCanvasEdits(shapes: readonly CanvasShape[], previous?: Re
 				continue;
 			}
 			run = undefined;
+			// A direct placement is valid only if this is the sole change at
+			// every depth and the retained parent-relative slots still match.
+			if (changed || !same || old.index !== index) placement = undefined;
+			else if (moved && !children?.changed) placement = { slots: [index], shape };
+			else if (!moved && children?.placement) placement = { slots: [index, ...children.placement.slots], shape: children.placement.shape };
 			changed = true;
 			edits.push({
 				from: old?.index,
@@ -179,7 +203,8 @@ export function projectCanvasEdits(shapes: readonly CanvasShape[], previous?: Re
 			});
 			nodes.set(shape.id, { index, shape, children: children?.nodes });
 		}
-		return { nodes, edits, changed: changed || nodes.size !== (prior?.size ?? 0) };
+		const resized = nodes.size !== (prior?.size ?? 0);
+		return { nodes, edits, changed: changed || resized, placement: resized ? undefined : placement };
 	}
 	return { ...visit(shapes, previous), versions: still.versions, needsBackground };
 }

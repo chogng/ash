@@ -2,7 +2,7 @@ import { h, svg } from '../../../../base/browser/dom.js';
 import type { GridListLayout } from '../../../../base/browser/ui/list/gridList.js';
 import { localize } from '../../../../nls.js';
 import type { DisposableStore } from '../../../../base/common/lifecycle.js';
-import { CanvasStillView } from '../../canvas/browser/rendering/canvasStillView.js';
+import { CanvasStillView } from '../../canvas/browser/rendering/still/canvasStillView.js';
 import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
 import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 

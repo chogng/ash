@@ -10,7 +10,7 @@ export const resolve: ResolveHookSync = (specifier, context, nextResolve) => {
 	const binding = /^(?:\.\.\/)+(\.build\/(?:canvas(?:-geometry)?\/web\/ash_canvas(?:_geometry)?|sheet-calc\/web\/ash_sheet_calc)(?:_runtime)?\.js)$/.exec(specifier);
 	if (binding) {
 		const url = new URL('../../' + binding[1], import.meta.url);
-		if (binding[1].includes('/ash_sheet_calc')) {
+		if (binding[1].includes('/ash_sheet_calc') || binding[1].endsWith('/ash_canvas_runtime.js')) {
 			url.pathname = url.pathname.replace(/_runtime\.js$/, '.js');
 			url.search = 'node';
 		}
@@ -29,18 +29,19 @@ export const resolve: ResolveHookSync = (specifier, context, nextResolve) => {
 };
 
 export const load: LoadHookSync = (url, context, nextLoad) => {
-	if (url.endsWith('/.build/sheet-calc/web/ash_sheet_calc.js?node')) {
+	const eager = /\/\.build\/(?:sheet-calc|canvas)\/web\/(ash_sheet_calc|ash_canvas)\.js\?node$/.exec(url);
+	if (eager) {
 		// Synchronous model tests run without the browser editor's async open step.
 		return {
 			format: 'module', shortCircuit: true,
 			source: `import { readFileSync } from 'node:fs';
-				import { initSync } from './ash_sheet_calc.js';
-				export * from './ash_sheet_calc.js';
-				export { default } from './ash_sheet_calc.js';
-				initSync({ module: readFileSync(new URL('./ash_sheet_calc_bg.wasm', import.meta.url)) });`,
+				import { initSync } from './${eager[1]}.js';
+				export * from './${eager[1]}.js';
+				export { default } from './${eager[1]}.js';
+				initSync({ module: readFileSync(new URL('./${eager[1]}_bg.wasm', import.meta.url)) });`,
 		};
 	}
-	const runtime = /\/\.build\/canvas(?:-geometry)?\/web\/(ash_canvas(?:_geometry)?)_runtime\.js$/.exec(url);
+	const runtime = /\/\.build\/canvas-geometry\/web\/(ash_canvas_geometry)_runtime\.js$/.exec(url);
 	if (runtime) {
 		// Node's fetch does not support the file URL used by the generated browser initializer.
 		return {

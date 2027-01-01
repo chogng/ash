@@ -14,6 +14,7 @@ ash-sqlite = { workspace = true }
 sqlx = { workspace = true, features = ["sqlite-bundled", "runtime-tokio"] }
 serde_json = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
+zip.workspace = true
 
 [dev-dependencies]
 tempfile = { workspace = true }

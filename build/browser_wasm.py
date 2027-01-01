@@ -33,7 +33,7 @@ class BrowserModule:
         suffixes = (".js", "_bg.wasm", ".d.ts", "_bg.wasm.d.ts")
         if self.runtime_export:
             suffixes += ("_runtime.js", "_runtime.d.ts")
-        if self.name in ("canvas", "canvas-geometry"):
+        if self.name in ("canvas", "canvas-geometry", "canvas-render"):
             suffixes += ("_bg.wasm.gz.bin",)
         return tuple(f"{self.stem}{suffix}" for suffix in suffixes)
 
@@ -136,7 +136,7 @@ def input_digest(root: Path, module: BrowserModule) -> str:
             ".cargo/config.toml",
         )
     ]
-    if module in (CANVAS, CANVAS_GEOMETRY):
+    if module in (CANVAS, CANVAS_GEOMETRY, CANVAS_RENDER):
         files.extend(
             [
                 root / "build/package.json",
@@ -263,6 +263,7 @@ def prepare(module: BrowserModule, root: Path = ROOT) -> Path:
             subprocess.run(bindings, cwd=root, check=True)
             if module in (CANVAS, CANVAS_GEOMETRY):
                 optimize_canvas(root, Path(temporary) / f"{module.stem}_bg.wasm")
+            if module in (CANVAS, CANVAS_GEOMETRY, CANVAS_RENDER):
                 compress_canvas(Path(temporary), module)
                 # Reduce parsing work for unbundled consumers too. Preserve
                 # ESM exports and import.meta.url for the renderer bundler.

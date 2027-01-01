@@ -28,6 +28,20 @@ impl AppServer {
             ));
         }
         let params: InitializeParams = decode(params)?;
+        if let Some(version) = params
+            .capabilities
+            .artifact_storage
+            .or(params.capabilities.artifact_tasks)
+            && (version != 1
+                || params.capabilities.artifact_storage.is_some()
+                    && params.capabilities.artifact_tasks.is_some()
+                || connection.authority != super::ConnectionAuthority::ProductHost
+                || self.canvas.is_none()
+                || params.capabilities.window.is_some()
+                || params.capabilities.app_tools.is_some())
+        {
+            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+        }
         if params
             .capabilities
             .app_tools
@@ -155,6 +169,30 @@ impl AppServer {
             },
             connection.allows_workflows(),
         );
+        if let Some(canvas) = &self.canvas {
+            if params.capabilities.artifact_storage.is_some() {
+                if !canvas.attach(connection.connection_id, &self.client_host) {
+                    self.client_host.unregister(connection.connection_id);
+                    return Err(RpcError::new(
+                        -32002,
+                        AppServerErrorName::ArtifactCatalogUnavailable,
+                    ));
+                }
+            } else if params.capabilities.artifact_tasks.is_some() {
+                canvas.register_task_client(connection.connection_id);
+            } else if connection.authority == super::ConnectionAuthority::ProductHost
+                && params
+                    .capabilities
+                    .app_tools
+                    .as_ref()
+                    .is_some_and(|tools| tools.agents && tools.desktop)
+            {
+                canvas.register_window(connection.connection_id, &self.client_host);
+            }
+            if connection.is_closed() {
+                canvas.disconnect(connection.connection_id);
+            }
+        }
         connection.set_initialized(params.capabilities.window);
         let (file_system, git, content_search, terminal, debug_adapter) =
             self.environment_features();
@@ -204,6 +242,17 @@ impl AppServer {
             contracts: Default::default(),
         };
         capabilities.advertise_contracts();
+        if self.canvas.is_some() && connection.authority == super::ConnectionAuthority::ProductHost
+        {
+            capabilities.contracts.insert(
+                "artifactArchive".into(),
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
+            );
+            capabilities.contracts.insert(
+                "artifactStorage".into(),
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
+            );
+        }
         if file_system {
             capabilities.contracts.insert(
                 "fileImport".into(),

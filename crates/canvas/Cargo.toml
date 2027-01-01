@@ -15,12 +15,13 @@ ryu-js.workspace = true
 serde = { workspace = true, features = ["rc"] }
 serde_json = { workspace = true, features = ["float_roundtrip", "preserve_order", "raw_value"] }
 thiserror.workspace = true
-uuid.workspace = true
+uuid = { workspace = true, features = ["v4"] }
 
 [features]
 wasm = ["dep:wasm-bindgen"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+uuid = { workspace = true, features = ["js"] }
 wasm-bindgen = { workspace = true, optional = true }
 
 [lints]

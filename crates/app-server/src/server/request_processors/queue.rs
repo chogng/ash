@@ -26,8 +26,16 @@ use serde_json::Value;
 /// Coordinates the existing owners needed by the queue adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
 pub(super) trait QueueRequestProcessorContext: Send + Sync {
-    fn artifact_host(&self, connection: u64) -> Option<String>;
-    fn artifact_connection(&self, instance: &str) -> Option<u64>;
+    fn artifact_host(
+        &self,
+        connection: u64,
+        intent: &ash_protocol::ArtifactIntent,
+    ) -> Option<String>;
+    fn artifact_connection(
+        &self,
+        instance: &str,
+        intent: Option<&ash_protocol::ArtifactIntent>,
+    ) -> Option<u64>;
     fn agent_runtime(&self) -> impl core_api::AgentRuntime + '_;
     fn bind_session_runtime(
         &self,
@@ -382,10 +390,10 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
             self.context
                 .turn_instruction_selection(&mut input, interpretation)?;
         }
-        let artifact_host = if ash_protocol::ArtifactIntent::from_input(&input).is_some() {
+        let artifact_host = if let Some(intent) = ash_protocol::ArtifactIntent::from_input(&input) {
             Some(
                 self.context
-                    .artifact_host(connection.connection_id)
+                    .artifact_host(connection.connection_id, intent)
                     .ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams))?,
             )
         } else {
@@ -582,7 +590,10 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
                 .map_err(|error| format!("{:?}", error.message))?
         };
         let connection_id = if let Some(host) = request.artifact_host.as_deref() {
-            let Some(connection) = self.context.artifact_connection(host) else {
+            let Some(connection) = self
+                .context
+                .artifact_connection(host, ash_protocol::ArtifactIntent::from_input(&input))
+            else {
                 return Ok(Delivery::Rejected("artifactHostUnavailable".into()));
             };
             Some(connection)

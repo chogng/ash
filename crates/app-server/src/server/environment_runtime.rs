@@ -2091,7 +2091,24 @@ impl AppServer {
                     .collect());
             }
         }
-        self.ensure_directory_transition_is_idle().await?;
+        // A returning Agent Window can request an empty workspace while
+        // the profile is running a turn with its own session grants. There
+        // is no directory transition if the workspace is already unbound.
+        // Preserve the active executor and all its session grants. An idle
+        // bind still initializes the home context and extension services.
+        let already_unbound = dirs.is_empty() && {
+            let runtime = self
+                .environment_runtime
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            runtime.dirs.is_empty()
+                && runtime.primary_dir_id.is_none()
+                && runtime.selected_grant.is_none()
+        };
+        match self.ensure_directory_transition_is_idle().await {
+            Err(EnvironmentRuntimeError::Busy) if already_unbound => return Ok(Vec::new()),
+            result => result?,
+        }
         if dirs.is_empty() {
             host.hooks.unbind_dir();
             host.tools.replace_executable(None, false)?;
@@ -2103,17 +2120,8 @@ impl AppServer {
             if let Some(extension_hosts) = &self.extension_hosts {
                 // A workspace without DiscoverPlugins still counts as a directory
                 // transition. Only another empty window can keep its hosts.
-                let directory_changed = {
-                    let runtime = self
-                        .environment_runtime
-                        .read()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    !runtime.dirs.is_empty()
-                        || runtime.primary_dir_id.is_some()
-                        || runtime.selected_grant.is_some()
-                };
                 extension_hosts
-                    .reconcile_unbound_dir(directory_changed)
+                    .reconcile_unbound_dir(!already_unbound)
                     .await;
             }
             let mut current = self

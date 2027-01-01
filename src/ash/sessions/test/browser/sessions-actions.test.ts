@@ -3,7 +3,7 @@ import { testSessionLookup } from '../../../workbench/contrib/sessions/test/brow
 import { testSessionPanes } from './testSessionPanes.js';
 import { SessionModel, createSession, copySession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import '../../contrib/docs/browser/docsDrafts.js';
-import '../../contrib/canvasEditor/browser/canvasDrafts.js';
+import '../../contrib/canvasEditor/browser/agent/canvasDrafts.js';
 import '../../contrib/data/browser/dataDraft.js';
 import '../../contrib/sheets/browser/sheetDraft.js';
 import { constObservable } from '../../../base/common/observable.js';
@@ -27,7 +27,7 @@ import { IProgressService } from '../../../platform/progress/common/progress.js'
 import '../../contrib/sessions/browser/sessionDetailsAction.js';
 import { IEditorService } from '../../../workbench/services/editor/common/editorService.js';
 import { NEW_SESSION_ACTION_ID } from '../../../workbench/contrib/sessions/common/chatConstants.js';
-import { ICanvasWorkingCopyService } from '../../contrib/canvasEditor/browser/canvasWorkingCopyService.js';
+import { ICanvasWorkingCopyService } from '../../contrib/canvasEditor/browser/workingCopy/canvasWorkingCopyService.js';
 import { IFileService } from '../../../platform/files/common/files.js';
 import { writePendingCreationKind } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { addArtifactToChat, createArtifactSession, createChatArtifact } from '../../contrib/artifact/browser/newArtifactAction.js';

@@ -84,6 +84,26 @@ export interface CanvasResources {
 }
 export const emptyCanvasResources: CanvasResources = Object.freeze({ collections: Object.freeze([]), variables: Object.freeze([]), styles: Object.freeze([]), libraries: Object.freeze([]) });
 export const canvasStyleFields = { fill: ['fill', 'fills'], text: canvasTextStyleKeys.filter(key => key !== 'fill' && key !== 'textAlign' && key !== 'textDirection' && key !== 'textLink'), effect: ['effects'], grid: ['layoutGuide'] } as const;
+
+export function invalidDesignToken(field: string): never {
+	throw new TypeError(localize('sessions.design.invalidTokens', 'Invalid or unsupported design token in {0}. Check the token name, values and references.', field));
+}
+
+/** Installing a global system never refreshes a snapshot already accepted by this document. */
+export function withDesignSystems(resources: CanvasResources = emptyCanvasResources, systems: readonly CanvasLibrary[]): CanvasResources {
+	const libraries = new Map(resources.libraries.map(library => [library.id, library]));
+	for (const system of systems) {
+		if (system.document.shapes.length || system.document.assets.length || system.document.resources?.libraries.length) invalidDesignToken(system.name);
+		const current = libraries.get(system.id);
+		if (current && current.uri !== system.uri) invalidDesignToken(system.name);
+		const snapshot = current ?? system;
+		libraries.set(system.id, snapshot.enabled ? snapshot : { ...snapshot, enabled: true });
+	}
+	const result = { ...resources, libraries: [...libraries.values()] };
+	validateCanvasResources(result);
+	return result;
+}
+
 function fail(): never { throw new TypeError(localize('sessions.design.invalidResources', 'Invalid design resource, binding, or circular variable alias.')); }
 function catalog(resources: CanvasResources, libraries: readonly CanvasLibrary[]): Pick<CanvasResources, 'collections' | 'variables' | 'styles'> {
 	if (!libraries.length) return { collections: resources.collections, variables: resources.variables, styles: resources.styles };

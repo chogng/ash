@@ -6,6 +6,8 @@ mod motion;
 mod mp4;
 #[cfg(not(target_arch = "wasm32"))]
 mod render;
+#[cfg(not(target_arch = "wasm32"))]
+mod still;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native;

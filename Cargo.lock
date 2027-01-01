@@ -702,6 +702,7 @@ dependencies = [
  "ash-automation",
  "ash-build-info",
  "ash-call",
+ "ash-canvas-host",
  "ash-chatgpt",
  "ash-client",
  "ash-collab",
@@ -972,6 +973,7 @@ dependencies = [
  "sqlx",
  "tempfile",
  "uuid",
+ "zip",
 ]
 
 [[package]]
@@ -1170,6 +1172,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "ash-canvas-host"
+version = "0.1.0"
+dependencies = [
+ "ash-canvas",
+ "ash-canvas-geometry",
+ "ash-canvas-render",
+ "cap-fs-ext",
+ "cap-std",
+ "hex",
+ "image",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "uuid",
+ "zip",
+]
+
+[[package]]
 name = "ash-canvas-render"
 version = "0.1.0"
 dependencies = [
@@ -1177,6 +1199,7 @@ dependencies = [
  "ash-canvas",
  "image",
  "resvg",
+ "rustybuzz",
  "serde",
  "serde_json",
  "unicode-segmentation",

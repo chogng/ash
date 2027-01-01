@@ -1,6 +1,6 @@
 import type { ArtifactExportFormat } from '../../artifact/browser/artifactExport.js';
-import { canvasPngExport, canvasSvgExport } from '../../canvas/browser/export/canvasImageFormats.js';
-import type { CanvasExportTarget } from '../../canvas/browser/export/canvasExport.js';
+import { canvasPngExport, canvasSvgExport } from '../../canvasEditor/browser/export/canvasImageFormats.js';
+import type { CanvasExportTarget } from '../../canvasEditor/browser/export/canvasExport.js';
 import { physicalKey } from '../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';

@@ -12,11 +12,221 @@ const ART: &str = "11223344-1234-4888-9555-123456789015";
 const FRAME: &str = "11223344-1234-4888-9555-123456789013";
 const ITEM: &str = "11223344-1234-4888-9555-123456789012";
 
+#[test]
+fn native_and_browser_reopen_the_same_projection_and_reject_partial_batches() {
+    let file: Value = serde_json::from_str(FIXTURE).unwrap();
+    let mut store = Store::open_manifest(file.clone(), ()).unwrap();
+    let base = store.version();
+    assert_eq!(store.serialized(), FIXTURE);
+    let update = json!({"type":"update","id":ITEM,"fields":{"y":18}});
+    let resolve = |edits: Value| {
+        store.resolve_tools(
+            &base,
+            "design",
+            &edits.to_string(),
+            "{}",
+            None,
+            &mut |_, _, _, _| unreachable!(),
+        )
+    };
+    let error = resolve(json!([update,{"type":"remove","id":"missing"}])).unwrap_err();
+    assert!(error.to_string().starts_with("edit[1]."));
+    assert_eq!(store.serialized(), FIXTURE);
+    let candidate = resolve(json!([update])).unwrap();
+    let change = store.prepare_manifest(&base, candidate, ()).unwrap();
+    assert!(store.commit(change, None).unwrap());
+    let expected = FIXTURE.replace("\"y\": 30", "\"y\": 18");
+    assert_eq!(store.serialized(), expected);
+    let body = store.checkpoint().binary_document().unwrap();
+    let archived = super::Archive::read(&body, false).unwrap().checkpoint;
+    let reopened = Store::open_manifest(archived.manifest(), ()).unwrap();
+    assert_eq!(reopened.serialized(), expected);
+    assert_ne!(reopened.version(), store.version());
+    assert!(store.undo(&store.version()).unwrap());
+    assert_eq!(store.serialized(), FIXTURE);
+    for children in [json!([FRAME]), json!([ITEM, ITEM]), json!([])] {
+        let mut broken = file.clone();
+        broken["artifacts"][ART]["objects"][FRAME]["children"] = children;
+        assert!(Store::open_manifest(broken, ()).is_err());
+    }
+}
+
+#[test]
+fn native_tool_changes_resize_their_frame_and_keep_the_text_measurement_in_one_undo() {
+    let mut file: Value = serde_json::from_str(FIXTURE).unwrap();
+    let shapes = &mut file["artifacts"][ART]["objects"];
+    shapes[FRAME]["autoLayout"] = json!({"direction":"horizontal","gap":4,"padding":{"left":2,"right":2,"top":3,"bottom":3},"align":"start","justify":"start","width":"hug","height":"hug"});
+    shapes[ITEM]["kind"] = json!("text");
+    shapes[ITEM]["textAutoResize"] = json!("width");
+    shapes[ITEM]["text"] = json!("Before");
+    shapes[ITEM]["fontSize"] = json!(12);
+    let mut editor = Store::open_manifest(file.clone(), ()).unwrap();
+    let start = editor.version();
+    let mut literal = file["artifacts"][ART]["objects"][ITEM].clone();
+    literal["text"] = json!("After");
+    literal["textRuns"] = json!([]);
+    let proposal = editor
+        .prepare_layers(&start, &json!([literal]).to_string(), ())
+        .unwrap();
+    let mut calls = 0;
+    let resolved = editor
+        .resolve_editor(&proposal, &mut |layer, _, _, _| {
+            calls += 1;
+            assert_eq!(layer["text"], "After");
+            Ok([63., 18.])
+        })
+        .unwrap()
+        .unwrap();
+    assert_eq!(calls, 1);
+    let changes: Vec<Value> = serde_json::from_str(resolved.input()).unwrap();
+    assert_eq!(changes.len(), 2);
+    assert_eq!(changes[0]["id"], FRAME);
+    assert_eq!(changes[1]["id"], ITEM);
+    assert_eq!(editor.version(), start);
+    assert!(editor.commit(resolved.prepare(()), None).unwrap());
+    assert!(matches!(
+        editor.resolve_editor(&proposal, &mut |_, _, _, _| unreachable!()),
+        Err(Error::StaleVersion)
+    ));
+
+    let mut store = Store::open_manifest(file, ()).unwrap();
+    let before = store.serialized();
+    let base = store.version();
+    let edits = json!([{"type":"update","id":ITEM,"fields":{"text":"After"}}]);
+    let next = store
+        .resolve_tools(
+            &base,
+            "design",
+            &edits.to_string(),
+            "{}",
+            None,
+            &mut |s, _, _, _| {
+                assert_eq!(s["text"], "After");
+                Ok([63., 18.])
+            },
+        )
+        .unwrap();
+    let shapes = &next["artifacts"][ART]["objects"];
+    assert_eq!(shapes[FRAME]["width"].as_f64(), Some(67.));
+    assert_eq!(shapes[FRAME]["height"].as_f64(), Some(24.));
+    assert_eq!(shapes[ITEM]["x"].as_f64(), Some(2.));
+    let change = store.prepare_manifest(&base, next, ()).unwrap();
+    assert!(store.commit(change, None).unwrap());
+    assert_eq!(store.serialized(), editor.serialized());
+    assert!(editor.undo(&editor.version()).unwrap());
+    assert!(store.undo(&store.version()).unwrap());
+    assert_eq!(editor.serialized(), before);
+    assert_eq!(store.serialized(), before);
+    assert!(editor.redo(&editor.version()).unwrap());
+    assert!(store.redo(&store.version()).unwrap());
+    assert_eq!(editor.serialized(), store.serialized());
+}
+
 fn projection(y: i32) -> Value {
     json!({"schemaVersion":2,"documentId":DOC,"artifactId":ART,"createdAt":100,
         "mode":"design","assets":[],
         "shapes":[{"id":FRAME,"x":0,"y":0,"width":240,"height":180,"rotation":90,"fill":"#ffffff","kind":"frame","clip":true,
         "children":[{"id":ITEM,"x":20,"y":y,"width":12,"height":12,"rotation":0,"fill":"#000000","kind":"rectangle"}]}]})
+}
+
+#[test]
+fn position_delta_matches_full_transaction_in_order_across_modes() {
+    const SIBLING: &str = "11223344-1234-4888-9555-123456789016";
+    for kind in ["design", "slides", "motion", "whiteboard"] {
+        let mut input = projection(30);
+        input["mode"] = json!(kind);
+        let children = input["shapes"][0]["children"].as_array_mut().unwrap();
+        let mut sibling = children[0].clone();
+        sibling["id"] = json!(SIBLING);
+        children.push(sibling);
+        let input = input.to_string();
+        let mut live = Store::open(&input, ()).unwrap();
+        let mut native = Store::open(&input, ()).unwrap();
+        let initial = live.serialized();
+        let base = live.version();
+        let edits = json!([
+            {"type":"update","id":SIBLING,"fields":{"x":2,"text":null}},
+            {"type":"update","id":ITEM,"fields":{"y":-12.5}},
+            {"type":"update","id":SIBLING,"fields":{"y":9}}
+        ])
+        .to_string();
+        let changes = live
+            .position_changes(&base, kind, &edits, "{}")
+            .unwrap()
+            .unwrap();
+        assert_eq!(changes[0]["id"], ITEM);
+        assert_eq!(changes[1]["id"], SIBLING);
+        assert_eq!(changes.as_array().unwrap().len(), 2);
+        let delta = live
+            .prepare_layers(&base, &changes.to_string(), ())
+            .unwrap();
+        let full = native
+            .resolve_tools(
+                &native.version(),
+                kind,
+                &edits,
+                "{}",
+                None,
+                &mut |_, _, _, _| unreachable!(),
+            )
+            .unwrap();
+        let full = native
+            .prepare_manifest(&native.version(), full, ())
+            .unwrap();
+        assert!(live.commit(delta, None).unwrap());
+        assert!(native.commit(full, None).unwrap());
+        assert_eq!(live.serialized(), native.serialized());
+        assert!(matches!(
+            live.position_changes(&base, kind, &edits, "{}"),
+            Err(Error::StaleVersion)
+        ));
+        live.undo(&live.version()).unwrap();
+        assert_eq!(live.serialized(), initial);
+        live.redo(&live.version()).unwrap();
+        assert_eq!(live.serialized(), native.serialized());
+    }
+}
+
+#[test]
+fn position_delta_checks_ancestors_and_declines_dependency_changes() {
+    let edits = json!([{"type":"update","id":ITEM,"fields":{"y":-1}}]).to_string();
+    let mut input = projection(30);
+    input["shapes"][0]["locked"] = json!(true);
+    let locked = Store::open(&input.to_string(), ()).unwrap();
+    let error = locked
+        .position_changes(&locked.version(), "design", &edits, "{}")
+        .unwrap_err();
+    assert_eq!(error.to_string(), "edit[0].lockedLayer");
+    let source = Store::open(&projection(30).to_string(), ()).unwrap();
+    assert!(
+        source
+            .position_changes(&source.version(), "slides", &edits, "{}")
+            .is_err()
+    );
+    for fields in [
+        json!({"x":1,"width":10}),
+        json!({"text":"abc"}),
+        json!({"fill":"#cccccc"}),
+    ] {
+        let mixed = json!([{"type":"update","id":ITEM,"fields":fields}]).to_string();
+        assert!(
+            source
+                .position_changes(&source.version(), "design", &mixed, "{}")
+                .unwrap()
+                .is_none()
+        );
+    }
+    input["shapes"][0]["locked"] = json!(false);
+    input["shapes"][0]["autoLayout"] = json!({
+        "direction":"horizontal","gap":0,"align":"start","justify":"start",
+        "width":"fixed","height":"fixed","padding":{"left":0,"top":0,"right":0,"bottom":0}
+    });
+    let flow = Store::open(&input.to_string(), ()).unwrap();
+    assert!(
+        flow.position_changes(&flow.version(), "design", &edits, "{}")
+            .unwrap()
+            .is_none()
+    );
 }
 
 fn edit(store: &mut Store<i32>, y: i32, group: Option<&str>) -> bool {
@@ -610,6 +820,24 @@ fn shared_rich_layers_keep_exact_saved_bytes_across_reordering_and_history() {
         .replace(&store.version(), &projection(30).to_string(), ())
         .unwrap();
     assert_eq!(store.serialized(), FIXTURE);
+}
+
+#[test]
+fn native_paths_use_the_reopened_browser_order_before_computing_revisions() {
+    let mut file: Value = serde_json::from_str(FIXTURE).unwrap();
+    let node = |n| json!({"x":n,"y":n,"incoming":{"x":n,"y":n},"outgoing":{"x":n,"y":n}});
+    let nodes = json!([node(0), node(1)]);
+    let record = &mut file["artifacts"][ART]["objects"][ITEM];
+    *record = json!({"kind":"path","id":ITEM,"x":0,"y":10,"width":20,"height":30,
+        "fill":"#102030","rotation":17,"nodes":nodes,"closed":false,"strokeWidth":2,
+        "subpaths":[{"closed":false,"nodes":nodes}],"fillRule":"evenodd"});
+    let initial = Store::open_manifest(file.clone(), ()).unwrap().serialized();
+    file["artifacts"][ART]["objects"][ITEM] = json!({"id":ITEM,"x":0,"y":10,"width":20,"height":30,
+        "rotation":17,"fill":"#102030","fillRule":"evenodd","subpaths":[{"nodes":nodes,"closed":false}],
+        "kind":"path","nodes":nodes,"closed":false,"strokeWidth":2});
+    let expected = Store::open_manifest(file, ()).unwrap().serialized();
+    assert_eq!(initial, expected);
+    assert!(initial.find("\"fillRule\"").unwrap() < initial.find("\"kind\": \"path\"").unwrap());
 }
 
 #[test]

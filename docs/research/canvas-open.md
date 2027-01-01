@@ -1,10 +1,143 @@
 # Canvas open, path data and visible drawing
 
+## Browser module packaging
+
+Run `node build/python.ts -B test/benchmarks/canvas/packaging.py` from the repository root.
+[The build](../../test/benchmarks/canvas/packaging.py) checks the uncompressed
+control against the deployed render binary. It also builds a combined entry
+that exports both the document store and the renderer using the document
+profile. The browser loads identical views, including both live and fallback
+checks. Geometry remains a separate, on-demand module in all three cases.
+
+[The harness](../../test/benchmarks/canvas/packaging.mjs) rotates all three
+configurations across 15 fresh pages per configuration on Chromium 149.0.7827.55
+and 12th Gen Intel(R) Core(TM) i5-12600KF. It uses an uncached loopback origin, 1024 × 768 viewport and
+device scale 1. Core time includes importing the browser bundle. First paint
+includes initialization of a 1,000-object view. Times are medians in ms.
+Pages count 64 KiB of linear WASM memory after first paint and after the
+interaction suite. The table describes linear allocations only.
+
+| Configuration           | Core bytes | Total WASM bytes | Core ms | First paint ms | First pages | Retained pages | 10k drag p50 / p95 / p99 ms |
+| ----------------------- | ---------: | ---------------: | ------: | -------------: | ----------: | -------------: | --------------------------: |
+| Separate, raw renderer  |     465969 |          5007561 |   20.62 |          105.9 |         168 |            530 |           2.91 / 3.6 / 4.62 |
+| Separate, gzip renderer |     465969 |          2486134 |   20.38 |          98.46 |         168 |            530 |          2.94 / 3.68 / 4.05 |
+| Combined, gzip          |    2122082 |          2122082 |   37.01 |          104.1 |         146 |            475 |           2.91 / 3.41 / 4.2 |
+
+The deployed build keeps two modules and compresses the renderer. A combined
+entry saves memory after a full session but would require every document
+consumer to initialize the paint and font code. The separate renderer can
+also fail independently. The raw and compressed controls execute the same
+WASM bytes. The interaction percentiles come from 100 frames per action
+on the last page and include sampling noise. Each configuration had to pass
+the same pixel checks and issue a single position update with no JSON patch
+for the isolated move.
+
+## Restarting with a legacy file
+
+Run `node test/benchmarks/canvas/run.mjs --restart` with commit
+`3004945359` available locally. The [control](../../test/benchmarks/canvas/restart.mjs)
+loads the old cache with the current parser. A seeded profile is shared by
+nine new Chromium processes per case, alternating the run order at 1280 × 720
+and device scale 1. The legacy v2 document contains 1,878,702 characters.
+Each open checks serialized bytes, history isolation and lazy path retention.
+The measurements exclude browser startup and the idle cache write.
+The OS file cache stays warm.
+
+| Source and cache                                        | Median time to board in ms |
+| ------------------------------------------------------- | -------------------------: |
+| In-memory source, current reader                        |                      20.82 |
+| In-memory source, wait for the old IndexedDB connection |                      30.34 |
+| Origin private file system, current reader              |                      30.78 |
+| Same file, start IndexedDB in parallel with the read    |                      31.63 |
+
+With an already connected database, the median board work changed from
+20.50 to 19.54 ms. Connecting first cost 10.71
+ms at the median. Starting the connection alongside the file read produced
+1 hit out of 9 cold starts. The product now keeps only the bounded
+[in-memory cache](../../src/ash/sessions/contrib/canvas/browser/storage/canvasDocumentCache.ts).
+The older IndexedDB runs below used different startup conditions. Opening
+an old document leaves its original format and any previous database alone.
+
+## Bitmap export and native handoff
+
+The [desktop smoke test](../../test/smoke/areas/sessions/canvas-media.spec.ts)
+and [browser harness](../../test/benchmarks/canvas/live.mjs) render the same
+[fixture](../../test/fixtures/canvasStill.ts). Run the smoke test with
+`ASH_TEST_CANVAS_STILL_BENCH=1` and the browser harness with
+`node test/benchmarks/canvas/run.mjs --still`. The table reports medians in
+milliseconds across seven renders per size, excluding activation. Desktop
+time includes handing off the snapshot and reading the encoded result.
+All 28 pairs of decoded RGBA buffers have matching SHA-256 digests.
+
+| Output      | Browser paint | Browser paint and PNG | Desktop job |
+| ----------- | ------------: | --------------------: | ----------: |
+| 320 × 200   |          1.29 |                  2.13 |       18.31 |
+| 640 × 400   |          1.94 |                  3.14 |       22.35 |
+| 1280 × 800  |          4.92 |                  7.67 |       38.08 |
+| 2560 × 1600 |         14.62 |                 22.49 |       97.32 |
+
+Local rendering minimized elapsed time for this scene. The largest surface
+also occupied most of a 60 Hz frame in synchronous paint alone. Activation
+adds a separate cold cost (231.0 ms for the extension and
+46.9 ms for the renderer in this run). The editor keeps
+small crops local and offers the extension surfaces of at least 1,048,576
+pixels or drawings with 256 visible layers, including nested content.
+These are scheduling thresholds. The density cutoff is a heuristic and
+the table describes a fixed scene. Web export stays local.
+
+## Text converted to paths
+
+Run `node test/benchmarks/canvas/outlines.mjs` after building the browser renderer.
+[The comparison](../../test/benchmarks/canvas/outlines.mjs) loads the same
+font bytes into the production Rust outline API and the former JavaScript
+and HarfBuzz implementation. The reference dependencies are used by the
+benchmark only. The Windows run covered ten cases including ligatures on
+and off, combining marks, alternates, a variable face, CJK, Japanese and
+Korean faces, Arabic and Hebrew. System font cases depend on local availability.
+
+Glyph IDs, UTF-16 clusters, advances and offsets agreed in all ten cases.
+At 96 px per em the largest bounds difference was 0.101 px for the variable
+face. Accumulated absolute alpha differences divided by reference alpha
+ranged from 0.24% to 1.53%. The rasterizer samples equivalent quadratic
+and cubic curves differently. The guard allows 0.5 px and 3% respectively.
+Separate browser tests check placement against the displayed SVG, truncation,
+rich colors, undo, font access failures and save/reopen.
+
+## Single-layer placement in a retained view
+
+The [live benchmark](../../test/benchmarks/canvas/live.mjs) renders 1,000 and
+10,000 visible rectangles in an 800 × 480 CSS pixel viewport. Run
+`node test/benchmarks/canvas/run.mjs --live` for 100 samples per action.
+The smoke run also counts calls for a one-pixel move next to a distant
+blur. It must issue one placement and zero JSON updates, repaint a 15 × 14
+tile and match the displayed pixels of a full still.
+
+A local Windows comparison used Chromium 149.0.7827.55 on a Core i5-12600KF
+with the same renderer binary for both paths. For each run, the harness
+started a fresh browser, warmed each drag twice and measured 250 drag
+samples, skipping pan and zoom. The control build disabled only the
+`scene.placement` branch in [the browser surface](../../src/ash/sessions/contrib/canvas/browser/rendering/live/canvasLiveView.ts).
+Run order was direct, JSON, JSON, direct, direct, JSON. The ranges below
+are the minimum and maximum of three run-level percentiles in milliseconds.
+
+| Visible rectangles | Update           | p50       | p95       | p99       |
+| ------------------ | ---------------- | --------- | --------- | --------- |
+| 1,000              | JSON patch       | 0.25–0.33 | 0.43–0.53 | 0.63–0.81 |
+| 1,000              | Direct placement | 0.27–0.28 | 0.39–0.40 | 0.53–0.58 |
+| 10,000             | JSON patch       | 2.43–2.47 | 2.97–3.07 | 3.52–4.25 |
+| 10,000             | Direct placement | 2.08–2.10 | 2.63–2.73 | 3.32–4.15 |
+
+The dense case improved at p50 and p95. The p99 ranges overlap. Both
+paths still traverse visible siblings in TypeScript. These measurements
+cover synchronous updates through layout and exclude input queueing and
+compositor presentation. They provide no evidence about the startup cost
+of combining the document and renderer WASM modules.
+
 ## Viewport reads and incremental saves
 
 ### File contract
 
-The [v4 package](../../src/ash/sessions/contrib/canvas/common/model/canvasPackage.ts)
+The [v4 package](../../src/ash/sessions/contrib/canvas/common/storage/canvasPackage.ts)
 keeps the catalog projection and atomic commit point in `manifest.json`.
 The directory lists lengths and digests for immutable `blocks/<sha256>`.
 Original media stays in `assets/<sha256>`. This layout supports incremental
@@ -60,7 +193,7 @@ use physical chunks up to 512 KiB.
   Their rectangles include ancestor rotation and scaling. Interleaved paint
   order can limit selectivity. Fit, structural saves, export, sharing and
   whole-document commands explicitly load remaining ranges.
-- [Viewport and point queries](../../src/ash/sessions/contrib/canvas/browser/canvasPackageFiles.ts)
+- [Viewport and point queries](../../src/ash/sessions/contrib/canvas/browser/storage/canvasPackageFiles.ts)
   fetch the header and intersecting ranges, verify lengths and digests, then
   use the existing Rust scene for exact picking. The renderer overscans by
   48 CSS pixels. Panning decodes only missing groups against the pinned
@@ -117,7 +250,7 @@ Rust returns eleven f64 values per visible slot for both independent ASH4
 boards and nested scenes in paint order. Each row contains the slot, world center, local width and
 height, scaled cosine and sine, and four world ink bounds. The query includes
 the parent of an overflowing child. The SVG frame still owns clipping. The
-[canvas painter](../../src/ash/sessions/contrib/canvas/browser/rendering/canvasPathLayers.ts)
+[canvas painter](../../src/ash/sessions/contrib/canvas/browser/rendering/svg/canvasPathLayers.ts)
 uses the slot to find the verified paint and control offsets. It builds
 Path2D objects only for visible paths and replays overlapping neighbors when
 a region changes. Native geometry is weakly keyed by browser document and
@@ -1025,7 +1158,7 @@ from 235,774 to 233,171 bytes with `gzip -9n` (-1.1%). The separate
 The previous cache sped up repeat parsing but the file service still read and
 hashed the full JSON source and every movie on every open. That cost dominated
 the first screen even with all 500 paths visible. The new
-[package codec](../../src/ash/sessions/contrib/canvas/common/model/canvasPackage.ts)
+[package codec](../../src/ash/sessions/contrib/canvas/common/storage/canvasPackage.ts)
 stores the geometry the reader needs. The catalog reads only a small v3
 directory. A model open verifies its blocks, reconstructs the object table,
 and passes the aligned numeric controls to the existing Rust writer. Contiguous
@@ -1035,7 +1168,7 @@ and construction of the picking index still take place.
 ### Earlier v3 file contract
 
 - `manifest.json` names immutable `blocks/<sha256>` by digest and length.
-  The [file adapter](../../src/ash/sessions/contrib/canvas/browser/canvasPackageFiles.ts)
+  The [file adapter](../../src/ash/sessions/contrib/canvas/browser/storage/canvasPackageFiles.ts)
   writes the blocks and media before conditionally replacing the directory
   against its exact disk revision. A failed save leaves the previous revision
   readable. Superseded blocks remain on disk. The writer still encodes from
@@ -1108,8 +1241,8 @@ unchanged at 606,843 bytes, or 235,500 bytes with gzip -9.
 
 ## Earlier JSON first open and reopen
 
-The [catalog](../../src/ash/sessions/contrib/canvasEditor/browser/canvasWorkingCopyService.ts)
-and [working copy](../../src/ash/sessions/contrib/canvasEditor/browser/canvasWorkingCopy.ts)
+The [catalog](../../src/ash/sessions/contrib/canvasEditor/browser/workingCopy/canvasWorkingCopyService.ts)
+and [working copy](../../src/ash/sessions/contrib/canvasEditor/browser/workingCopy/canvasWorkingCopy.ts)
 used to parse the same revision independently. On each open the model then
 copied the anchors back into numbers for Rust. Placing a nested path copied
 the entire shape even when drawing only needed its frame. An instrumented
@@ -1127,7 +1260,7 @@ expanding that contour. Paths with special vertices or individual contour
 fills still go through the general parser. A first open still parses the
 entire JSON string, validates the document and builds the full picking index.
 
-The [cache](../../src/ash/sessions/contrib/canvas/browser/canvasDocumentCache.ts)
+The [cache](../../src/ash/sessions/contrib/canvas/browser/storage/canvasDocumentCache.ts)
 uses the manifest URI and the exact content revision returned by the file
 service. Each open still reads the source. The service keeps up to four v2
 documents in memory. When layout resolves to the same shape tree, a new
@@ -1136,8 +1269,8 @@ root with independent history, version and pending edits. Eviction releases
 the cached checkpoint. A changed revision requires a fresh read, including
 after a save.
 
-For managed manifests with packed paths and 64 Ki to 8 Mi characters,
-an idle task stores a versioned header and aligned Float64 controls in
+In the historical implementation, managed manifests with packed paths
+and 64 Ki to 8 Mi characters were eligible for an idle task that stored a versioned header and aligned Float64 controls in
 IndexedDB. There are 16 slots with an 8 MiB payload limit each. The fixture
 uses 540,224 bytes of binary payload for 1,878,702 bytes of source (28.8%).
 The reader checks the key, revision, digest, schema, lengths and finite
@@ -1222,10 +1355,10 @@ The root envelope lets a fully visible document skip the traversal and the
 slot transfer. Same-order edits replace changed bounds in the existing tree.
 Moving a path shares its local Rust hit regions across the patch.
 
-[CanvasBoard](../../src/ash/sessions/contrib/canvas/browser/rendering/canvasBoard.ts)
+[CanvasBoard](../../src/ash/sessions/contrib/canvas/browser/rendering/live/canvasBoard.ts)
 keeps a 48 CSS pixel border around the viewport. A small pan or a pan across
 a fully cached document uses the CSS camera. Other pans refresh the visible
-projection. The [path layers](../../src/ash/sessions/contrib/canvas/browser/rendering/canvasPathLayers.ts)
+projection. The [path layers](../../src/ash/sessions/contrib/canvas/browser/rendering/svg/canvasPathLayers.ts)
 group adjacent ordinary paths in their original SVG stacking positions.
 They compile numeric cubic controls into local Path2D objects. A pose change
 updates the drawing transform. Each layer clears the union of old and new
@@ -1310,7 +1443,7 @@ ended at model and scene readiness. It missed how much work both engines
 hand back to the host. The [widget](../../src/ash/sessions/contrib/canvasEditor/browser/widget/canvasEditorWidget.ts)
 chooses the document or page. Its scene builds a spatial index for picking.
 The original [view](../../src/ash/sessions/contrib/canvasEditor/browser/widget/canvasEditorView.ts)
-passed every root to the [SVG renderer](../../src/ash/sessions/contrib/canvas/browser/rendering/canvasSvgRenderer.ts).
+passed every root to the [SVG renderer](../../src/ash/sessions/contrib/canvas/browser/rendering/svg/canvasSvgRenderer.ts).
 On first mount it descended through each frame and converted numeric Bézier
 controls into SVG path text. The browser consumes that text again. Making
 only the writer faster leaves this work untouched.

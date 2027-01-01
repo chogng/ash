@@ -291,6 +291,8 @@ fn registry_method_and_notification_names_are_unique() {
         host_methods,
         BTreeSet::from([
             "app/request",
+            "artifactStorage/request",
+            "artifactStorage/release",
             "ide/hostRequest",
             "hostResource/read",
             "hostResource/release",

@@ -1,6 +1,6 @@
 import { toDisposable } from '../../../base/common/lifecycle.js';
 import { WebWorkerServer, type WebWorkerPort } from '../../../base/common/worker/webWorker.js';
-import { appServerDecodeChannel, appServerDecodeHandler } from './appServerProtocolDecoding.js';
+import { appServerDecodeChannel, appServerDecodeHandler } from '../common/appServerProtocolDecoding.js';
 
 // This Worker is part of the Renderer protocol client, with no transport or UI access.
 const scope = globalThis as unknown as {

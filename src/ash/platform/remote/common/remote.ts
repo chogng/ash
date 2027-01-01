@@ -13,6 +13,11 @@ const SSH_HOST_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,251}[A-Za-z0-9])?$/;
 /** Stable frontend view of a remote backend connection lifecycle. */
 export type RemoteConnectionState = 'disconnected' | 'connecting' | 'connected' | 'disconnecting' | 'reconnecting';
 
+export function validateRemoteConnectionResolverPrefix(value: string): string {
+	if (!/^[a-z][a-z0-9-]{0,63}$/.test(value)) { throw new TypeError('Invalid Remote authority prefix'); }
+	return value;
+}
+
 /** An SSH config host whose credentials remain owned by the native SSH client. */
 export interface SshRemoteAuthority {
 	readonly type: 'ssh';

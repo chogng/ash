@@ -1,5 +1,4 @@
-import { NativeBoard, NativeLeaf } from '../../canvas/common/model/canvasNativeBoard.js';
-import { canvasShapeNames, layerName } from '../../canvas/common/model/canvasShapes.js';
+import { createCanvasLayerQuery, type CanvasLayer } from '../../canvas/common/model/canvasLayers.js';
 import './canvasViews.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
@@ -12,16 +11,11 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { WorkbenchObjectTree } from '../../../../platform/list/browser/listService.js';
 import { ViewPane, type IViewPaneOptions } from '../../../../workbench/browser/parts/views/viewPane.js';
-import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import { ICanvasEditorService, registerCanvasEditorTarget } from './canvasEditorService.js';
 import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
 
-type LayerElement = CanvasShape | NativeLeaf;
-interface CanvasLayer { readonly element: LayerElement; readonly children?: readonly CanvasLayer[]; }
-
-function shapeLabel(shape: LayerElement): string {
-	if (shape instanceof NativeLeaf) return canvasShapeNames[shape.kind].value;
-	const label = layerName(shape);
+function shapeLabel(shape: CanvasLayer): string {
+	const label = shape.label;
 	return shape.scrollPosition === 'fixed' ? localize('sessions.design.interactions.fixedLayer', '{0} (Fixed)', label) : shape.scrollPosition === 'sticky' ? localize('sessions.design.interactions.stickyLayer', '{0} (Sticky)', label) : label;
 }
 
@@ -32,7 +26,7 @@ const layerIcons = {
 
 /** The sidebar and page inspector share paint order, selection and editing shortcuts. */
 export class CanvasLayersWidget extends Disposable {
-	private readonly tree: WorkbenchObjectTree<LayerElement>;
+	private readonly tree: WorkbenchObjectTree<CanvasLayer>;
 
 	constructor(
 		container: HTMLElement,
@@ -76,23 +70,17 @@ export class CanvasLayersWidget extends Disposable {
 		this._register(autorunWithStore((reader, store) => {
 			const editor = editorSource.read(reader);
 			if (editor) store.add(registerCanvasEditorTarget(treeContainer, editor));
-			let renderedShapes: readonly LayerElement[] | undefined = [];
+			const layers = createCanvasLayerQuery();
+			let rendered: ReturnType<typeof layers.get> | undefined = [];
 			let active: string | undefined;
 			let selectedIds: ReadonlySet<string> | undefined;
 			const refresh = (): void => {
 				const shapes = editor?.editableShapes;
-				const board = shapes && NativeBoard.get(shapes);
-				// A translation preserves the layer labels, order and selection IDs.
-				const source = board?.leaves ?? shapes;
-				const changed = source !== renderedShapes;
+				const rows = shapes && layers.get(shapes);
+				const changed = rows !== rendered;
 				if (changed) {
-					renderedShapes = source;
-					// Frontmost objects appear first, without changing the document's paint order.
-					const layers = (items: readonly LayerElement[]): CanvasLayer[] => [...items].reverse().map(element => {
-						if (element.kind === 'frame' || element.kind === 'group') return { element, children: layers(board?.leaves ?? element.children) };
-						return { element };
-					});
-					this.tree.setChildren(layers(board && !board.frame ? board.leaves : shapes ?? []));
+					rendered = rows;
+					this.tree.setChildren(rows ?? []);
 				}
 				empty.hidden = !!shapes?.length;
 				const selection = editor?.selection.ids;

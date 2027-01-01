@@ -20,6 +20,10 @@ pub use schema::{
 mod tests;
 pub mod text;
 mod tools;
+mod transaction;
+pub use transaction::EditorResolution;
+pub use transaction::TextMeasure;
+pub use transaction::variable_values;
 
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -40,6 +44,11 @@ pub use properties::{group_size, manual_size, translate_motion};
 pub use text::replace_text_runs;
 pub use tools::ToolError;
 pub use tools::plan_tools;
+
+#[cfg(all(target_arch = "wasm32", feature = "wasm"))]
+pub(crate) fn resolve_libraries(file: &mut serde_json::Value) -> Result<(), Error> {
+    Root::resolve_libraries(file, true)
+}
 
 fn validate_id(value: &str) -> Result<(), Error> {
     if value.len() != 36 || uuid::Uuid::try_parse(value).is_err() {
@@ -70,6 +79,12 @@ pub struct Checkpoint(Arc<Root>);
 pub struct Prepared<T> {
     base: String,
     next: State<T>,
+}
+
+impl<T> Prepared<T> {
+    pub fn projection(&self) -> &T {
+        &self.next.projection
+    }
 }
 
 pub struct Store<T> {

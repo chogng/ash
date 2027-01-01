@@ -4,7 +4,7 @@ import { Emitter, type Event } from '../../../base/common/event.js';
 import { URI } from '../../../base/common/uri.js';
 import { Schemas } from '../../../base/common/network.js';
 import type { CancellationToken } from '../../../base/common/cancellation.js';
-import { bufferFileImport, hasFileReadStreamCapability, FileOperationNotSupportedError, type IFileReadStreamOptions, type IFileStreamWriteOptions } from '../../files/common/files.js';
+import { bufferFileImport, hasFileReadStreamCapability, FileOperationNotSupportedError, type IFileReadLimits, type IFileReadStreamOptions, type IFileStreamWriteOptions } from '../../files/common/files.js';
 import type { IFileSystemProvider, IFileStat, IFileEntry, IFileBytes, IFileWriteOptions, IFileWriteResult, IFileChangeEvent, IWatchOptions, FileSystemProviderCapabilities, FileExistingTargetBehavior, FileMissingTargetBehavior, FileDeleteMode } from '../../files/common/files.js';
 
 /** Maps the UI profile scheme to the host's granted user-data directory. */
@@ -51,8 +51,8 @@ export class FileUserDataProvider extends Disposable implements IFileSystemProvi
 		return (await this.provider(resource).readDirectory(this.toFile(resource))).map(entry => ({ ...entry, resource: URI.joinPath(resource, entry.name) }));
 	}
 
-	public async readFile(resource: URI): Promise<IFileBytes> {
-		return { ...await this.provider(resource).readFile(this.toFile(resource)), resource };
+	public async readFile(resource: URI, limits?: IFileReadLimits): Promise<IFileBytes> {
+		return { ...await this.provider(resource).readFile(this.toFile(resource), limits), resource };
 	}
 
 	public readFileStream(resource: URI, options: IFileReadStreamOptions, token: CancellationToken) {

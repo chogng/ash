@@ -146,6 +146,7 @@ members = [
     "crates/folding",
     "crates/canvas",
     "crates/canvas-geometry",
+    "crates/canvas-host",
     "crates/canvas-render",
     "crates/sheet-calc",
     "crates/text",
@@ -518,6 +519,7 @@ sysinfo = { version = "0.39.6", default-features = false, features = ["system"] 
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rustls-native-certs = "0.8.4"
 rustls-platform-verifier = "0.7.0"
+rustybuzz = "0.20.1"
 rustix = "1.1.6"
 rmcp = { version = "=3.9.0", default-features = false }
 sha2 = "0.10"
@@ -717,6 +719,7 @@ ash-skills = { path = "crates/skills" }
 assets = { package = "ash-assets", path = "crates/assets" }
 ash-state = { path = "crates/state" }
 ash-artifact-catalog = { path = "crates/artifact-catalog" }
+ash-canvas-host = { path = "crates/canvas-host" }
 ash-documents = { path = "crates/documents" }
 ash-sqlite = { path = "crates/sqlite" }
 ash-teams = { path = "crates/teams" }

@@ -7,8 +7,7 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { IQuickInputService, type IQuickPickItem, type QuickPickInput } from '../../../../platform/quickinput/common/quickInput.js';
 import { canChangeChatContext, chatInputStateChanges } from '../../../../workbench/contrib/chat/browser/widget/input/chatInput.js';
 import type { ChatInputPart } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputPart.js';
-import { designSystemSelectionLimit, IDesignSystemContextService, selectedSystems, type DesignSystemTarget } from '../../canvasEditor/browser/designSystemContext.js';
-import { checkDesignSystemVersion, IDesignSystemService } from '../../canvasEditor/browser/designSystemService.js';
+import { designSystemSelectionLimit, IDesignSystemContextService, selectedSystems, type DesignSystemTarget, checkDesignSystemVersion, IDesignSystemService } from '../../designSystem/common/designSystem.js';
 import type { AshChatModel } from './ashChatModel.js';
 import './media/designSystemComposer.css';
 

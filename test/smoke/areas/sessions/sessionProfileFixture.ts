@@ -7,6 +7,7 @@ import type { PlaywrightApplication } from '../../../automation/playwrightDriver
 import type { WebLaunchResult } from '../../../automation/playwrightWeb.js';
 import type { Workbench } from '../../../automation/workbench.js';
 import { AppServerProtocolClient } from '../../../../src/ash/platform/agentHost/browser/appServerProtocolClient.js';
+import { AppServerCanvasTasks } from '../../../../src/ash/platform/artifactCatalog/node/appServerCanvasTasks.js';
 import { ChildProcessJsonlTransport } from '../../../../src/ash/platform/agentHost/node/childProcessJsonlTransport.js';
 import { createAppServerDaemonLauncher } from '../../../../src/ash/platform/app-server-daemon/electron-main/appServerDaemonLauncher.js';
 import { decodeWebSessionInfo } from '../../../../.build/protocol/typescript/WebProtocolDecoder.js';
@@ -44,8 +45,8 @@ export async function enableFixtureModel(workbench: Workbench, model: { provider
 
 // Each scenario shares its product's real profile daemon. This extra connection
 // seeds durable facts through the public API and is released before fixture cleanup.
-export async function connectProfile(application: PlaywrightApplication, web: WebLaunchResult | undefined, workspaceRoot: string, source: Page, options: { readonly directoryGrantsHost?: boolean; readonly profileRoot?: string; } = {}): Promise<{ client: AppServerProtocolClient; launcher?: ReturnType<typeof createAppServerDaemonLauncher>['launcher']; close(): Promise<void>; }> {
-	if (web && options.profileRoot) throw new Error('A browser fixture cannot override its authenticated profile');
+export async function connectProfile(application: PlaywrightApplication, web: WebLaunchResult | undefined, workspaceRoot: string, source: Page, options: { readonly directoryGrantsHost?: boolean; readonly profileRoot?: string; readonly artifactTasks?: (message: string, error: unknown) => void; } = {}): Promise<{ client: AppServerProtocolClient; tasks?: AppServerCanvasTasks; launcher?: ReturnType<typeof createAppServerDaemonLauncher>['launcher']; close(): Promise<void>; }> {
+	if (web && (options.profileRoot || options.artifactTasks)) throw new Error('A browser fixture cannot override its authenticated profile');
 	if (web && !options.directoryGrantsHost) {
 		// Browser authentication and socket upgrades require the exact Origin. Keep
 		// this fixture's independent connection in the real browser realm.
@@ -126,6 +127,20 @@ export async function connectProfile(application: PlaywrightApplication, web: We
 		},
 	}));
 	const { launcher } = createAppServerDaemonLauncher({ ...host, profileRoot: options.profileRoot ?? host.profileRoot, packageLocation: { appPath: host.appPath, resourcesPath: host.resourcesPath, isPackaged: host.isPackaged, platform: process.platform }, workspaceRoot, role: options.directoryGrantsHost ? 'workbench' : 'agents' });
+	if (options.artifactTasks) {
+		try {
+			const connection = await AppServerCanvasTasks.connect(launcher, host.profileRoot, options.artifactTasks);
+			return {
+				client: connection.client, launcher, tasks: connection.tasks,
+				async close() {
+					try { await connection.close(); } finally { launcher.dispose(); }
+				},
+			};
+		} catch (error) {
+			launcher.dispose();
+			throw error;
+		}
+	}
 	let frames: ChildProcessJsonlTransport | undefined;
 	let client: AppServerProtocolClient | undefined;
 	let incoming: { dispose(): void; } | undefined;
@@ -140,7 +155,7 @@ export async function connectProfile(application: PlaywrightApplication, web: We
 		const listeners = new Map<string, Set<(payload: unknown) => void>>();
 		const emit = (event: string, payload: unknown): void => { for (const listener of listeners.get(event) ?? []) listener(payload); };
 		incoming = frames.onFrame(frame => emit(WEB_APP_SERVER_FRAME_EVENT, { frame }));
-		closed = frames.onClose(error => emit(WEB_APP_SERVER_CLOSED_EVENT, { message: error.message }));
+		closed = frames.onClose(error => emit(WEB_APP_SERVER_CLOSED_EVENT, { message: frames?.diagnostics() || error.message }));
 		client = new AppServerProtocolClient({
 			on(event, listener) { let group = listeners.get(event); if (!group) listeners.set(event, group = new Set()); group.add(listener); },
 			off(event, listener) { listeners.get(event)?.delete(listener); },

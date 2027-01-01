@@ -60,6 +60,7 @@ impl Default for AutomationAccess {
 
 #[derive(Clone)]
 pub(crate) struct TurnHostBinding {
+    pub(crate) canvas: Option<crate::server::canvas::CanvasTurn>,
     pub(crate) automations: AutomationAccess,
     pub(crate) ide: Option<crate::ide_registry::IdeTarget>,
     pub(crate) connection_id: u64,
@@ -469,6 +470,7 @@ impl ClientHost {
             .await
     }
 
+    #[cfg(test)]
     pub(crate) async fn submit_turn_with_ide(
         &self,
         thread: &ash_protocol::ThreadId,
@@ -477,10 +479,40 @@ impl ClientHost {
         expected_ide: Option<&str>,
         submit: impl AsyncFnOnce() -> Result<TurnReceipt, CoreError>,
     ) -> Result<TurnReceipt, CoreError> {
+        self.submit_bound_turn(
+            thread,
+            connection,
+            document_mode,
+            expected_ide,
+            crate::server::canvas::CanvasAccess::None,
+            submit,
+        )
+        .await
+    }
+
+    pub(crate) async fn submit_bound_turn(
+        &self,
+        thread: &ash_protocol::ThreadId,
+        connection: Option<u64>,
+        document_mode: TextDocumentMode,
+        expected_ide: Option<&str>,
+        canvas: crate::server::canvas::CanvasAccess,
+        submit: impl AsyncFnOnce() -> Result<TurnReceipt, CoreError>,
+    ) -> Result<TurnReceipt, CoreError> {
+        use crate::server::canvas::CanvasAccess;
         // Dispatch starts after publication. Serialize replay with the original admission.
         let _admission = self.admission.lock().await;
         let binding = connection
             .map(|connection_id| -> Result<TurnHostBinding, CoreError> {
+                if canvas == CanvasAccess::Native {
+                    return Ok(TurnHostBinding {
+                        canvas: Some(crate::server::canvas::CanvasTurn::native()),
+                        automations: Default::default(),
+                        connection_id,
+                        text_documents: false,
+                        ide: None,
+                    });
+                }
                 let (attachment, text_documents, automations) = {
                     let state = self.state.lock().map_err(|_| {
                         CoreError::Execution("client host state lock poisoned".into())
@@ -514,6 +546,7 @@ impl ClientHost {
                     }
                 }
                 Ok(TurnHostBinding {
+                    canvas: (canvas == CanvasAccess::Window).then(Default::default),
                     automations,
                     ide,
                     connection_id,

@@ -162,6 +162,12 @@ pub enum AppToolOperation {
         revision: String,
         edits: Vec<ArtifactCanvasEdit>,
     },
+    ExportBoundCanvas {
+        revision: String,
+        filename: String,
+        frame: Option<String>,
+        scale: Option<f64>,
+    },
     ReadAttemptComparison {},
     CompleteAttemptComparison {
         verdict_json: String,
@@ -518,6 +524,33 @@ impl AppToolService {
             AppToolOperation::EditBoundCanvas { revision, edits } => {
                 artifacts::validate(revision, edits)?
             }
+            AppToolOperation::ExportBoundCanvas {
+                revision,
+                filename,
+                frame,
+                scale,
+            } => {
+                let archive = filename.ends_with(".ash");
+                // The caller can only choose a leaf in the authorized worktree.
+                if revision.len() != 64
+                    || !revision.bytes().all(|b| b.is_ascii_hexdigit())
+                    || filename.is_empty()
+                    || filename.len() > 180
+                    || filename.starts_with('.')
+                    || filename.contains(['/', '\\', ':'])
+                    || filename.chars().any(char::is_control)
+                    || !archive && !filename.ends_with(".png")
+                    || archive && (frame.is_some() || scale.is_some())
+                    || frame
+                        .as_deref()
+                        .is_some_and(|id| id.is_empty() || id.len() > 128)
+                    || scale.is_some_and(|v| !(0.1..=4.0).contains(&v))
+                {
+                    return Err(CoreError::Policy(
+                        "Invalid canvas export target or revision".into(),
+                    ));
+                }
+            }
             AppToolOperation::ProposeWorkflowTask { objective, .. }
             | AppToolOperation::StartBackgroundTask { objective } => bounded(objective, 4000)?,
             AppToolOperation::CloudTest {
@@ -745,6 +778,9 @@ impl AppToolService {
             serde_json::to_vec(&json!({ "tool": call.name, "arguments": call.arguments }))
                 .map_err(|error| CoreError::Policy(error.to_string()))?;
         let summary = match operation {
+            AppToolOperation::ExportBoundCanvas { filename, .. } => {
+                format!("Create {filename} in the authorized project from the bound canvas")
+            }
             AppToolOperation::CloudTest { .. } => format!(
                 "Send tracked files with working changes and all new files that Git does not ignore through Ash Cloud and run a command as the authorized device user: {}",
                 call.arguments
@@ -976,7 +1012,7 @@ fn capabilities(name: &str) -> CapabilitySet {
     CapabilitySet::new([Capability::new(
         match name {
             "cloud_test" | "tasks_run" | "ash_extension_run" => CapabilityKind::ProcessSpawn,
-            "ash_extension_create" => CapabilityKind::FileWrite,
+            "ash_extension_create" | "export_bound_canvas" => CapabilityKind::FileWrite,
             "ash_extension_check" => CapabilityKind::FileRead,
             _ => CapabilityKind::SystemConfiguration,
         },

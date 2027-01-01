@@ -5,7 +5,7 @@ import type { CanvasDocument, CanvasShape } from '../../common/model/canvasDocum
 import { flattenCanvasShapes } from '../../common/model/canvasShapes.js';
 import type { CanvasImageSource } from '../rendering/canvasMedia.js';
 import { canvasExportBounds } from '../rendering/canvasRenderBounds.js';
-import { canvasAnimation, renderCanvasScene } from '../rendering/canvasSvgRenderer.js';
+import { canvasAnimation, renderCanvasScene } from '../rendering/svg/canvasSvgRenderer.js';
 
 function animateCanvasSvg(svg: SVGSVGElement, shapes: readonly CanvasShape[]): void {
 	const moving = new Map(flattenCanvasShapes(shapes).filter(shape => shape.motion).map(shape => [shape.id, shape]));

@@ -378,7 +378,9 @@ impl IpcListener {
             {
                 let mut pending = self.pending.lock().unwrap();
                 for index in 0..pending.len() {
-                    if let Some(result) = pending[index].connect().now_or_never() {
+                    if let Some(result) =
+                        tokio::task::unconstrained(pending[index].connect()).now_or_never()
+                    {
                         result?;
                         // Replace before handing off the connected instance, keeping the
                         // namespace owned even when the last accepted connection closes.

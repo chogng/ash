@@ -3167,25 +3167,7 @@ async fn user_config_revocation_removes_executable_services_but_keeps_file_acces
     );
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn active_turn_blocks_directory_root_switch_without_changing_authority() {
-    let first = TestDir::new("busy-first", "first.txt");
-    let second = TestDir::new("busy-second", "second.txt");
-    let server = server()
-        .await
-        .with_local_environment_host(None, host_policy())
-        .await
-        .unwrap();
-    let host = server.local_environment_host.as_ref().unwrap();
-    server
-        .commit_full_environment_runtime(
-            first.authorization(),
-            test_local_tools(),
-            test_grep(),
-            host,
-        )
-        .await
-        .unwrap();
+async fn hold_workspace_turn(server: &AppServer) {
     let thread = server
         .start_thread(StartThreadRequest {
             access: ash_protocol::SessionAccess::Workspace,
@@ -3218,13 +3200,64 @@ async fn active_turn_blocks_directory_root_switch_without_changing_authority() {
                 tool_profile: None,
                 activated_skills: Vec::new(),
                 input: vec![UserInput::Text {
-                    text: "stay in the first Directory".into(),
+                    text: "keep the workspace active".into(),
                 }],
             },
         )
         .await
         .unwrap();
+}
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn active_turn_accepts_reopening_an_empty_workspace_without_expanding_access() {
+    let server = server()
+        .await
+        .with_local_environment_host(None, host_policy())
+        .await
+        .unwrap();
+    server.activate_local_dirs(Vec::new()).await.unwrap();
+    hold_workspace_turn(&server).await;
+    assert!(
+        server
+            .activate_local_dirs(Vec::new())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let other = TestDir::new("busy-other", "other.txt");
+    assert!(matches!(
+        server
+            .activate_local_dirs(vec![("other".into(), other.authorization())])
+            .await,
+        Err(EnvironmentRuntimeError::Busy)
+    ));
+    assert!(server.environment_runtime.read().unwrap().dirs.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn active_turn_blocks_directory_root_switch_without_changing_authority() {
+    let first = TestDir::new("busy-first", "first.txt");
+    let second = TestDir::new("busy-second", "second.txt");
+    let server = server()
+        .await
+        .with_local_environment_host(None, host_policy())
+        .await
+        .unwrap();
+    let host = server.local_environment_host.as_ref().unwrap();
+    server
+        .commit_full_environment_runtime(
+            first.authorization(),
+            test_local_tools(),
+            test_grep(),
+            host,
+        )
+        .await
+        .unwrap();
+    hold_workspace_turn(&server).await;
+    assert!(matches!(
+        server.activate_local_dirs(Vec::new()).await,
+        Err(EnvironmentRuntimeError::Busy)
+    ));
     assert_eq!(
         server.switch_local_dir_root(second.path.clone()).await,
         Err(EnvironmentRuntimeError::Busy)

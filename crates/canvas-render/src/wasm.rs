@@ -11,6 +11,39 @@ use crate::Pixmap;
 use crate::Renderer;
 use crate::Scene;
 
+/// Retain one copy per source during a conversion. Collections and variable
+/// faces share the same buffer. Only editable glyph contours leave this host.
+#[wasm_bindgen]
+pub struct CanvasOutlineFont(Vec<u8>);
+
+#[wasm_bindgen]
+impl CanvasOutlineFont {
+    #[wasm_bindgen(constructor)]
+    pub fn new(bytes: Vec<u8>) -> Self {
+        Self(bytes)
+    }
+
+    pub fn faces(&self) -> Result<String, JsError> {
+        let faces = crate::outline::faces(&self.0).map_err(js_error)?;
+        Ok(serde_json::to_string(&faces)?)
+    }
+
+    pub fn covers(&self, index: u32, text: &str) -> bool {
+        crate::outline::covers(&self.0, index, text)
+    }
+
+    pub fn shape(
+        &self,
+        index: u32,
+        text: &str,
+        rtl: bool,
+        options: &str,
+    ) -> Result<String, JsError> {
+        let run = crate::outline::shape(&self.0, index, text, rtl, options).map_err(js_error)?;
+        Ok(serde_json::to_string(&run)?)
+    }
+}
+
 /// Synchronous document measurement once the canvas module is loaded.
 #[wasm_bindgen(js_name = measureCanvasText)]
 pub fn measure_canvas_text(json: &str) -> Result<String, JsError> {
@@ -137,20 +170,36 @@ impl CanvasEditorRenderer {
             images: &self.images,
             videos: &HashMap::new(),
         };
-        let Some((area, tile)) = self
+        let tile = self
             .editor
             .update(serde_json::from_str(json)?, &frame)
-            .map_err(js_error)?
-        else {
-            return Ok(None);
-        };
-        Ok(Some(pack(
-            &mut self.rgba,
-            tile,
-            area.size().to_int_rect(0, 0),
-            area,
-        )))
+            .map_err(js_error)?;
+        Ok(pack_tile(&mut self.rgba, tile))
     }
+
+    pub fn place(
+        &mut self,
+        slots: &[u32],
+        x: f32,
+        y: f32,
+        rotation: f32,
+    ) -> Result<Option<Vec<u32>>, JsError> {
+        let frame = Frame {
+            time: 0.,
+            images: &self.images,
+            videos: &HashMap::new(),
+        };
+        let tile = self
+            .editor
+            .place(slots, [x, y, rotation], &frame)
+            .map_err(js_error)?;
+        Ok(pack_tile(&mut self.rgba, tile))
+    }
+}
+
+fn pack_tile(rgba: &mut Vec<u8>, tile: Option<(IntRect, &Pixmap)>) -> Option<Vec<u32>> {
+    let (area, tile) = tile?;
+    Some(pack(rgba, tile, area.size().to_int_rect(0, 0), area))
 }
 
 fn pack(rgba: &mut Vec<u8>, target: &Pixmap, source: IntRect, area: IntRect) -> Vec<u32> {

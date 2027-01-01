@@ -4,8 +4,7 @@ import { localize } from '../../../../../nls.js';
 import type { CanvasAsset, CanvasShape } from '../model/canvasDocument.js';
 import { flattenCanvasShapes, mapCanvasShapes } from '../model/canvasShapes.js';
 import type { CanvasModel } from '../model/canvasModel.js';
-import { withDesignSystems } from '../model/canvasDesignTokens.js';
-import { affectedCanvasVariables, createCanvasVariableResolver, canvasPropertyTypes, canvasStyleFields, emptyCanvasResources, getCanvasResourceCatalog, normalizeCanvasProperty, supportsCanvasProperty, validateCanvasResources, type CanvasBindableProperty, type CanvasLibrary, type CanvasResources, type CanvasStyle, type CanvasStyleKind, type CanvasVariableType, type CanvasVariableValue } from '../model/canvasResources.js';
+import { affectedCanvasVariables, createCanvasVariableResolver, canvasPropertyTypes, canvasStyleFields, emptyCanvasResources, getCanvasResourceCatalog, normalizeCanvasProperty, supportsCanvasProperty, validateCanvasResources, withDesignSystems, type CanvasBindableProperty, type CanvasLibrary, type CanvasResources, type CanvasStyle, type CanvasStyleKind, type CanvasVariableType, type CanvasVariableValue } from '../model/canvasResources.js';
 
 /** Resource edits, reference updates and library acceptance cross one document history boundary. */
 export class ResourceCommands {

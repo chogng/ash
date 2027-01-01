@@ -3,12 +3,14 @@
 
 use std::collections::BTreeMap;
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
 
+use super::Layer;
 use super::Root;
 use crate::Error;
 use crate::scene::Frame;
@@ -593,4 +595,100 @@ fn arrange(
         return Err(Error::InvalidBatch);
     }
     Ok(positions)
+}
+
+impl Root {
+    fn affected_route(&self, other: &Root, slot: usize, link: &Value) -> bool {
+        if !Arc::ptr_eq(&self.index, &other.index) {
+            return true;
+        }
+        let changed = |i: usize| !Arc::ptr_eq(&self.layers[i], &other.layers[i]);
+        let touches = |i| {
+            let mut parent = Some(i);
+            while let Some(index) = parent {
+                if changed(index) {
+                    return true;
+                }
+                parent = self.index.parents[index];
+            }
+            false
+        };
+        touches(slot)
+            || ["from", "to"].iter().any(|field| {
+                let Some(index) = link[field].as_str().and_then(|id| self.slot(id)) else {
+                    return true;
+                };
+                // The first child of a labeled symbol supplies the port outline.
+                touches(index)
+                    || self.layers[index]
+                        .record()
+                        .filter(|shape| shape["kind"] == "group")
+                        .and_then(|shape| shape["children"][0].as_str())
+                        .and_then(|id| self.slot(id))
+                        .is_some_and(changed)
+            })
+    }
+
+    /// Ordinary edits on static artwork need no dependent pass. In particular,
+    /// reading these flags must never expand packed controls or indexed leaves.
+    pub(in crate::store) fn needs_resolution(&self, other: &Root) -> bool {
+        self.layers
+            .iter()
+            .enumerate()
+            .any(|(i, layer)| match layer.as_ref() {
+                Layer::Primitive { frame, .. } => frame[2] < 0.001 || frame[3] < 0.001,
+                Layer::Path(path) if path.header().is_some() => false,
+                _ => layer.record().is_some_and(|s| {
+                    s["width"].as_f64().is_some_and(|n| n < 0.001)
+                        || s["height"].as_f64().is_some_and(|n| n < 0.001)
+                        || s.get("connector")
+                            .is_some_and(|link| self.affected_route(other, i, link))
+                        || s["scrollPosition"] == "fixed"
+                        || s["scene"].get("chart").is_some()
+                        || matches!(s["textAutoResize"].as_str(), Some("width" | "height"))
+                        || [
+                            "autoLayout",
+                            "constraints",
+                            "sizeLimits",
+                            "instance",
+                            "interactions",
+                            "flowStart",
+                            "textRuns",
+                            "bindings",
+                            "styleBindings",
+                        ]
+                        .into_iter()
+                        .any(|k| s.get(k).is_some())
+                }),
+            })
+    }
+
+    /// The host already owns the literal projection. Send only derived changes
+    /// when every ownership edge and all sibling orders stayed in place.
+    pub(in crate::store) fn projection_changes(&self, art: &Value) -> Option<Vec<Value>> {
+        let rows = art["objects"].as_object()?;
+        if rows.len() != self.layers.len()
+            || art["roots"] != self.header["artifacts"][self.artifact()]["roots"]
+        {
+            return None;
+        }
+        let mut changes = vec![];
+        for layer in &self.layers {
+            let projected = rows.get(layer.id())?;
+            let original = layer.record().and_then(|s| s.get("children"));
+            if projected.get("children") != original || projected["kind"] != layer.kind() {
+                return None;
+            }
+            let unchanged = match layer.as_ref() {
+                Layer::Rich(value) => value == projected,
+                _ => layer.materialize() == *projected,
+            };
+            // Layout and routing produce doubles, even for integral inputs.
+            // Compare their canonical representation before replacing a row.
+            if !unchanged && !super::codec::Writer::same_value(layer.as_ref(), projected) {
+                changes.push(projected.clone());
+            }
+        }
+        Some(changes)
+    }
 }

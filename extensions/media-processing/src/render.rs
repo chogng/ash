@@ -58,11 +58,11 @@ struct Timing {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Video {
-    shape_id: String,
+    pub(super) shape_id: String,
     pub(super) sha256: String,
     pub(super) media_type: String,
-    width: u32,
-    height: u32,
+    pub(super) width: u32,
+    pub(super) height: u32,
 }
 
 impl Video {
@@ -102,13 +102,7 @@ fn surface(width: u32, height: u32) -> Result<Pixmap> {
 
 fn load_image(root: &Path, hash: &str) -> Result<Pixmap> {
     ensure!(digest(hash), "Invalid image reference");
-    let reader = image::ImageReader::open(root.join(hash))?.with_guessed_format()?;
-    let decoded = reader.decode()?.into_rgba8();
-    let (width, height) = decoded.dimensions();
-    let mut pixels = decoded.into_raw();
-    ash_canvas_render::premultiply(&mut pixels);
-    let size = ash_canvas_render::IntSize::from_wh(width, height).context("Invalid image size")?;
-    Pixmap::from_vec(pixels, size).context("Invalid image pixels")
+    ash_canvas_render::still::decode(&std::fs::read(root.join(hash))?)
 }
 
 impl Film {

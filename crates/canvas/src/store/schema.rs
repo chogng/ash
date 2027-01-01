@@ -7,7 +7,12 @@ use super::validate_id;
 mod appearance;
 pub use appearance::valid_gradient_handles;
 mod catalog;
+pub(super) use catalog::{resource_catalog, style_fields};
+mod manifest;
+pub(super) use manifest::{OVERRIDE_FIELDS, check_layer, normalize_pins};
 mod document;
+mod vector;
+pub(crate) use document::artifact_mode;
 pub use document::{assets, mode};
 mod interactions;
 pub use interactions::{edit_link, link_slot, read as read_interactions};
@@ -27,6 +32,7 @@ fn digest(v: &Value) -> bool {
 
 pub fn valid_record(kind: &str, input: &Value) -> bool {
     match kind {
+        "path" => vector::path(input).is_some(),
         "catalog" => catalog::catalog(input).is_some(),
         "style" => valid_style(input),
         "text" => typography::valid_text(input),

@@ -6,13 +6,12 @@ import { localize, localize2, onDidChangeLanguage, type ILocalizedString } from 
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { IDesignSystemService, type DesignSystemCatalog } from '../../canvasEditor/browser/designSystemService.js';
+import { IDesignSystemService, type DesignSystemCatalog } from '../../designSystem/common/designSystem.js';
 import { CanvasStartPicker } from '../../canvasEditor/browser/canvasStartPicker.js';
-import { renderCanvasShape } from '../../canvas/browser/rendering/canvasSvgRenderer.js';
+import { renderCanvasShape } from '../../canvas/browser/rendering/svg/canvasSvgRenderer.js';
 import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
 import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
-import { emptyCanvasResources, type CanvasLibrary, type CanvasResources } from '../../canvas/common/model/canvasResources.js';
-import { withDesignSystems } from '../../canvas/common/model/canvasDesignTokens.js';
+import { emptyCanvasResources, withDesignSystems, type CanvasLibrary, type CanvasResources } from '../../canvas/common/model/canvasResources.js';
 import { createDesignSystemFrame } from '../common/designSystemFrame.js';
 import './media/designEmptyView.css';
 

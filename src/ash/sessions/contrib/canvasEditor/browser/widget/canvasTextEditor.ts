@@ -10,7 +10,7 @@ import {
 	canvasSelectionStyles, canvasTextFormatPatch, canvasTextReplacement, canvasTextSegments, canvasTextStyleAt, hasCanvasTextFormat,
 	parseCanvasTextProperties, styleCanvasTextLayer, type CanvasTextShape, type CanvasTextStyle, type CanvasTextToggle,
 } from '../../../canvas/common/model/canvasText.js';
-import { renderCanvasTextFrame } from '../../../canvas/browser/rendering/canvasTextRendering.js';
+import { renderCanvasTextFrame } from '../../../canvas/browser/rendering/text/canvasTextRendering.js';
 import type { ICanvasEditor } from '../canvasEditorBrowser.js';
 import './canvasTextEditor.css';
 

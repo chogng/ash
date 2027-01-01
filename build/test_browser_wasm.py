@@ -69,7 +69,8 @@ class ArkdownBuildTests(unittest.TestCase):
                 updated = wasm.input_digest(self.root, self.module)
                 self.assertEqual(
                     updated != digest,
-                    self.module in (wasm.CANVAS, wasm.CANVAS_GEOMETRY),
+                    self.module
+                    in (wasm.CANVAS, wasm.CANVAS_GEOMETRY, wasm.CANVAS_RENDER),
                 )
                 digest = updated
 
@@ -133,7 +134,29 @@ class ArkdownBuildTests(unittest.TestCase):
         self.assertFalse(self.stamp.exists())
 
 
-class CanvasBuildTests(ArkdownBuildTests):
+class CanvasStreaming:
+    def test_browser_streams_exact_binary(self) -> None:
+        stem = self.module.stem
+        self.assertIn(f"{stem}_bg.wasm.gz.bin", self.module.outputs)
+        script = self.output / f"{stem}.js"
+        with self.assertRaisesRegex(RuntimeError, "initializer"):
+            wasm.compress_canvas(self.output, self.module)
+        script.write_text(
+            f"module_or_path = new URL('{stem}_bg.wasm', import.meta.url);"
+        )
+        wasm.compress_canvas(self.output, self.module)
+        self.assertIn("module_or_path = fetch(", script.read_text())
+        self.assertIn("DecompressionStream", script.read_text())
+        size = (self.output / f"{stem}_bg.wasm").stat().st_size
+        self.assertIn(f"'Content-Length': '{size}'", script.read_text())
+        self.assertIn(f"{stem}_bg.wasm.gz.bin", script.read_text())
+        self.assertEqual(
+            gzip.decompress((self.output / f"{stem}_bg.wasm.gz.bin").read_bytes()),
+            (self.output / f"{stem}_bg.wasm").read_bytes(),
+        )
+
+
+class CanvasBuildTests(CanvasStreaming, ArkdownBuildTests):
     module = wasm.CANVAS
 
     def test_canvas_runtime_exports_the_editor_api_without_dom_loader_types(
@@ -155,27 +178,8 @@ class CanvasBuildTests(ArkdownBuildTests):
             wasm.common_runtime(self.module, self.output)
 
 
-class GeometryBuildTests(ArkdownBuildTests):
+class GeometryBuildTests(CanvasStreaming, ArkdownBuildTests):
     module = wasm.CANVAS_GEOMETRY
-
-    def test_browser_streams_exact_optimized_bytes(self) -> None:
-        stem = self.module.stem
-        script = self.output / f"{stem}.js"
-        with self.assertRaisesRegex(RuntimeError, "initializer"):
-            wasm.compress_canvas(self.output, self.module)
-        script.write_text(
-            f"module_or_path = new URL('{stem}_bg.wasm', import.meta.url);"
-        )
-        wasm.compress_canvas(self.output, self.module)
-        self.assertIn("module_or_path = fetch(", script.read_text())
-        self.assertIn("DecompressionStream", script.read_text())
-        size = (self.output / f"{stem}_bg.wasm").stat().st_size
-        self.assertIn(f"'Content-Length': '{size}'", script.read_text())
-        self.assertIn(f"{stem}_bg.wasm.gz.bin", script.read_text())
-        self.assertEqual(
-            gzip.decompress((self.output / f"{stem}_bg.wasm.gz.bin").read_bytes()),
-            (self.output / f"{stem}_bg.wasm").read_bytes(),
-        )
 
     def test_geometry_exposes_a_separate_browser_entry(self) -> None:
         api = "export function contours(input: Float64Array): Float64Array;\n"
@@ -187,7 +191,7 @@ class GeometryBuildTests(ArkdownBuildTests):
         self.assertIn("from './ash_canvas_geometry.js'", runtime)
 
 
-class CanvasRenderBuildTests(ArkdownBuildTests):
+class CanvasRenderBuildTests(CanvasStreaming, ArkdownBuildTests):
     module = wasm.CANVAS_RENDER
 
     def test_canvas_model_and_font_inputs(self) -> None:

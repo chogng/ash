@@ -13,7 +13,7 @@ import { InstantiationType, registerSingleton } from '../../../../platform/insta
 import { IDesignSystemTools } from '../../../services/artifact/common/artifactHost.js';
 import { DesignSystemTools } from './designSystemTools.js';
 import { DesignSystemSettings } from './designSystemSettings.js';
-import { IDesignSystemService } from '../../canvasEditor/browser/designSystemService.js';
+import { IDesignSystemService } from '../../designSystem/common/designSystem.js';
 import { canvasObjectLink } from '../../canvas/common/model/canvasInteractions.js';
 import { designExports, websitePages } from './designExport.js';
 import { canvasContextMenuHelp, canvasModeHelp } from '../../canvasEditor/browser/canvasEditorActions.js';

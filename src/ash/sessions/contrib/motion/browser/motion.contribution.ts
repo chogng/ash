@@ -24,7 +24,6 @@ import { renderMotionCover } from './motionRenderer.js';
 import { renderMotionSvg } from './motionSvgRenderer.js';
 import { isMotionFrame, MotionTimeline, visibleMotionLayers } from '../common/motion.js';
 import { motionToolView } from '../common/motionToolView.js';
-import { resolveSceneCharts } from '../common/motionChart.js';
 
 registerArtifactStarter('motion', (owner, services, prompt, draft) => new MotionDraft(owner, services, prompt, draft));
 
@@ -76,7 +75,6 @@ registerCanvasWorkspace(CanvasWorkspaceId.Motion, {
 	publicHtmlLayout: { animate: true },
 	assetDropTarget: 'editor',
 	toolView: motionToolView,
-	resolveTextChanges: resolveSceneCharts,
 	sequence: {
 		frames: document => new MotionTimeline(document.shapes).shots.map(shot => shot.frame),
 		preview: renderMotionCover,

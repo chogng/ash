@@ -100,6 +100,7 @@ pub(super) struct AppToolsRequestProcessor<'ctx, C: AppToolsRequestProcessorCont
     context: &'ctx C,
     projects: &'ctx Option<std::sync::Arc<ash_projects::ProjectCoordinator>>,
     automation_processor: &'ctx super::automation_operations::AutomationRequestProcessor,
+    canvas: Option<&'ctx super::canvas::CanvasRuntime>,
     client_host: &'ctx super::Arc<crate::client_host::ClientHost>,
     environment_runtime: &'ctx super::Arc<super::RwLock<super::EnvironmentRuntime>>,
 }
@@ -109,6 +110,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
         context: &'ctx C,
         projects: &'ctx Option<std::sync::Arc<ash_projects::ProjectCoordinator>>,
         automation_processor: &'ctx super::automation_operations::AutomationRequestProcessor,
+        canvas: Option<&'ctx super::canvas::CanvasRuntime>,
         client_host: &'ctx super::Arc<crate::client_host::ClientHost>,
         environment_runtime: &'ctx super::Arc<super::RwLock<super::EnvironmentRuntime>>,
     ) -> Self {
@@ -116,6 +118,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
             context,
             projects,
             automation_processor,
+            canvas,
             client_host,
             environment_runtime,
         }
@@ -551,6 +554,74 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
             }
             AppToolOperation::EditBoundCanvas { revision, edits } => {
                 AppHostOperation::EditBoundCanvas { revision, edits }
+            }
+            AppToolOperation::ExportBoundCanvas {
+                revision,
+                filename,
+                frame,
+                scale,
+            } => {
+                let denied = || {
+                    CoreError::Policy(
+                        "Canvas export requires a saved binding and a writable local project"
+                            .into(),
+                    )
+                };
+                let accepted = caller
+                    .turns
+                    .iter()
+                    .find(|turn| turn.turn_id == context.turn_id)
+                    .ok_or_else(denied)?;
+                let intent = accepted
+                    .tool_profile
+                    .as_ref()
+                    .and_then(|profile| profile.artifact())
+                    .ok_or_else(denied)?;
+                let Some(ash_protocol::SessionExecutionTarget::Local { root }) =
+                    &accepted.directory
+                else {
+                    return Err(denied());
+                };
+                let binding = self
+                    .client_host
+                    .binding(&context.thread_id, &context.turn_id)
+                    .map_err(host_error)?
+                    .and_then(|owner| owner.canvas)
+                    .filter(|turn| turn.native_only)
+                    .ok_or_else(denied)?;
+                let authorization = self
+                    .workspace_authorizations(
+                        &context.session_id,
+                        &context.thread_id,
+                        ash_file_access::Permission::WriteFiles,
+                    )?
+                    .into_iter()
+                    .find(|proof| {
+                        proof.dir().canonical_path() == root
+                            && proof.ensure_active().is_ok()
+                            && proof.path_policy().allows(
+                                std::path::Path::new(&filename),
+                                ash_file_access::PathOperation::Write,
+                            )
+                    })
+                    .ok_or_else(denied)?;
+                return self
+                    .canvas
+                    .ok_or_else(denied)?
+                    .export(
+                        &binding,
+                        intent,
+                        context,
+                        super::canvas::Export {
+                            revision,
+                            filename,
+                            frame,
+                            scale: scale.unwrap_or(1.0),
+                            authorization,
+                        },
+                        cancellation,
+                    )
+                    .await;
             }
             AppToolOperation::GetComparisonModels { workspace_mode } => {
                 AppHostOperation::GetComparisonModels {
@@ -1055,6 +1126,13 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
             .binding(&context.thread_id, &context.turn_id)
             .map_err(host_error)?
             .ok_or_else(|| CoreError::Execution("this turn has no application window".into()))?;
+        if let (Some(runtime), Some(turn), Some(intent)) = (self.canvas, &binding.canvas, artifact)
+            && let Some(result) = runtime
+                .route(turn, intent, &operation, context, cancellation)
+                .await?
+        {
+            return Ok(result);
+        }
         if let Some(target) = binding.ide.as_ref() {
             let request = match &operation {
                 AppHostOperation::OpenFile { path, line } => Some(
@@ -1217,7 +1295,7 @@ fn json_error(error: serde_json::Error) -> CoreError {
     CoreError::Execution(error.to_string())
 }
 
-fn host_error(error: crate::client_host::ClientHostError) -> CoreError {
+pub(super) fn host_error(error: crate::client_host::ClientHostError) -> CoreError {
     match error {
         crate::client_host::ClientHostError::Cancelled(reason) => CoreError::Cancelled(reason),
         other => CoreError::Execution(format!("{other:?}")),

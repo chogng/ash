@@ -10,8 +10,7 @@ import { CanvasWorkspaceId } from '../../canvas/common/canvasKinds.js';
 import { CanvasEditorMode, CanvasTool } from '../../canvasEditor/common/canvasEditorModes.js';
 import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import { canvasLinkFrames, isCanvasLinkFrame } from '../../canvas/common/model/canvasInteractions.js';
-import { NativeBoard } from '../../canvas/common/model/canvasNativeBoard.js';
-import { flattenCanvasShapes } from '../../canvas/common/model/canvasShapes.js';
+import { animatedCanvasLayers } from '../../canvas/common/model/canvasShapes.js';
 import { isInteractive, playbackStart } from './artboardPlayButton.js';
 import { DesignEmptyView, type DesignPreset } from './designEmptyView.js';
 import { InteractionEditor } from './interactionEditor.js';
@@ -112,8 +111,7 @@ export class DesignWorkspace extends CanvasWorkspace {
 			if (start) return super.revealInitialShape(start.id);
 		}
 		super.revealInitialShape(id);
-		if (NativeBoard.get(this.document.model.value.shapes)) return;
-		const animatedShape = flattenCanvasShapes(this.document.model.value.shapes).find(shape => shape.motion);
+		const [animatedShape] = animatedCanvasLayers(this.document.model.value.shapes);
 		if (animatedShape) { this.editor.selectShape(animatedShape.id); }
 	}
 

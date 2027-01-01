@@ -1,5 +1,4 @@
 import { mapCanvasShapes } from '../../canvas/common/model/canvasShapes.js';
-import { NativeBoard } from '../../canvas/common/model/canvasNativeBoard.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import './designMotionWidget.css';
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
@@ -135,7 +134,7 @@ export class DesignMotionWidget extends Disposable {
 	private get motionTracks(): MotionTracks {
 		const roots = this.sceneRoots;
 		if (this.tracks.value?.roots !== roots) {
-			this.tracks.value = new MotionTracks(roots, NativeBoard.get(roots) ? [] : undefined);
+			this.tracks.value = new MotionTracks(roots);
 		}
 		return this.tracks.value;
 	}

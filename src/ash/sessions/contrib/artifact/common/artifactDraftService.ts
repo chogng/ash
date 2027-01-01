@@ -37,12 +37,16 @@ export interface ArtifactEditContext {
 	readonly resource: URI;
 	readonly signal: AbortSignal;
 	readonly createdThisTurn: boolean;
+	/** Captures the saved baseline for a handoff independently of the model's content revision. */
+	recordFileRevision?(revision: string): void;
 	recordBefore(content: string): Promise<void>;
 	recordSaved(content: string): Promise<void>;
 }
 
 export interface ArtifactDraftProvider {
 	readonly codec?: DraftCodec;
+	/** A restored draft may have a different URI from the managed file. Recheck after ready. */
+	chatTarget?(accessor: ServicesAccessor, id: string): { resource: URI; } | { ready: Promise<void>; } | undefined;
 	/** Keep any temporary working copy alive until the operation finishes. */
 	withContent(accessor: ServicesAccessor, context: ArtifactEditContext, run: (content: ArtifactContent | undefined) => Promise<ArtifactHostResult>): Promise<ArtifactHostResult>;
 	create(accessor: ServicesAccessor, content: CreateArtifactOperation['content'], title?: string, caller?: ArtifactCaller): Promise<{ resource: URI; discard(): Promise<void>; }>;
@@ -52,6 +56,10 @@ export interface ArtifactDraftProvider {
 }
 
 const drafts = new Map<ChatCreationKind, ArtifactDraftProvider>();
+
+export function draftChatTarget(accessor: ServicesAccessor, kind: ChatCreationKind, id: string) {
+	return drafts.get(kind)?.chatTarget?.(accessor, id);
+}
 
 export function registerArtifactDraftProvider(kind: ChatCreationKind, provider: ArtifactDraftProvider): void {
 	if (drafts.has(kind)) throw new Error(`Duplicate artifact draft provider: ${kind}`);

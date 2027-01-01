@@ -6,7 +6,7 @@ import { parseCanvasResource } from '../../canvas/common/canvasKinds.js';
 import { canvasAskCommandId } from './controller/canvasAskActions.js';
 import './controller/canvasActions.js';
 import './controller/canvasObjectActions.js';
-import './canvasDrafts.js';
+import './agent/canvasDrafts.js';
 import { registerCanvasEditorCommands } from './canvasEditorCommands.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { getCanvasDocumentOptions } from './canvasDocumentOptions.js';
@@ -21,17 +21,13 @@ import { SyncDescriptor } from '../../../../platform/instantiation/common/descri
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { ViewContainerLocation, type IView } from '../../../../workbench/common/views.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
-import { CanvasWorkingCopyService, ICanvasWorkingCopyService } from './canvasWorkingCopyService.js';
-import { DesignSystemContextService, IDesignSystemContextService } from './designSystemContext.js';
-import { DesignSystemService, IDesignSystemService } from './designSystemService.js';
+import { CanvasWorkingCopyService, ICanvasWorkingCopyService } from './workingCopy/canvasWorkingCopyService.js';
 import { CanvasEditorService, getCanvasEditor, ICanvasEditorService, ARTIFACT_CANVAS_LAYERS_CONTAINER_ID } from './canvasEditorService.js';
 import { CanvasLayersViewPane } from './canvasLayersView.js';
 import { canvasLayoutHelp, canvasSelectionHelp } from './canvasPropertiesView.js';
 import { ColorPicker } from '../../../../base/browser/ui/colorPicker/colorPicker.js';
 
 registerSingleton(ICanvasWorkingCopyService, CanvasWorkingCopyService, InstantiationType.Delayed);
-registerSingleton(IDesignSystemContextService, DesignSystemContextService, InstantiationType.Delayed);
-registerSingleton(IDesignSystemService, DesignSystemService, InstantiationType.Delayed);
 registerSingleton(ICanvasEditorService, CanvasEditorService, InstantiationType.Delayed);
 registerCanvasEditorCommands();
 

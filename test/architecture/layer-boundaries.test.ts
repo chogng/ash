@@ -344,8 +344,26 @@ function sourceName(file: string): string {
 }
 
 
+test('Chat can restore artifacts and select design systems without loading the canvas engine', () => {
+	const root = join(sourceRoot, 'sessions/contrib');
+	const implementations = ['canvas', 'canvasEditor', 'designSystem/browser'].map(name => join(root, name) + sep);
+	const seen = new Set<string>();
+	const stack: string[] = [];
+	const visit = (file: string): void => {
+		if (seen.has(file)) return;
+		seen.add(file);
+		stack.push(file);
+		if (implementations.some(path => file.startsWith(path))) assert.fail(stack.map(sourceName).join(' -> '));
+		for (const { target, typeOnly } of localImportEdges(file, undefined, true)) {
+			if (!typeOnly && target.endsWith('.ts') && existsSync(target)) visit(target);
+		}
+		stack.pop();
+	};
+	for (const entry of ['ashChatModel', 'designSystemComposer']) visit(join(root, 'chat/browser', entry + '.ts'));
+});
+
 test('The Artifacts and canvas layers have no static runtime import cycles', () => {
-	const roots = ['artifact', 'canvas', 'canvasEditor', 'design', 'motion', 'slides', 'whiteboard', 'docs', 'sheets', 'data'].map(name => join(sourceRoot, 'sessions/contrib', name));
+	const roots = ['artifact', 'canvas', 'canvasEditor', 'designSystem', 'design', 'motion', 'slides', 'whiteboard', 'docs', 'sheets', 'data'].map(name => join(sourceRoot, 'sessions/contrib', name));
 	const files = new Set(roots.flatMap(root => {
 		const sources = productionTypeScriptFiles(root);
 		assert.ok(sources.length, sourceName(root));
@@ -367,15 +385,33 @@ test('The Artifacts and canvas layers have no static runtime import cycles', () 
 	for (const file of files) visit(file);
 });
 
+test('Only the canvas engine reads packed board and path storage', () => {
+	const root = join(sourceRoot, 'sessions/contrib');
+	const privateFiles = new Set(['canvasNativeBoard', 'canvasPathBuffer'].map(name => join(root, 'canvas/common/model', name + '.ts')));
+	const violations: string[] = [];
+	for (const consumer of ['canvasEditor', 'designSystem', 'design', 'slides', 'whiteboard', 'motion']) {
+		for (const file of productionTypeScriptFiles(join(root, consumer))) {
+			for (const target of localImports(file)) {
+				if (privateFiles.has(target)) violations.push(sourceName(file) + ' -> ' + sourceName(target));
+			}
+		}
+	}
+	assert.deepEqual(violations, []);
+});
+
 test('Canvas documents and renderers do not depend on their consumers', () => {
 	const root = join(sourceRoot, 'sessions/contrib/canvas');
 	const artifact = join(sourceRoot, 'sessions/contrib/artifact');
 	const rendering = join(root, 'browser/rendering');
+	const svg = join(rendering, 'svg') + sep;
+	// The live engine and visible-scene queries work without an SVG or Path2D host.
+	const fallbackHosts = new Set(['live/canvasBoard.ts', 'still/canvasStillView.ts'].map(file => join(rendering, file)));
 	const violations: string[] = [];
 	for (const file of productionTypeScriptFiles(root)) {
 		for (const target of localImports(file)) {
 			if (target.startsWith(join(sourceRoot, 'sessions') + sep) && !target.startsWith(root + sep) && !target.startsWith(artifact + sep)
-				|| file.startsWith(rendering + sep) && target.startsWith(join(root, 'browser') + sep) && !target.startsWith(rendering + sep)) {
+				|| file.startsWith(rendering + sep) && target.startsWith(join(root, 'browser') + sep) && !target.startsWith(rendering + sep)
+				|| file.startsWith(rendering + sep) && target.startsWith(svg) && !file.startsWith(svg) && !fallbackHosts.has(file)) {
 				violations.push(sourceName(file) + ' -> ' + sourceName(target));
 			}
 		}
@@ -388,7 +424,7 @@ test('The canvas editor keeps document code independent from the page', () => {
 	const editorRoot = join(sourceRoot, 'sessions/contrib/canvasEditor');
 	const menu = join(sourceRoot, 'sessions/contrib/artifact/browser/artifactContextMenu.ts');
 	const surface = join(sourceRoot, 'sessions/contrib/artifact/browser/artifactSurface.css');
-	const common = [canvasRoot, editorRoot].flatMap(root => productionTypeScriptFiles(join(root, 'common')));
+	const common = [canvasRoot, editorRoot, join(sourceRoot, 'sessions/contrib/designSystem')].flatMap(root => productionTypeScriptFiles(join(root, 'common')));
 	const violations: string[] = [];
 	for (const file of common) {
 		for (const target of localImports(file)) {

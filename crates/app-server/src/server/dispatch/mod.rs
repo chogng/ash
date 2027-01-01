@@ -1458,6 +1458,12 @@ fn route_client_method(method: ClientMethod) -> ClientRoute {
         ClientMethod::FsReadFile => ClientRoute::Domain(DomainRoute::FilesystemSyntax(
             FilesystemSyntaxMethod::Async(FilesystemSyntaxAsyncMethod::FsReadFile),
         )),
+        ClientMethod::ArtifactArchive => ClientRoute::Domain(DomainRoute::FilesystemSyntax(
+            FilesystemSyntaxMethod::Async(FilesystemSyntaxAsyncMethod::ArtifactArchive),
+        )),
+        ClientMethod::CanvasGrant => ClientRoute::Domain(DomainRoute::FilesystemSyntax(
+            FilesystemSyntaxMethod::Async(FilesystemSyntaxAsyncMethod::CanvasGrant),
+        )),
         ClientMethod::ArtifactCatalogRegister => {
             ClientRoute::Domain(DomainRoute::FilesystemSyntax(
                 FilesystemSyntaxMethod::Async(FilesystemSyntaxAsyncMethod::ArtifactCatalogRegister),

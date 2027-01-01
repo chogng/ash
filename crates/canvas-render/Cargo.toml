@@ -14,11 +14,15 @@ wasm = ["dep:wasm-bindgen"]
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = { workspace = true, optional = true }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+image = { workspace = true, features = ["png", "jpeg", "webp"] }
+
 [dependencies]
 anyhow.workspace = true
 ash-canvas = { path = "../canvas" }
 image.workspace = true
 resvg = { workspace = true, features = ["text"] }
+rustybuzz.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 unicode-segmentation.workspace = true

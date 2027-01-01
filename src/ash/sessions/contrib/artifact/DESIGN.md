@@ -216,7 +216,7 @@ Opening a v1 `.ash.json` imports its objects in order and leaves the original fi
 
 ### 编辑提交与异步候选
 
-[CanvasModel](../canvas/common/model/canvasModel.ts) 继续拥有唯一已提交文档和撤销历史；[DocumentCommands](../canvas/common/commands/documentCommands.ts) 负责操作语义；[CanvasWorkingCopy](../canvasEditor/browser/canvasWorkingCopy.ts) 管理资源、磁盘版本和保存基准。把素材登记与引用纳入文档快照，不另建一套图片编辑历史。
+[CanvasModel](../canvas/common/model/canvasModel.ts) 继续拥有唯一已提交文档和撤销历史；[DocumentCommands](../canvas/common/commands/documentCommands.ts) 负责操作语义；[CanvasWorkingCopy](../canvasEditor/browser/workingCopy/canvasWorkingCopy.ts) 管理资源、磁盘版本和保存基准。把素材登记与引用纳入文档快照，不另建一套图片编辑历史。
 
 | 修改                       | 提交范围                               | 撤销结果                                     |
 | -------------------------- | -------------------------------------- | -------------------------------------------- |

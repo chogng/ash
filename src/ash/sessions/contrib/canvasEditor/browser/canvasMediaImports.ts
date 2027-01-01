@@ -1,4 +1,4 @@
-import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
+import type { CanvasWorkingCopy } from './workingCopy/canvasWorkingCopy.js';
 import { localize } from '../../../../nls.js';
 import { basename } from '../../../../base/common/resources.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
@@ -52,7 +52,7 @@ export class CanvasMediaImports {
 			if (kind === 'video') {
 				const name = basename(read.resource);
 				const mediaType = name.toLowerCase().endsWith('.webm') ? 'video/webm' : 'video/mp4';
-				const { width, height, poster, duration } = await videoPoster(mainWindow.document, read.bytes, mediaType, this.signal);
+				const { width, height, poster, duration } = await videoPoster(mainWindow.document, read.bytes, mediaType, this.signal, this.copy.stillProcessor);
 				const version = await createCanvasAssetVersion({ id: generateUuid(), width, height, mediaType: 'image/png' }, poster, { mediaType, bytes: read.bytes });
 				return this.insertMedia(generateUuid(), name, version, poster, target, versionToken, read.bytes, duration);
 			}
@@ -80,7 +80,7 @@ export class CanvasMediaImports {
 			if (source.isDisposed) { return undefined; }
 			const model = source.model.value;
 			const scene = canvasPreviewScene(model);
-			const { bytes, width, height } = await renderCanvasSnapshot(mainWindow.document, scene, source.getEmbeddedImageSources(scene));
+			const { bytes, width, height } = await renderCanvasSnapshot(mainWindow.document, scene, () => source.getEmbeddedImageSources(scene), { native: source, signal: this.signal });
 			const version = await createCanvasAssetVersion({ id: generateUuid(), width, height, mediaType: 'image/png' }, bytes);
 			return this.insertMedia(generateUuid(), source.name, version, bytes, center, token);
 		});

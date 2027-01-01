@@ -14,6 +14,7 @@ use super::ToolGeneration;
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ArtifactScope<'a> {
+    pub(crate) native_canvas: bool,
     pub(crate) workflow_tool: Option<&'static str>,
     pub(crate) intent: Option<&'a ArtifactIntent>,
     pub(crate) session: Option<&'a ash_protocol::SessionId>,
@@ -28,6 +29,19 @@ impl ArtifactScope<'_> {
         let accepts = |tool: &&AgentToolCapabilityDto| {
             if tool.exposure == ToolExposureDto::Hidden {
                 return false;
+            }
+            if self.native_canvas {
+                return tool.source == ToolSourceDto::Host
+                    && (tool.name == "export_bound_canvas"
+                        || native.contains(&tool.name.as_str()))
+                    && matches!(
+                        tool.name.as_str(),
+                        "read_bound_artifact"
+                            | "edit_bound_canvas"
+                            | "export_bound_canvas"
+                            | "list_design_systems"
+                            | "search_artifact_assets"
+                    );
             }
             if let ArtifactIntent::External { binding_id } = intent {
                 let (Some(session), Some(thread)) = (self.session, self.thread) else {

@@ -7,6 +7,7 @@ import { FileNotFoundError, IFileService } from '../../../../platform/files/comm
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { registerWorkbenchServiceContribution } from '../../../../workbench/test/browser/workbenchServiceContributions.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
+import { loadCanvasRuntime } from '../../../contrib/canvas/common/engine/canvasRuntime.js';
 import { canvasModes } from '../../../contrib/canvas/common/canvasKinds.js';
 import { documentFromShapes, serializeCanvasDocument, type CanvasShape } from '../../../contrib/canvas/common/model/canvasDocument.js';
 import { createSlides, frame, geometry, text } from './artifactExampleShapes.js';
@@ -31,6 +32,7 @@ export async function prepareArtifactFixtures(files: IFileService, profile: URI)
 	const docsFolder = home.joinPathSegment('docs').joinPathSegment(fixtureDraftIds.docs);
 	const docs = docsFolder.joinPathSegment('studio-launch.docx');
 	try { await files.stat(marker); return docs; } catch (error) { if (!(error instanceof FileNotFoundError)) throw error; }
+	await loadCanvasRuntime();
 	await files.createDirectory(home);
 	for (const [kind, shapes] of [['slides', createSlides()], ['design', createDesign()], ['whiteboard', createWhiteboard()], ['motion', createMotion()]] as const) {
 		const id = fixtureCanvasIds[kind];

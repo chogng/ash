@@ -116,18 +116,18 @@ pub trait Projection {
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Patch {
-    previous: Option<u32>,
-    id: Option<String>,
-    fresh: bool,
-    source_id: Option<String>,
-    instance: Option<String>,
-    overrides: Option<Vec<String>>,
-    remove: Vec<&'static str>,
-    copy: Vec<String>,
-    clear: Vec<String>,
-    children: Option<Vec<u32>>,
-    layout: Option<u32>,
-    main_x: Option<f64>,
+    pub(crate) previous: Option<u32>,
+    pub(crate) id: Option<String>,
+    pub(crate) fresh: bool,
+    pub(crate) source_id: Option<String>,
+    pub(crate) instance: Option<String>,
+    pub(crate) overrides: Option<Vec<String>>,
+    pub(crate) remove: Vec<&'static str>,
+    pub(crate) copy: Vec<String>,
+    pub(crate) clear: Vec<String>,
+    pub(crate) children: Option<Vec<u32>>,
+    pub(crate) layout: Option<u32>,
+    pub(crate) main_x: Option<f64>,
 }
 
 #[derive(Deserialize)]

@@ -7,16 +7,18 @@ import { FileService } from '../../../../../platform/files/common/fileService.js
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { artifactDigest } from '../../../artifact/common/artifactStorage.js';
-import { CanvasDocumentCache } from '../../browser/canvasDocumentCache.js';
-import { CanvasPackageMedia, readCanvasPackage, writeCanvasPackage } from '../../browser/canvasPackageFiles.js';
+import { CanvasDocumentCache } from '../../browser/storage/canvasDocumentCache.js';
+import { CanvasPackageMedia, readCanvasPackage, writeCanvasPackage } from '../../browser/storage/canvasPackageFiles.js';
 import { WasmCanvasScene } from '../../common/engine/wasmCanvasScene.js';
 import { CanvasWorkspaceId } from '../../common/canvasKinds.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
-import { CanvasFrameSet } from '../../common/model/canvasShapes.js';
+import { animatedCanvasLayers, CanvasFrameSet, canvasPathNodeCount } from '../../common/model/canvasShapes.js';
+import { createCanvasLayerQuery } from '../../common/model/canvasLayers.js';
+import { interactionFrames, interactionOverlayRoots } from '../../common/model/canvasInteractions.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
 import { NativeBoard, NativeLeaf } from '../../common/model/canvasNativeBoard.js';
 import { bufferedPath } from '../../common/model/canvasPathBuffer.js';
-import { canPatchTiles, canvasDirectory, decodeCanvasPackage, encodeNativePackage } from '../../common/model/canvasPackage.js';
+import { canPatchTiles, canvasDirectory, decodeCanvasPackage, encodeNativePackage } from '../../common/storage/canvasPackage.js';
 
 const root = URI.file('/bc063fdb-13df-43ad-b417-7e6bccc6bf46');
 const signal = new AbortController().signal;
@@ -52,12 +54,41 @@ async function fixture(shapes: CanvasShape[], mode = CanvasWorkspaceId.Design) {
 	return { ...encoded, index, calls, file, files, source };
 }
 
+test('The package cache rejects corrupt batch replies without retrying through the file provider', async () => {
+	const { file, calls, files, blocks, source } = await fixture([path(6000), path(6000)]);
+	const reads: string[] = [];
+	let corrupt = true;
+	const options = {
+		blocks: {
+			_serviceBrand: undefined,
+			reader(resource: URI, lifetime: AbortSignal) {
+				assert.equal(resource.toString(), root.toString());
+				assert.equal(lifetime, signal);
+				return async (digest: string, size: number) => {
+					reads.push(digest);
+					return corrupt ? new Uint8Array(size) : blocks.get(digest)!;
+				};
+			},
+		},
+	};
+	using cache = new CanvasDocumentCache();
+	await assert.rejects(readCanvasPackage(files, cache, file, signal, options), /Invalid canvas package/);
+	corrupt = false;
+	reads.length = 0;
+	const { document } = await readCanvasPackage(files, cache, file, signal, options);
+	assert.equal(serializeCanvasDocument(document), source);
+	assert.equal(reads.length, 2);
+	assert.equal((await readCanvasPackage(files, cache, file, signal, options)).document, document);
+	assert.equal(reads.length, 2);
+	assert.deepEqual(calls, []);
+});
+
 test('Large native controls survive unaligned reads and reach the Rust writer without expanded anchors', async () => {
 	const { index, calls, file, files, source } = await fixture([path(6000), path(6000)]);
 	assert.equal(index.blocks.length, 2);
 	assert.ok(file.content.length < 1024);
 	assert.equal(calls.length, 0);
-	using cache = new CanvasDocumentCache(false);
+	using cache = new CanvasDocumentCache();
 	const { document } = await readCanvasPackage(files, cache, file, signal);
 	assert.equal(calls.length, 2);
 	using model = new CanvasModel();
@@ -78,7 +109,7 @@ test('Native panes share a rotated compound path without expanding anchors or le
 	};
 	const frame = { id: generateUuid(), kind: 'frame' as const, x: 0, y: 0, width: 240, height: 240, rotation: 90, fill: '#ffffff', clip: true, children: [ring] };
 	const { file, files, source } = await fixture([frame]);
-	using cache = new CanvasDocumentCache(false);
+	using cache = new CanvasDocumentCache();
 	const { document } = await readCanvasPackage(files, cache, file, signal);
 	using model = new CanvasModel();
 	model.replace(document);
@@ -138,6 +169,14 @@ test('Native draw and history leave unselected siblings unread across pane-local
 	Object.freeze(untouched);
 	using model = new CanvasModel();
 	model.replace(document);
+	const query = createCanvasLayerQuery();
+	const layers = query.get(model.value.shapes);
+	assert.deepEqual(layers.map(row => row.element.id), [frame.id]);
+	assert.deepEqual(layers[0].children?.map(row => row.element.id), paths.map(path => path.id).reverse());
+	assert.deepEqual(interactionFrames(model.value.shapes).map(item => item.id), [frame.id]);
+	assert.deepEqual(interactionOverlayRoots(model.value.shapes), []);
+	assert.deepEqual(animatedCanvasLayers(model.value.shapes), []);
+	assert.deepEqual(model.commentedLayers(), []);
 	using first = new WasmCanvasScene();
 	using second = new WasmCanvasScene();
 	const update = (pane: WasmCanvasScene) => pane.update(model.value.shapes, model.version);
@@ -150,6 +189,8 @@ test('Native draw and history leave unselected siblings unread across pane-local
 	model.refreshTextLayout();
 	for (const [i, offset] of [30, -10].entries()) {
 		const shape = model.getShapeEntry(paths[i].id)!.shape;
+		assert.ok(shape.kind === 'path');
+		assert.equal(canvasPathNodeCount(shape), 6);
 		assert.equal(shape.fill, paths[i].fill);
 		assert.ok(first.beginDrag(model.version, [shape]));
 		const [moved] = first.preview(model.version, [shape], { x: offset, y: 0 })!;
@@ -158,6 +199,7 @@ test('Native draw and history leave unselected siblings unread across pane-local
 		assert.equal(centers(second)[i], paths[i].x + 45);
 		assert.ok(first.endDrag(model.version));
 		model.replaceShape(moved);
+		assert.equal(query.get(model.value.shapes), layers);
 		update(first);
 		update(second);
 		assert.deepEqual(centers(first), centers(second));
@@ -254,8 +296,8 @@ test('Rust field offsets preserve Unicode, a leading BOM, wide integers and nest
 test('A full board shrinks to the viewport without retaining a full control buffer', async () => {
 	const shapes = Array.from({ length: 512 }, (_, i) => ({ ...path(5), x: i * 500 }));
 	const { file, files, calls } = await fixture(shapes);
-	using cache = new CanvasDocumentCache(false);
-	const { document, tiles } = await readCanvasPackage(files, cache, file, signal, { x: -100, y: -100, width: 300000, height: 500 });
+	using cache = new CanvasDocumentCache();
+	const { document, tiles } = await readCanvasPackage(files, cache, file, signal, { view: { x: -100, y: -100, width: 300000, height: 500 } });
 	assert.ok(tiles?.complete);
 	using model = new CanvasModel();
 	model.replace(document);
@@ -321,7 +363,7 @@ test('Opening a native deck reads the first slide, then only the requested slide
 	const { index, file, files, calls, source, blocks } = await fixture(pages, CanvasWorkspaceId.Slides);
 	assert.equal(index.pages?.length, 2);
 	assert.throws(() => canvasDirectory(JSON.stringify({ ...index, mode: CanvasWorkspaceId.Design })), /Invalid canvas package/);
-	using cache = new CanvasDocumentCache(false);
+	using cache = new CanvasDocumentCache();
 	const { document, page } = await readCanvasPackage(files, cache, file, signal);
 	assert.deepEqual(calls, index.blocks.map(([hash]) => hash));
 	assert.ok(document.shapes[1].kind === 'frame' && document.shapes[1].sourcePage === 0);
@@ -363,9 +405,9 @@ test('Rotated compound curves are picked exactly after loading just the candidat
 		subpaths: [{ nodes: contour(.25), closed: true }], fillRule: 'evenodd', closed: true, strokeWidth: 1,
 	}));
 	const { index, calls, file, files } = await fixture(paths);
-	using cache = new CanvasDocumentCache(false);
+	using cache = new CanvasDocumentCache();
 	const view = { x: 0, y: 0, width: 320, height: 180 };
-	const { tiles } = await readCanvasPackage(files, cache, file, signal, view);
+	const { tiles } = await readCanvasPackage(files, cache, file, signal, { view });
 	assert.ok(tiles);
 	assert.equal(calls.length, 2);
 	const x = 300 * 140 + 50;
@@ -537,8 +579,8 @@ test('Nested blocks pin connector inputs, reuse resident leaves and hydrate ever
 	using full = new CanvasModel();
 	full.replace((await decodeCanvasPackage(index, async hash => blocks.get(hash)!)).document);
 	const camera = (n: number) => full.getShapeEntry(children[n].id)!.world;
-	using cache = new CanvasDocumentCache(false);
-	const { tiles, document } = await readCanvasPackage(files, cache, file, signal, camera(10));
+	using cache = new CanvasDocumentCache();
+	const { tiles, document } = await readCanvasPackage(files, cache, file, signal, { view: camera(10) });
 	assert.ok(tiles && !tiles.complete);
 	using model = new CanvasModel();
 	model.replace(document);
@@ -554,11 +596,17 @@ test('Nested blocks pin connector inputs, reuse resident leaves and hydrate ever
 	assert.equal(tiles.needs(camera(10)), false);
 	const saved = model.nativeSnapshot();
 	using previous = saved.root;
+	const route = model.getShapeEntry(link.id)!.shape;
 	const moved = { ...near, x: near.x + 11 };
 	model.replaceShape(moved);
 	const edited = model.nativeSnapshot();
 	using current = edited.root;
 	const baseline = { index, root: previous, slots: tiles.slots };
+	// A move far from both endpoints must preserve the original route and
+	// every pinned range. Sparse publication relies on these identities.
+	assert.ok(edited.root.sameOrder(previous));
+	assert.deepEqual(model.getShapeEntry(link.id)?.shape, full.getShapeEntry(link.id)?.shape);
+	assert.strictEqual(model.getShapeEntry(link.id)?.shape, route);
 	assert.ok(canPatchTiles(edited, baseline));
 	const sparse = await encodeNativePackage(edited, 'Moved', baseline);
 	assert.equal(sparse.blocks.size, 1);
@@ -597,8 +645,8 @@ async function movingWindow(length = 192) {
 test('A predicted window stays private until demand and shares its reads with an arriving camera', async () => {
 	for (const wait of [true, false]) {
 		const { old, view, target, children, files, file, calls, source, index } = await movingWindow();
-		using cache = new CanvasDocumentCache(false);
-		const { tiles, document } = await readCanvasPackage(files, cache, file, signal, view);
+		using cache = new CanvasDocumentCache();
+		const { tiles, document } = await readCanvasPackage(files, cache, file, signal, { view });
 		assert.ok(tiles && tiles.needs(target));
 		using model = new CanvasModel();
 		model.replace(document);
@@ -627,7 +675,7 @@ test('A predicted window stays private until demand and shares its reads with an
 
 test('A jump past an in-flight prediction paints and picks the new block before the unrelated read finishes', async () => {
 	const { children, files, file, calls, old, view, target, source } = await movingWindow();
-	using cache = new CanvasDocumentCache(false);
+	using cache = new CanvasDocumentCache();
 	const release = new DeferredPromise<void>();
 	let delay = false;
 	const reader = {
@@ -637,7 +685,7 @@ test('A jump past an in-flight prediction paints and picks the new block before 
 			return request;
 		},
 	};
-	const { tiles, document } = await readCanvasPackage(reader, cache, file, signal, view);
+	const { tiles, document } = await readCanvasPackage(reader, cache, file, signal, { view });
 	assert.ok(tiles);
 	using model = new CanvasModel();
 	model.replace(document);
@@ -668,8 +716,8 @@ test('A jump past an in-flight prediction paints and picks the new block before 
 
 test('A new selection can change the eviction victim after prefetch without rereading the new block', async () => {
 	const { children, files, file, calls, source, camera } = await movingWindow(640);
-	using cache = new CanvasDocumentCache(false);
-	const { tiles, document } = await readCanvasPackage(files, cache, file, signal, camera(400));
+	using cache = new CanvasDocumentCache();
+	const { tiles, document } = await readCanvasPackage(files, cache, file, signal, { view: camera(400) });
 	assert.ok(tiles);
 	using model = new CanvasModel();
 	model.replace(document);
@@ -698,8 +746,8 @@ test('A new selection can change the eviction victim after prefetch without rere
 
 test('Reversal, zoom and corrupt speculative bytes leave the published window untouched', async () => {
 	const { old, view, target, files, file, calls, blocks } = await movingWindow();
-	using cache = new CanvasDocumentCache(false);
-	const { tiles, document } = await readCanvasPackage(files, cache, file, signal, view);
+	using cache = new CanvasDocumentCache();
+	const { tiles, document } = await readCanvasPackage(files, cache, file, signal, { view });
 	assert.ok(tiles);
 	using model = new CanvasModel();
 	model.replace(document);
@@ -735,11 +783,11 @@ test('A sparse camera cannot omit dependencies or publish a damaged range', asyn
 	assert.ok(index.ranges);
 	assert.throws(() => canvasDirectory(JSON.stringify({ ...index, ranges: [[0], ...index.ranges!.slice(1)] })));
 	assert.throws(() => canvasDirectory(JSON.stringify({ ...index, ranges: [[2, 0, 0, 0, 0], ...index.ranges!.slice(1)] })));
-	using cache = new CanvasDocumentCache(false);
+	using cache = new CanvasDocumentCache();
 	const [key] = index.blocks.at(-1)!;
 	const bytes = blocks.get(key)!;
 	bytes[0] ^= 1;
-	const { document, tiles } = await readCanvasPackage(files, cache, file, signal, children[5]);
+	const { document, tiles } = await readCanvasPackage(files, cache, file, signal, { view: children[5] });
 	assert.ok(tiles);
 	using model = new CanvasModel();
 	model.replace(document);

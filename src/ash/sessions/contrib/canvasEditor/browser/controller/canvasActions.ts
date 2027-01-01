@@ -7,7 +7,7 @@ import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.j
 import { toggleArtifactDetails } from '../../../artifact/browser/artifactProperties.js';
 import { registerTextAlignment, registerTextColor, registerTextLists, registerTextMarks, registerTextStyle, textList, registerTextComment, textLinked } from '../../../artifact/browser/artifactTextActions.js';
 import { registerCanvasEditorContribution } from '../canvasEditorBrowser.js';
-import type { CanvasWorkingCopy } from '../canvasWorkingCopy.js';
+import type { CanvasWorkingCopy } from '../workingCopy/canvasWorkingCopy.js';
 import { canvasTextKind, canvasTextSelection, CanvasTextToolbar, canvasSingleLink, canvasTextRange } from '../widget/canvasTextToolbar.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { commentChord, registerArtifactCommentActions, registerArtifactClipboardActions } from '../../../artifact/browser/artifactContextActions.js';

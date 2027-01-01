@@ -12,7 +12,7 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { ArtifactPresentation } from '../../artifact/browser/artifactPresentation.js';
 import { ArtifactPresentationToolbar } from '../../artifact/browser/artifactPresentationToolbar.js';
 import { canvasExportBounds } from '../../canvas/browser/rendering/canvasRenderBounds.js';
-import { CanvasStillView } from '../../canvas/browser/rendering/canvasStillView.js';
+import { CanvasStillView } from '../../canvas/browser/rendering/still/canvasStillView.js';
 import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
 import { type CanvasBounds, CanvasViewport } from '../../canvas/common/canvasGeometry.js';

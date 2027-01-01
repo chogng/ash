@@ -25,6 +25,15 @@ export function isCanvasOption<T extends string>(value: unknown, choices: readon
 	return choices.some(choice => choice === value);
 }
 
+export function canvasPathNodeCount(shape: Extract<CanvasShape, { kind: 'path'; }>): number {
+	return bufferedPath(shape)?.counts[0] ?? shape.nodes.length;
+}
+
+/** Compact boards have no keyframes. Avoid materializing their leaf shapes. */
+export function animatedCanvasLayers(shapes: readonly CanvasShape[]): readonly CanvasShape[] {
+	return NativeBoard.get(shapes) ? [] : flattenCanvasShapes(shapes).filter(shape => shape.motion);
+}
+
 export function isVisible(shape: CanvasShape): boolean {
 	return shape.visible !== false && shape.opacity !== 0;
 }

@@ -43,6 +43,8 @@ pub(super) enum FilesystemSyntaxAsyncMethod {
     FsReadPathCaseSensitivity,
     FsReadDirectory,
     FsReadFile,
+    ArtifactArchive,
+    CanvasGrant,
     ArtifactCatalogRegister,
     ArtifactCatalogList,
     BackupWorkspaces,
@@ -232,6 +234,19 @@ where
                 .fs_processor()
                 .fs_read_file(connection.connection_id, &request.params)
                 .await
+        }
+        FilesystemSyntaxAsyncMethod::ArtifactArchive => {
+            server
+                .artifact_catalog_processor
+                .archive(connection, &request.params, &server.resources, cancellation)
+                .await
+        }
+        FilesystemSyntaxAsyncMethod::CanvasGrant => {
+            let canvas = server.canvas.as_ref().ok_or_else(|| {
+                RpcError::new(-32002, AppServerErrorName::ArtifactCatalogUnavailable)
+            })?;
+            canvas.grant(connection, decode(&request.params)?).await?;
+            result(&())
         }
         FilesystemSyntaxAsyncMethod::ArtifactCatalogRegister => {
             server

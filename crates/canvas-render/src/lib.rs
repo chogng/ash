@@ -4,12 +4,16 @@ mod blur;
 mod cache;
 mod effects;
 mod fonts;
+pub mod outline;
 mod paint;
 mod renderer;
 mod scene;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod still;
 #[cfg(test)]
 mod tests;
 mod text;
+pub mod vector;
 #[cfg(all(target_arch = "wasm32", feature = "wasm"))]
 mod wasm;
 

@@ -6,6 +6,7 @@ use super::environment_runtime::FileSystemTarget;
 use super::resources_processor::resource_rpc_error;
 use super::result;
 use crate::resource_store::ResourceError;
+use crate::resource_store::SnapshotWriter;
 use ash_app_server_protocol::protocol::environment::SessionDirSelector;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
 use ash_app_server_protocol::protocol::fs::FsCancelBinaryReadParams;
@@ -71,7 +72,6 @@ use ash_file_system::encode_text;
 use ash_file_system::file_revision;
 use base64::Engine;
 use serde_json::Value;
-use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -100,24 +100,6 @@ impl From<&FsUploadParams> for FileImportScope {
                 .as_ref()
                 .map(|selector| (selector.session_id.clone(), selector.path.clone())),
         }
-    }
-}
-
-struct SnapshotWriter<'a> {
-    file: &'a mut std::fs::File,
-    cancellation: &'a CancellationToken,
-}
-
-impl Write for SnapshotWriter<'_> {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        if self.cancellation.is_cancelled() {
-            return Err(std::io::Error::other("file snapshot cancelled"));
-        }
-        self.file.write(bytes)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        self.file.flush()
     }
 }
 

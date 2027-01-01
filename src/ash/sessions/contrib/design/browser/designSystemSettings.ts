@@ -12,7 +12,8 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import type { SettingsSectionContext } from '../../../../workbench/contrib/preferences/browser/settingsTree.js';
 import type { ManagementFormField, ManagementFormListRow, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
-import { checkDesignSystemVersion, designSystemArchive, IDesignSystemService, readDesignSystemSource, type DesignSystem } from '../../canvasEditor/browser/designSystemService.js';
+import { checkDesignSystemVersion, IDesignSystemService, type DesignSystem } from '../../designSystem/common/designSystem.js';
+import { designSystemArchive, readDesignSystemSource } from '../../designSystem/browser/designSystemService.js';
 import { extractDesignSystem } from './designSystemExtraction.js';
 import { reviewDesignSystem, systemDescription } from './designSystemReview.js';
 

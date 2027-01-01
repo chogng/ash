@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { URI } from '../../../../../base/common/uri.js';
-import { CanvasDocumentCache } from '../../browser/canvasDocumentCache.js';
+import { CanvasDocumentCache } from '../../browser/storage/canvasDocumentCache.js';
 import { WasmCanvasScene } from '../../common/engine/wasmCanvasScene.js';
 import { documentFromShapes, parseCanvasDocument, readCanvasFile, readCanvasHeader, serializeCanvasDocument } from '../../common/model/canvasDocument.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
@@ -22,7 +22,7 @@ function canonical(shapes: Parameters<typeof documentFromShapes>[0]): string {
 const file = { resource: URI.file('/canvas/manifest.json'), content: canonical([parent]), revision: 'one' };
 
 test('Cached file roots stay lazy through scene creation, picking and export and reopen with fresh undo', async () => {
-	using cache = new CanvasDocumentCache(false);
+	using cache = new CanvasDocumentCache();
 	const original = await cache.read(file);
 	using writer = new CanvasModel();
 	writer.replace(original);
@@ -72,7 +72,7 @@ test('Binary controls round trip through the schema validator and fail closed on
 });
 
 test('Cache keys include URI and revision, and evicting a file keeps existing writers usable', async () => {
-	using cache = new CanvasDocumentCache(false);
+	using cache = new CanvasDocumentCache();
 	const doc = await cache.read(file);
 	using writer = new CanvasModel();
 	writer.replace(doc);

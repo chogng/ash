@@ -17,7 +17,7 @@ import { INotificationService } from '../../../../../platform/notification/commo
 import { TestNotificationService } from '../../../../../workbench/services/notification/test/common/testNotificationService.js';
 import { CanvasWorkspaceId } from '../../../canvas/common/canvasKinds.js';
 import { CanvasEditorMode } from '../../common/canvasEditorModes.js';
-import { CanvasWorkingCopy } from '../../browser/canvasWorkingCopy.js';
+import { CanvasWorkingCopy } from '../../browser/workingCopy/canvasWorkingCopy.js';
 import { registerCanvasSource } from '../../browser/canvasEditorCommands.js';
 import { canvasCardOutput, canvasExportSource } from '../../browser/controller/canvasFileActions.js';
 import { CanvasEditorWidget } from '../../browser/widget/canvasEditorWidget.js';

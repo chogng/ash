@@ -1,6 +1,9 @@
+import { loadCanvasRuntime } from '../../../src/ash/sessions/contrib/canvas/common/engine/canvasRuntime.ts';
 import { parseCanvasDocument, serializeCanvasDocument } from '../../../src/ash/sessions/contrib/canvas/common/model/canvasDocument.ts';
 import { resolveCanvasLayout } from '../../../src/ash/sessions/contrib/canvas/common/model/layout.ts';
-import { measureCanvasText } from '../../../src/ash/sessions/contrib/canvas/browser/rendering/canvasTextRendering.ts';
+import { measureCanvasText } from '../../../src/ash/sessions/contrib/canvas/browser/rendering/text/canvasTextRendering.ts';
+
+await loadCanvasRuntime();
 
 export const workloads = ['paths', 'rich text', 'nested layout'];
 

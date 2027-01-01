@@ -382,6 +382,10 @@ pub enum AppHostOperation {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AppHostResult {
     pub json: String,
+    /// Host-only file baseline for writer handoff. The model sees only `json`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub artifact_file_revision: Option<String>,
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@ import { addDisposableListener, getWindow } from '../../../../base/browser/dom.j
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
-import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
+import type { CanvasWorkingCopy } from '../../canvasEditor/browser/workingCopy/canvasWorkingCopy.js';
 import { type CanvasImageSource, attachCanvasVideo } from '../../canvas/browser/rendering/canvasMedia.js';
 import { CanvasRenderer } from '../../canvas/browser/rendering/canvasRenderer.js';
 import { toCanvasLocal, type CanvasPoint } from '../../canvas/common/canvasGeometry.js';

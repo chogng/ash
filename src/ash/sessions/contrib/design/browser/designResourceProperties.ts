@@ -15,12 +15,12 @@ import { Color } from '../../../../base/common/color.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
-import { checkDesignSystemVersion, IDesignSystemService } from '../../canvasEditor/browser/designSystemService.js';
+import { checkDesignSystemVersion, IDesignSystemService } from '../../designSystem/common/designSystem.js';
 import { createCanvasColorPicker } from '../../canvasEditor/browser/properties/canvasPropertyFields.js';
 import { describeCanvasEffect } from '../../canvas/common/model/canvasEffects.js';
 import { canvasExportBounds } from '../../canvas/browser/rendering/canvasRenderBounds.js';
-import { CanvasStillView } from '../../canvas/browser/rendering/canvasStillView.js';
-import { designShadowValues } from '../../canvas/common/model/canvasDesignTokens.js';
+import { CanvasStillView } from '../../canvas/browser/rendering/still/canvasStillView.js';
+import { designShadowValues } from '../../designSystem/common/designTokens.js';
 
 /** Only editor choices live here; all definitions, links and accepted versions belong to the document. */
 export class DesignResourceProperties extends Disposable implements ICanvasEditorContribution {

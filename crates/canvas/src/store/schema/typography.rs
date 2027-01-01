@@ -106,18 +106,23 @@ fn valid_runs(runs: &Value, text: &Value, fields: &Value) -> bool {
     true
 }
 
+pub(super) fn text_field(key: &str, value: &Value, text: &Value, fields: &Value) -> bool {
+    match key {
+        "textLink" => false,
+        "textAutoResize" => matches!(value.as_str(), Some("width" | "height" | "none")),
+        "textVerticalAlign" => matches!(value.as_str(), Some("top" | "center" | "bottom")),
+        "textTruncate" => value.is_boolean(),
+        "maxLines" => integer(value, 1., 10_000.),
+        "textRuns" => valid_runs(value, text, fields),
+        _ => style_field(key, value),
+    }
+}
+
 /// Inspect the small style projection. Plain layers never send the text body.
 pub fn valid_text(input: &Value) -> bool {
     let v = &input["properties"];
     v.as_object().is_some_and(|m| {
-        m.iter().all(|(key, value)| match key.as_str() {
-            "textLink" => false,
-            "textAutoResize" => matches!(value.as_str(), Some("width" | "height" | "none")),
-            "textVerticalAlign" => matches!(value.as_str(), Some("top" | "center" | "bottom")),
-            "textTruncate" => value.is_boolean(),
-            "maxLines" => integer(value, 1., 10_000.),
-            "textRuns" => valid_runs(value, &input["text"], &input["fields"]),
-            _ => style_field(key, value),
-        })
+        m.iter()
+            .all(|(key, value)| text_field(key, value, &input["text"], &input["fields"]))
     })
 }

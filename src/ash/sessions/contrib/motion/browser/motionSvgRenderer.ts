@@ -2,7 +2,7 @@ import { svg } from '../../../../base/browser/dom.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import type { CanvasImageSource } from '../../canvas/browser/rendering/canvasMedia.js';
-import { canvasAnimation, renderCanvasShape } from '../../canvas/browser/rendering/canvasSvgRenderer.js';
+import { canvasAnimation, renderCanvasShape } from '../../canvas/browser/rendering/svg/canvasSvgRenderer.js';
 import { serializeCanvasSvg } from '../../canvas/browser/export/canvasSvgExport.js';
 import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import { flattenCanvasShapes } from '../../canvas/common/model/canvasShapes.js';

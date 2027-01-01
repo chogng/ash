@@ -1,4 +1,4 @@
-import type { NativeSnapshot } from '../model/canvasPackage.js';
+import type { NativeSnapshot } from '../storage/canvasPackage.js';
 import { NativeBoard, NativeLeaf } from '../model/canvasNativeBoard.js';
 import { canvasRuntime, dragCoordinate, type CanvasScene } from './canvasRuntime.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';

@@ -1,3 +1,5 @@
+import { byteSource, collectBytes } from '../../../../../base/common/byteStream.js';
+import type { IStillProcessingService } from '../../../../../platform/media/common/stillProcessing.js';
 import { NativeBoard } from '../../common/model/canvasNativeBoard.js';
 import { VSBuffer } from '../../../../../base/common/buffer.js';
 import { LRUCachedFunction } from '../../../../../base/common/cache.js';
@@ -88,7 +90,7 @@ export function attachCanvasVideo(video: HTMLVideoElement, bytes: Uint8Array | B
 	});
 }
 
-export function waitForVideo(video: HTMLVideoElement, event: 'loadeddata' | 'seeked', signal: AbortSignal, timeout = 15000): Promise<void> {
+export function waitForVideo(video: HTMLVideoElement, event: 'loadedmetadata' | 'loadeddata' | 'seeked', signal: AbortSignal, timeout = 15000): Promise<void> {
 	signal.throwIfAborted();
 	const controller = new AbortController();
 	const options = { signal: controller.signal };
@@ -102,19 +104,36 @@ export function waitForVideo(video: HTMLVideoElement, event: 'loadeddata' | 'see
 	}).finally(() => controller.abort());
 }
 
-export async function videoPoster(owner: Document, bytes: Uint8Array, type: CanvasVideoSource['mediaType'], signal: AbortSignal) {
+export async function videoPoster(owner: Document, bytes: Uint8Array, type: CanvasVideoSource['mediaType'], signal: AbortSignal, native?: IStillProcessingService) {
 	signal.throwIfAborted();
 	const video = owner.createElement('video');
 	video.muted = true;
-	video.preload = 'auto';
+	// For large videos reading only the first frame locally avoids uploading the entire clip.
+	const useNative = native && bytes.byteLength <= 16 * 1024 * 1024;
+	video.preload = useNative ? 'metadata' : 'auto';
 	using resource = attachCanvasVideo(video, bytes, type);
-	await waitForVideo(video, 'loadeddata', signal, 30000);
+	await waitForVideo(video, useNative ? 'loadedmetadata' : 'loadeddata', signal, 30000);
 	const { videoWidth: width, videoHeight: height } = video;
 	if (!width || !height) { throw new Error(localize('sessions.design.videoDecodeFailed', 'This video could not be decoded. Choose a playable MP4 or WebM file.')); }
 	const scale = Math.min(1, 1920 / Math.max(width, height));
+	const size = { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+	if (useNative) {
+		const source = { type: 'videoPoster' as const, mediaType: type, sha256: await artifactDigest(bytes) };
+		const output = await native.render({ ...size, source }, async () => byteSource(bytes), signal).catch(() => {
+			signal.throwIfAborted();
+			// Unpackaged development hosts may lack the private video decoder.
+			return undefined;
+		});
+		if (output) {
+			try { return { width, height, duration: video.duration, poster: await collectBytes(output) }; }
+			finally { await output.dispose(); }
+		}
+		video.preload = 'auto';
+		if (video.readyState < video.HAVE_CURRENT_DATA) await waitForVideo(video, 'loadeddata', signal, 30000);
+	}
 	const canvas = owner.createElement('canvas');
-	canvas.width = Math.max(1, Math.round(width * scale));
-	canvas.height = Math.max(1, Math.round(height * scale));
+	canvas.width = size.width;
+	canvas.height = size.height;
 	const context = canvas.getContext('2d');
 	if (!context) throw new Error(localize('sessions.design.videoDecodeFailed', 'This video could not be decoded. Choose a playable MP4 or WebM file.'));
 	context.drawImage(video, 0, 0, canvas.width, canvas.height);

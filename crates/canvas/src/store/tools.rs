@@ -464,6 +464,15 @@ pub fn plan_tools(
     images: &str,
 ) -> std::result::Result<String, ToolError> {
     let file = serde_json::from_str(input).map_err(|_| BAD_INPUT)?;
+    candidate(kind, file, edits, images).map(|value| value.to_string())
+}
+
+pub(super) fn candidate(
+    kind: &str,
+    file: Value,
+    edits: &str,
+    images: &str,
+) -> std::result::Result<Value, ToolError> {
     plan(Draft::new(kind, images)?, file, operations(edits)?)
 }
 
@@ -548,7 +557,7 @@ pub(super) fn plan_live(
     resources: Option<&str>,
 ) -> std::result::Result<String, crate::Error> {
     let items = operations(edits)?;
-    let mut draft = Draft::new(kind, images)?;
+    let draft = Draft::new(kind, images)?;
     if resources.is_none()
         && items
             .iter()
@@ -569,28 +578,67 @@ pub(super) fn plan_live(
             .iter()
             .all(|item| matches!(item, Operation::Update { id, .. } if root.leaf(id).is_some()))
     {
-        for item in &items {
-            if let Operation::Update { id, .. } = item
-                && !draft.objects.contains_key(id)
-            {
-                let layer = root.leaf(id).ok_or(BAD_INPUT)?;
-                if root.locked(id, true) {
-                    draft.locked.insert(id.clone());
-                }
-                draft.objects.insert(id.clone(), layer.materialize());
-            }
-        }
-        draft.run(items)?;
-        return Ok(
-            Value::Array(draft.objects.into_iter().map(|(_, layer)| layer).collect()).to_string(),
-        );
+        return Ok(leaf_updates(root, draft, items)?.to_string());
     }
     let mut file = root.manifest();
     if let Some(input) = resources {
         file["resources"] = serde_json::from_str(input).map_err(|_| super::invalid())?;
         Root::resolve_libraries(&mut file, true)?;
     }
-    Ok(plan(draft, file, items)?)
+    Ok(plan(draft, file, items)?.to_string())
+}
+
+fn leaf_updates(
+    root: &Root,
+    mut draft: Draft,
+    items: Vec<Operation>,
+) -> std::result::Result<Value, ToolError> {
+    for item in &items {
+        if let Operation::Update { id, .. } = item
+            && !draft.objects.contains_key(id)
+        {
+            let layer = root.leaf(id).ok_or(BAD_INPUT)?;
+            if root.locked(id, true) {
+                draft.locked.insert(id.clone());
+            }
+            draft.objects.insert(id.clone(), layer.materialize());
+        }
+    }
+    draft.run(items)?;
+    // A batch may touch the same ID repeatedly and in any order. The store
+    // accepts each final record once, in document order.
+    let mut layers: Vec<_> = draft.objects.into_iter().collect();
+    layers.sort_unstable_by_key(|(id, _)| root.slot(id));
+    Ok(Value::Array(
+        layers.into_iter().map(|(_, layer)| layer).collect(),
+    ))
+}
+
+impl<T> super::Store<T> {
+    /// An independent board needs no layout, library or connector pass for
+    /// position-only leaf edits. All other batches use the complete resolver.
+    pub fn position_changes(
+        &self,
+        base: &str,
+        kind: &str,
+        edits: &str,
+        images: &str,
+    ) -> std::result::Result<Option<Value>, crate::Error> {
+        self.check(base)?;
+        let root = &self.current.root;
+        if root.mode() != kind {
+            return Err(super::invalid());
+        }
+        let items = operations(edits)?;
+        if items.is_empty() || !items.iter().all(|op| matches!(op,
+            Operation::Update { id, fields: Fields {
+                width: None, height: None, rotation: None, fill: None, text: None, font: None, x: _, y: _,
+            } } if root.leaf(id).is_some()
+        )) || !self.independent_positions() {
+            return Ok(None);
+        }
+        Ok(Some(leaf_updates(root, Draft::new(kind, images)?, items)?))
+    }
 }
 
 fn descendants<'a>(objects: &'a Map<String, Value>, mut pending: Vec<&'a str>) -> HashSet<String> {
@@ -615,7 +663,7 @@ fn plan(
     mut draft: Draft,
     mut manifest: Value,
     items: Vec<Operation>,
-) -> std::result::Result<String, ToolError> {
+) -> std::result::Result<Value, ToolError> {
     let invalid = |_| BAD_INPUT;
     let artifact = manifest["artifactOrder"][0]
         .as_str()
@@ -675,5 +723,5 @@ fn plan(
     if !draft.resources.is_null() {
         manifest["resources"] = draft.resources;
     }
-    Ok(manifest.to_string())
+    Ok(manifest)
 }

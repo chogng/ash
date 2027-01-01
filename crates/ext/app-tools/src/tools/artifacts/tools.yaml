@@ -66,9 +66,15 @@ tools:
   edit_bound_canvas:
     input_schema: canvas_edit
     description: >-
-      Edit objects in the open Slides, Design, Whiteboard or Motion artifact at its current revision.
+      Edit objects in the bound Slides, Design, Whiteboard or Motion artifact at its current revision.
       Add shapes with fresh UUIDs and reference their parents or existing objects by ID. A slide is a root frame.
       In Design use artboard to name a root frame and set its starting flow. Use interaction on a layer with a rule UUID, trigger and action. Reuse a rule ID to replace it or use removeInteraction to delete it.
       In Slides use slideExit with action add, update or remove for a separate exit. To keep the entrance and delete only the exit, use slideExit with action remove and the object ID. clearMotion removes both.
       In Motion use scene on a root frame to set timing, caption, name or order. Use motion for object keyframes.
       Update only the requested fields. Re-read if the revision changed.
+  export_bound_canvas:
+    input_schema: canvas_export
+    description: >-
+      Export the bound canvas at its exact revision into a new file in the authorized local workspace.
+      Use PNG for a static image or .ash for the complete document with assets.
+      Pass null for frame and scale when exporting .ash. Existing files are never overwritten.

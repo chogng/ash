@@ -1,10 +1,12 @@
 //! Intersections are returned in the original cubic parameters. The editor
 //! can split a curve exactly even when its handles describe a straight line.
 use kurbo::CubicBez;
+use kurbo::Line;
 use kurbo::ParamCurve;
 use kurbo::ParamCurveDeriv;
 use kurbo::ParamCurveExtrema;
 use kurbo::ParamCurveNearest;
+use kurbo::PathSeg;
 use kurbo::Point;
 use rstar::AABB;
 use rstar::RTree;
@@ -52,7 +54,7 @@ fn snap(curve: CubicBez, t: f64) -> f64 {
 }
 
 fn crossings(a: CubicBez, b: CubicBez, hits: &mut Vec<[f64; 2]>) -> Result<(), Error> {
-    let mut record = |t: f64, u: f64| {
+    let record = |hits: &mut Vec<[f64; 2]>, t: f64, u: f64| {
         let (t, u) = (snap(a, t), snap(b, u));
         if !hits
             .iter()
@@ -66,11 +68,11 @@ fn crossings(a: CubicBez, b: CubicBez, hits: &mut Vec<[f64; 2]>) -> Result<(), E
         let q = b.eval(t);
         let n = b.nearest(p, 1e-10);
         if n.distance_sq < 1e-14 {
-            record(t, n.t);
+            record(hits, t, n.t);
         }
         let n = a.nearest(q, 1e-10);
         if n.distance_sq < 1e-14 {
-            record(n.t, t);
+            record(hits, n.t, t);
         }
     }
     // Collinear and coincident pieces meet along an interval. Only its
@@ -82,6 +84,33 @@ fn crossings(a: CubicBez, b: CubicBez, hits: &mut Vec<[f64; 2]>) -> Result<(), E
             .into_iter()
             .all(|r| b.nearest(a.eval(t + (s - t) * r), 1e-10).distance_sq < 1e-14)
     {
+        return Ok(());
+    }
+    // A straight network edge has both handles collapsed. At a tangential
+    // shared endpoint the two-curve Jacobian is singular, so iterative solves
+    // can report a cluster of nearby cuts. Solve the line polynomial instead.
+    let straight = |c: CubicBez| c.p0 == c.p1 && c.p2 == c.p3 && c.p0 != c.p3;
+    // Recover the original cubic parameter from line_t = u²(3 - 2u).
+    let time = |v: f64| 0.5 - ((1. - 2. * v).asin() / 3.).sin();
+    for (line, curve, reverse) in [(b, a, false), (a, b, true)] {
+        if !straight(line) {
+            continue;
+        }
+        let path = if straight(curve) {
+            PathSeg::Line(Line::new(curve.p0, curve.p3))
+        } else {
+            PathSeg::Cubic(curve)
+        };
+        for hit in path.intersect_line(Line::new(line.p0, line.p3)) {
+            let t = hit.segment_t.clamp(0., 1.);
+            let t = if straight(curve) { time(t) } else { t };
+            let u = time(hit.line_t.clamp(0., 1.));
+            if reverse {
+                record(hits, u, t);
+            } else {
+                record(hits, t, u);
+            }
+        }
         return Ok(());
     }
     let mut work = vec![(0., 1., 0., 1.)];
@@ -121,13 +150,8 @@ fn crossings(a: CubicBez, b: CubicBez, hits: &mut Vec<[f64; 2]>) -> Result<(), E
             t = (t - diff.cross(q) / det).clamp(0., 1.);
             u = (u - diff.cross(p) / det).clamp(0., 1.);
         }
-        let (t, u) = (snap(a, t), snap(b, u));
-        if a.eval(t).distance(b.eval(u)) < 1e-7
-            && !hits
-                .iter()
-                .any(|&[s, v]| (s - t).abs() < EPS && (v - u).abs() < EPS)
-        {
-            hits.push([t, u]);
+        if a.eval(t).distance(b.eval(u)) < 1e-7 {
+            record(hits, t, u);
         }
     }
     Ok(())

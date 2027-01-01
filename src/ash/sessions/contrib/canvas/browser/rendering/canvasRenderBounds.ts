@@ -4,7 +4,7 @@ import { canvasControlPoints, canvasPathStrokeContours } from '../../common/mode
 import { canvasEndpointContours, canvasVariableStrokeContours } from '../../common/model/canvasVectorStroke.js';
 import { isVisible, visibleShape } from '../../common/model/canvasShapes.js';
 import { canvasEffectPadding } from '../../common/model/canvasEffects.js';
-import { measureCanvasText } from './canvasTextRendering.js';
+import { measureCanvasText } from './text/canvasTextRendering.js';
 
 export function renderStrokePadding(shape: CanvasShape): number {
 	// Outside miters can extend up to four stroke widths beyond the editable bounds.

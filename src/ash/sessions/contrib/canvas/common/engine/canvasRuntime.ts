@@ -3,11 +3,19 @@ import initialize, * as bindings from '../../../../../../../.build/canvas/web/as
 export const dragCoordinate = bindings.dragCoordinate;
 export type { CanvasAnchors, CanvasFrames, CanvasScene, CanvasSelection as CanvasSelectionState, CanvasStore, CanvasWrite } from '../../../../../../../.build/canvas/web/ash_canvas_runtime.js';
 
-// A missing or incompatible binary must fail canvas opens without blocking other editors.
-const failure = await initialize().then(() => undefined, cause => new Error('Canvas initialization failed', { cause }));
+let loading: Promise<void> | undefined;
 
+/** Only an operation that needs a document may start the WASM download.
+ * Concurrent opens share the same instance. A failed fetch can be retried. */
+export function loadCanvasRuntime(): Promise<void> {
+	return loading ??= initialize().then(() => undefined, cause => {
+		loading = undefined;
+		throw new Error('Canvas initialization failed', { cause });
+	});
+}
+
+/** Synchronous commands run inside an initialized model or importer. */
 export function canvasRuntime(): typeof bindings {
-	if (failure) throw failure;
 	return bindings;
 }
 

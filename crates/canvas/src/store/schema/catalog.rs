@@ -2,7 +2,10 @@
 //! Published libraries contribute symbols, never their embedded document trees.
 use std::collections::{HashMap, HashSet};
 
+use crate::Error;
+use crate::store::invalid;
 use serde_json::Value;
+use serde_json::json;
 
 use super::{color, digest, id, only, positive, valid_style};
 use crate::bindings::{supports, validate_aliases};
@@ -25,7 +28,7 @@ fn modes(v: &Value) -> bool {
             .all(|(key, val)| validate_id(key).is_ok() && id(val))
     })
 }
-fn style_kind(kind: &str) -> bool {
+pub(super) fn style_kind(kind: &str) -> bool {
     matches!(kind, "text" | "grid" | "fill" | "effect")
 }
 
@@ -289,4 +292,100 @@ pub fn catalog(input: &Value) -> Option<()> {
         }
     }
     Some(())
+}
+
+pub(in crate::store) fn style_fields() -> Value {
+    json!({
+        "fill":["fill","fills"],
+        "text":["fontFamily","fontSize","fontWeight","fontStyle","lineHeight","lineHeightUnit",
+            "letterSpacing","letterSpacingUnit","textDecoration","textCase","textWrap","textTrim",
+            "paragraphSpacing","paragraphIndent","listType","fontFeatures","fontVariations"],
+        "effect":["effects"], "grid":["layoutGuide"]
+    })
+}
+
+pub(in crate::store) fn resource_catalog(resources: &Value, art: &Value) -> Result<Value, Error> {
+    let mut catalog = Value::Object(
+        resources
+            .as_object()
+            .ok_or_else(invalid)?
+            .iter()
+            .filter(|(key, _)| *key != "libraries")
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+    );
+    let mut subscribers = vec![];
+    let mut collect = |composition: &Value| {
+        for shape in composition["objects"]
+            .as_object()
+            .into_iter()
+            .flat_map(|map| map.values())
+        {
+            let mut entry = json!({});
+            for key in ["bindings", "styleBindings"] {
+                if let Some(value) = shape.get(key) {
+                    entry[key] = value.clone();
+                }
+            }
+            if entry.as_object().is_some_and(|v| !v.is_empty()) {
+                subscribers.push(entry);
+            }
+        }
+    };
+    collect(art);
+    let mut libraries = vec![];
+    for item in resources["libraries"].as_array().ok_or_else(invalid)? {
+        let mut metadata = Value::Object(
+            item.as_object()
+                .ok_or_else(invalid)?
+                .iter()
+                .filter(|(key, _)| *key != "document")
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+        );
+        let file = &item["document"];
+        metadata["document"] = file["documentId"].clone();
+        libraries.push(metadata);
+        let key = file["artifactOrder"][0].as_str().ok_or_else(invalid)?;
+        collect(&file["artifacts"][key]);
+        for k in ["collections", "variables", "styles"] {
+            if let Some(values) = file["resources"][k].as_array() {
+                catalog[k]
+                    .as_array_mut()
+                    .ok_or_else(invalid)?
+                    .extend(values.iter().cloned());
+            }
+        }
+    }
+    catalog["libraries"] = Value::Array(libraries);
+    let mut types =
+        json!({"fill":"color","visible":"boolean","text":"string","fontFamily":"string"});
+    for name in [
+        "width",
+        "height",
+        "opacity",
+        "fontSize",
+        "fontWeight",
+        "lineHeight",
+        "letterSpacing",
+        "strokeWidth",
+        "minWidth",
+        "maxWidth",
+        "minHeight",
+        "maxHeight",
+        "gap",
+        "crossGap",
+        "paddingTop",
+        "paddingRight",
+        "paddingBottom",
+        "paddingLeft",
+    ] {
+        types[name] = json!("number");
+    }
+    let mut input = json!({"subscribers":subscribers,"fields":style_fields(),"types":types,"guidanceLimit":16384,"usageLimit":1024});
+    input["catalog"] = catalog;
+    if !crate::store::valid_record("catalog", &input) {
+        return Err(invalid());
+    }
+    Ok(input["catalog"].take())
 }

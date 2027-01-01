@@ -248,7 +248,7 @@ registerWorkbenchServiceContribution({
 			const { signal } = controller;
 			let designSystemGrant: string | undefined;
 			if (useChoice) {
-				const { IDesignSystemContextService } = await import('../../../src/ash/sessions/contrib/canvasEditor/browser/designSystemContext.js');
+				const { IDesignSystemContextService } = await import('../../../src/ash/sessions/contrib/designSystem/common/designSystem.js');
 				const capture = context.container.get(IDesignSystemContextService).capture({ sessionId, threadId, kind: 'design' });
 				designSystemGrant = await capture(sessionId, threadId, signal);
 			}
@@ -269,7 +269,7 @@ registerWorkbenchServiceContribution({
 		editSelectedSlideExit = async edit => {
 			const { IChatWidgetService } = await import('../../../src/ash/workbench/contrib/chat/browser/chat.js');
 			const { ISessionsManagementService } = await import('../../../src/ash/workbench/contrib/sessions/common/sessionsManagement.js');
-			const { ICanvasWorkingCopyService } = await import('../../../src/ash/sessions/contrib/canvasEditor/browser/canvasWorkingCopyService.js');
+			const { ICanvasWorkingCopyService } = await import('../../../src/ash/sessions/contrib/canvasEditor/browser/workingCopy/canvasWorkingCopyService.js');
 			const { saveArtifactSessionBinding, removeArtifactSessionBindings } = await import('../../../src/ash/workbench/contrib/sessions/common/artifactSessionBinding.js');
 			const { IArtifactHost } = await import('../../../src/ash/sessions/services/artifact/common/artifactHost.js');
 			const widget = context.container.get(IChatWidgetService).lastFocusedWidget;

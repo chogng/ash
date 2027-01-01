@@ -1349,8 +1349,9 @@ test('Design system authoring pins the bundled skill and respects disabled or ex
 
 for (const kind of ['design', 'slides'] as const) {
 	test('Design system selection sends only the captured grant for ' + kind + ' and preserves the explicit choice', async () => {
-		const { IDesignSystemContextService, DesignSystemContextService } = await import('../../contrib/canvasEditor/browser/designSystemContext.js');
-		const { compileDesignSystem } = await import('../../contrib/canvasEditor/browser/designSystemService.js');
+		const { IDesignSystemContextService } = await import('../../contrib/designSystem/common/designSystem.js');
+		const { DesignSystemContextService } = await import('../../contrib/designSystem/browser/designSystemContext.js');
+		const { compileDesignSystem } = await import('../../contrib/designSystem/browser/designSystemService.js');
 		const f = creationDraftFixture(kind); using resources = f.resources;
 		f.model.dispose();
 		using services = new InstantiationService();
@@ -1382,7 +1383,8 @@ for (const kind of ['design', 'slides'] as const) {
 	});
 
 	test('Design system chat uses the existing ' + kind + ' working copy on first send', async () => {
-		const { ICanvasWorkingCopyService } = await import('../../contrib/canvasEditor/browser/canvasWorkingCopyService.js');
+		await import('../../contrib/canvasEditor/browser/agent/canvasDrafts.js');
+		const { ICanvasWorkingCopyService } = await import('../../contrib/canvasEditor/browser/workingCopy/canvasWorkingCopyService.js');
 		const f = creationDraftFixture(kind); using resources = f.resources;
 		f.model.dispose();
 		using services = new InstantiationService();
@@ -1392,7 +1394,7 @@ for (const kind of ['design', 'slides'] as const) {
 		const artifacts = observableValue('canvases', new Map<string, typeof canvas>());
 		services.registerInstance(ICanvasWorkingCopyService, {
 			artifacts, resolveArtifact: async () => { artifacts.set(new Map([[id, canvas]])); return canvas; },
-		} as unknown as import('../../contrib/canvasEditor/browser/canvasWorkingCopyService.js').ICanvasWorkingCopyService);
+		} as unknown as import('../../contrib/canvasEditor/browser/workingCopy/canvasWorkingCopyService.js').ICanvasWorkingCopyService);
 		const draft = { ...f.draft, creationDocumentId: id };
 		using model = new AshChatModel({ kind: 'untitled', session: draft }, 'session',
 			f.sessions, f.chat, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys, undefined, services);
@@ -1403,6 +1405,24 @@ for (const kind of ['design', 'slides'] as const) {
 		assert.deepEqual(f.starts[0].input[0], { type: 'toolSelection', artifact: { type: 'bound', kind, bindingId: binding!.bindingId, origin: 'chat' }, disabled: [] });
 	});
 }
+
+test('Draft targets reject a restored document of another kind without exposing its URI', async () => {
+	await import('../../contrib/canvasEditor/browser/agent/canvasDrafts.js');
+	const { draftChatTarget } = await import('../../contrib/artifact/common/artifactDraftService.js');
+	const { ICanvasWorkingCopyService } = await import('../../contrib/canvasEditor/browser/workingCopy/canvasWorkingCopyService.js');
+	using services = new InstantiationService();
+	const id = '79130868-0c5b-4932-bb56-08c70ed99437';
+	const resource = URI.parse('ash-artifacts:/slides/' + id);
+	const canvas = { id, resource, kind: 'slides', name: 'Slides', hasContent: true };
+	services.registerInstance(ICanvasWorkingCopyService, {
+		artifacts: observableValue('canvases', new Map([[id, canvas]])), resolveArtifact: async () => canvas,
+	} as unknown as import('../../contrib/canvasEditor/browser/workingCopy/canvasWorkingCopyService.js').ICanvasWorkingCopyService);
+	const target = draftChatTarget(services, 'design', id);
+	assert.ok(target && 'ready' in target);
+	await assert.rejects(target.ready, /unavailable/);
+	assert.deepEqual(draftChatTarget(services, 'slides', id), { resource });
+	assert.equal(draftChatTarget(services, 'motion', id), undefined);
+});
 
 test('Motion waits for the restored film before choosing a first-turn tool', async () => {
 	const f = creationDraftFixture('motion'); using resources = f.resources;

@@ -685,6 +685,51 @@ fn artifact_creation_requires_matching_content_or_explicit_blank() {
 }
 
 #[test]
+fn canvas_export_is_a_new_project_file_at_an_observed_revision() {
+    let service = AppToolService::new(Arc::new(Host));
+    let operation = |args| call("export_bound_canvas", args);
+    let revision = "a".repeat(64);
+    for filename in ["slide.png", "deck.ash"] {
+        let request = service
+            .operation_review(&operation(json!({
+                "filename": filename, "revision": revision, "frame": null, "scale": null,
+            })))
+            .unwrap();
+        let mut capabilities = request.action().required_capabilities().iter();
+        assert_eq!(
+            capabilities.next().unwrap().kind(),
+            &CapabilityKind::FileWrite
+        );
+        assert!(capabilities.next().is_none());
+        assert!(request.action().summary().contains(filename));
+    }
+    let png = json!({"filename":"frame.png","revision":revision,"frame":"slide","scale":1.5});
+    assert!(AppToolService::operation(&operation(png.clone())).is_ok());
+    for patch in [
+        json!({"filename":"deck.ash"}),
+        json!({"filename":"frame.svg"}),
+        json!({"filename":".hidden.png"}),
+        json!({"filename":"other/frame.png"}),
+        json!({"filename":"other\\frame.png"}),
+        json!({"filename":"drive:frame.png"}),
+        json!({"filename":"line\nbreak.png"}),
+        json!({"revision":"stale"}),
+        json!({"scale":5.0}),
+        json!({"overwrite":true}),
+        json!({"directory":"/"}),
+    ] {
+        let mut args = png.clone();
+        args.as_object_mut()
+            .unwrap()
+            .extend(patch.as_object().unwrap().clone());
+        assert!(
+            AppToolService::operation(&operation(args.clone())).is_err(),
+            "{args}"
+        );
+    }
+}
+
+#[test]
 fn design_prototype_edits_are_typed_in_both_canvas_tools() {
     let edits = json!([
         {"type":"artboard","id":"home","name":"Home","flow":"Browse"},

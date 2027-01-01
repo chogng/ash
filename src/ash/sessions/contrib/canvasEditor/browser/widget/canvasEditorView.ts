@@ -1,4 +1,4 @@
-import { canvasSvgRotation } from '../../../canvas/browser/rendering/canvasPaintRendering.js';
+import { canvasSvgRotation } from '../../../canvas/browser/rendering/svg/canvasPaintRendering.js';
 import { svg as createSvg, addDisposableListener, h, type IDimension } from '../../../../../base/browser/dom.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
@@ -17,9 +17,9 @@ import { CanvasTool } from '../../common/canvasEditorModes.js';
 import type { CanvasShape } from '../../../canvas/common/model/canvasDocument.js';
 import type { CanvasImageSource } from '../../../canvas/browser/rendering/canvasMedia.js';
 import type { WasmCanvasScene } from '../../../canvas/common/engine/wasmCanvasScene.js';
-import { CanvasLiveView } from '../../../canvas/browser/rendering/canvasLiveView.js';
-import { CanvasBoard } from '../../../canvas/browser/rendering/canvasBoard.js';
-import { renderCanvasShape } from '../../../canvas/browser/rendering/canvasSvgRenderer.js';
+import { CanvasLiveView } from '../../../canvas/browser/rendering/live/canvasLiveView.js';
+import { CanvasBoard } from '../../../canvas/browser/rendering/live/canvasBoard.js';
+import { renderCanvasShape } from '../../../canvas/browser/rendering/svg/canvasSvgRenderer.js';
 
 interface CanvasRenderState {
 	readonly shapes: readonly CanvasShape[];

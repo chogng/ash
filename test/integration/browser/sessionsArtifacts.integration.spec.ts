@@ -28,6 +28,28 @@ const test = base.extend({
 });
 test.use({ viewport: { width: 1600, height: 900 } });
 
+base('Chat defers the canvas engine until the first canvas opens', async ({ page }) => {
+	const requests: string[] = [];
+	const errors: string[] = [];
+	page.on('pageerror', error => errors.push(error.message));
+	page.on('request', request => {
+		const name = new URL(request.url()).pathname.match(/ash_canvas(_render|_geometry)?_bg[^/]*\.wasm/u);
+		if (name) requests.push(name[1] ?? 'document');
+	});
+	await page.goto('/sessions.html?artifacts');
+	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+	await expect(page.locator('.ash-sessions-activity-content')).toBeVisible();
+	expect(requests).toEqual([]);
+	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
+	await expect(canvas).toBeVisible();
+	await canvas.press('r');
+	await expect(canvas.locator('.ash-canvas-surface')).toBeVisible();
+	expect(requests.sort()).toEqual(['_render', 'document']);
+	expect(errors).toEqual([]);
+	expect(await page.evaluate(() => [...window.ashSessionsIntegration.errors])).toEqual([]);
+});
+
 async function chooseAssetAction(home: Locator, name: 'Import files' | 'New folder') {
 	await home.getByRole('button', { name: 'Add', exact: true }).click();
 	await home.page().getByRole('menuitem', { name, exact: true }).click();
@@ -1724,7 +1746,9 @@ test('Artifact tabs retain the canvas, switch title actions and close independen
 	await expect(add).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('artifact-single-tab.png') });
 	await add.click();
-	await expect(page.getByRole('menu').getByRole('menuitem')).toHaveCount(7);
+	const menu = page.getByRole('menu');
+	await expect(menu.getByRole('menuitem', { name: 'Import Ash file…', exact: true })).toBeVisible();
+	await expect(menu.getByRole('menuitem').filter({ hasNotText: 'Import Ash file…' })).toHaveCount(7);
 	await page.keyboard.press('Escape');
 	const slides = tool.locator('[data-artifact-mode="slides"]');
 	await title.getByRole('button', { name: 'Add slide', exact: true }).click();
@@ -7161,8 +7185,10 @@ for (const kind of ['design', 'slides', 'whiteboard', 'docs', 'sheet', 'data', '
 			expect(uploads[0][0].content).toContain('Studio launch');
 			expect(uploads[0][1].content).toContain('Launch schedule');
 		} else if (kind === 'whiteboard') {
-			expect(uploads[0][0].content).toContain('Invite five teammates');
-			expect(uploads[0][0].content).toContain('Share the release checklist');
+			// A single label may span several lines in the shared SVG.
+			const labels = await page.evaluate(html => Array.from(new DOMParser().parseFromString(html, 'text/html').querySelectorAll('[data-artifact-canvas-text]'), element => element.textContent), uploads[0][0].content);
+			expect(labels).toContain('Invite five teammates');
+			expect(labels).toContain('Share the release checklist');
 		} else if (kind === 'sheet') {
 			expect(uploads[0][0].content).toContain('<table');
 			expect(uploads[0][0].content).toContain('Mina');
@@ -7527,13 +7553,13 @@ test('Sessions Design interaction expressions, ordered conditional actions and c
 	await interactions.getByRole('button', { name: 'Play preview', exact: true }).click();
 	const preview = canvas.getByRole('region', { name: 'Play preview', exact: true }), scene = preview.locator('.ash-interaction-preview-scene');
 	const activate = async (): Promise<void> => { await preview.getByRole('button', { name: /Home: On click/u }).focus(); await page.keyboard.press('Enter'); await expect(scene).toHaveAttribute('data-screen-id', confirmationId); };
-	await activate(); await expect(scene.locator(':scope > svg')).toHaveAttribute('data-shape-id', cartId);
+	await activate(); await expect(scene.locator(':scope > [data-shape-id]')).toHaveAttribute('data-shape-id', cartId);
 	await preview.focus(); await page.keyboard.press('Escape'); await preview.getByRole('button', { name: 'Back', exact: true }).click(); await expect(scene).toHaveAttribute('data-screen-id', homeId!);
-	await activate(); await expect(scene.locator(':scope > svg')).toHaveAttribute('data-shape-id', emptyId);
-	await preview.getByRole('button', { name: 'Restart flow', exact: true }).click(); await activate(); await expect(scene.locator(':scope > svg')).toHaveAttribute('data-shape-id', cartId);
+	await activate(); await expect(scene.locator(':scope > [data-shape-id]')).toHaveAttribute('data-shape-id', emptyId);
+	await preview.getByRole('button', { name: 'Restart flow', exact: true }).click(); await activate(); await expect(scene.locator(':scope > [data-shape-id]')).toHaveAttribute('data-shape-id', cartId);
 	await preview.getByRole('button', { name: 'Close preview', exact: true }).click();
 	await control('actions.0.down').click(); await page.emulateMedia({ reducedMotion: 'reduce' });
-	await interactions.getByRole('button', { name: 'Play preview', exact: true }).click(); await activate(); await expect(scene.locator(':scope > svg')).toHaveAttribute('data-shape-id', emptyId);
+	await interactions.getByRole('button', { name: 'Play preview', exact: true }).click(); await activate(); await expect(scene.locator(':scope > [data-shape-id]')).toHaveAttribute('data-shape-id', emptyId);
 	await preview.getByRole('button', { name: 'Close preview', exact: true }).click(); await canvas.press('ControlOrMeta+z');
 	await field('actions.1.branch.0.condition', 'count + true'); await expect(control('actions.1.branch.0.condition')).toHaveAttribute('aria-invalid', 'true');
 	await field('actions.1.branch.0.condition', 'count == 1'); await control('actions.1.branch.0.condition').scrollIntoViewIfNeeded(); await page.screenshot({ path: testInfo.outputPath('interaction-conditional-actions.png') });
@@ -8448,8 +8474,9 @@ test('Sessions Design typography wraps, preserves rich ranges and exports respon
 	const heightAfter = Number(await properties.getByRole('spinbutton', { name: 'Height', exact: true }).inputValue());
 	expect(heightAfter).toBeLessThan(heightBefore);
 	await canvas.press('Enter');
-	await page.keyboard.press('Home');
+	await page.keyboard.press('ControlOrMeta+Home');
 	for (let index = 0; index < 12; index++) { await page.keyboard.press('Shift+ArrowRight'); }
+	await expect.poll(() => edit.evaluate(element => element.ownerDocument.getSelection()?.toString())).toBe('A thoughtful');
 	await typography.getByRole('combobox', { name: 'Font style', exact: true }).selectOption('italic');
 	await expect(edit.locator('span').first()).toHaveCSS('font-style', 'italic');
 	await expect(edit.locator('span').last()).toHaveCSS('font-style', 'normal');

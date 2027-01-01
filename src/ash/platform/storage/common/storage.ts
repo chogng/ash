@@ -62,7 +62,7 @@ export const IStorageService = createServiceIdentifier<IStorageService>('storage
 
 /** Shared scoped reads and notifications for window storage backends. */
 export abstract class AbstractStorageService extends Disposable implements IStorageService {
-	declare readonly _serviceBrand: undefined;
+	readonly _serviceBrand: undefined;
 	protected readonly _onDidChangeValue = this._register(new Emitter<IStorageValueChangeEvent>());
 	protected readonly _onWillSaveState = this._register(new Emitter<IWillSaveStateEvent>());
 	readonly onDidChangeValue = this._onDidChangeValue.event;

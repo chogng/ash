@@ -123,6 +123,11 @@ use crate::protocol::artifact_catalog::ArtifactResourceDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::artifact_catalog::ArtifactSourceDto;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::artifact_catalog::{
+    ArtifactArchiveParams, ArtifactArchivePart, ArtifactArchiveResult, CanvasAssetSource,
+    CanvasGrantAsset, CanvasGrantParams, CanvasGrantTarget, CanvasLibraryChange,
+};
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::assets::AssetCatalogEntry;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::assets::AssetCatalogParams;
@@ -5872,6 +5877,12 @@ client_methods! {
     BackupDiscard => "backup/discard" { params: BackupDiscardParams, response: (), serialization: None, },
     // The owning SQLite transaction serializes registration across connections and processes.
     ArtifactCatalogRegister => "artifactCatalog/register" { params: ArtifactCatalogRegisterParams, response: ArtifactCatalogRegisterResult, serialization: None, },
+    ArtifactArchive => "artifactCatalog/archive" {
+        params: ArtifactArchiveParams,
+        response: ArtifactArchiveResult,
+        serialization: ResourceExclusive("jobId"),
+    },
+    CanvasGrant => "artifactCatalog/canvasGrant" { params: CanvasGrantParams, response: (), serialization: None, },
     ArtifactClaimWrite => "artifactCatalog/claimWrite" { params: ArtifactClaimWriteParams, response: ArtifactClaimWriteResult, serialization: None, },
     ArtifactReleaseWrite => "artifactCatalog/releaseWrite" { params: ArtifactReleaseWriteParams, response: (), serialization: None, },
     ArtifactCatalogRemoveDocument => "artifactCatalog/removeDocument" { params: ArtifactCatalogRemoveDocumentParams, response: ArtifactCatalogRemoveDocumentResult, serialization: None, },
@@ -6898,6 +6909,8 @@ macro_rules! host_methods {
 
 host_methods! {
     IdeHostRequest => "ide/hostRequest" { params: crate::protocol::ide::IdeHostRequest, response: crate::protocol::ide::IdeHostResult, },
+    ArtifactStorageRequest => "artifactStorage/request" { params: crate::protocol::artifact_catalog::ArtifactStorageRequestParams, response: crate::protocol::artifact_catalog::ArtifactStorageResult, },
+    ArtifactStorageRelease => "artifactStorage/release" { params: crate::protocol::artifact_catalog::ArtifactReleaseWriteParams, response: (), },
     AppHostRequest => "app/request" { params: crate::protocol::app_tools::AppHostRequestParams, response: crate::protocol::app_tools::AppHostResult, },
     ExtensionClientRequest => "extensionClient/request" { params: ExtensionClientRequestParams, response: ExtensionClientResult, },
     TextDocumentList => "textDocument/list" { params: TextDocumentListParams, response: TextDocumentListResult, },
@@ -7363,8 +7376,19 @@ typescript_bindings! {
     BackupMoveResult,
     BackupRevisionDto,
     ArtifactSourceDto,
+    ArtifactArchiveParams,
+    ArtifactArchiveResult,
+    ArtifactArchivePart,
+    CanvasGrantParams,
+    CanvasGrantTarget,
+    CanvasLibraryChange,
+    CanvasAssetSource,
+    CanvasGrantAsset,
     ArtifactClaimWriteParams,
     ArtifactClaimWriteResult,
+    crate::protocol::artifact_catalog::ArtifactStorageAction,
+    crate::protocol::artifact_catalog::ArtifactStorageRequestParams,
+    crate::protocol::artifact_catalog::ArtifactStorageResult,
     ArtifactReleaseWriteParams,
     ArtifactRegistrationDto,
     ArtifactResourceDto,

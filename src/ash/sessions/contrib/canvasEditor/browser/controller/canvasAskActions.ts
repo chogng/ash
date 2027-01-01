@@ -12,7 +12,7 @@ import { appendArtifactToChatDraft } from '../../../artifact/browser/artifactCha
 import { registerArtifactAskActions } from '../../../artifact/browser/artifactContextActions.js';
 import type { CanvasShape } from '../../../canvas/common/model/canvasDocument.js';
 import { layerName, canvasShapeLabel, describeCanvasShape } from '../../../canvas/common/model/canvasShapes.js';
-import type { CanvasWorkingCopy } from '../canvasWorkingCopy.js';
+import type { CanvasWorkingCopy } from '../workingCopy/canvasWorkingCopy.js';
 import { canvasAIEnabled, canvasEditable, canvasHasSelection, canvasObjectSelection, canvasObjectWorkspace } from '../widget/canvasObjectContext.js';
 import { canvasTextSelection } from '../widget/canvasTextToolbar.js';
 import type { CanvasEditorWidget } from '../widget/canvasEditorWidget.js';

@@ -673,7 +673,9 @@ export class CanvasPropertiesWidget extends Disposable {
 		this.headingDomNode.textContent = canvasShapeLabel(shape);
 		for (const field of ['x', 'y', 'width', 'height', 'rotation'] as const) {
 			const input = this.geometryInputs.get(field)!;
-			input.value = this.editor.workingCopy.isPageBased ? String(Number(shape[field].toFixed(3))) : String(shape[field]);
+			// Suppress floating-point noise in the inspector without rounding the stored geometry.
+			const value = shape[field];
+			input.value = String(Number(this.editor.workingCopy.isPageBased ? value.toFixed(3) : value.toPrecision(15)));
 			input.disabled = this.editor.workingCopy.isBusy || ((field === 'x' || field === 'y') && !!parent?.autoLayout && shape.layoutPositioning !== 'absolute') || (inherited && (field === 'x' || field === 'y' || field === 'rotation' || shape.kind === 'text'));
 		}
 		const target = canvasFillTarget(this.editor.workingCopy.kind, shape);

@@ -116,6 +116,208 @@ pub struct ArtifactCatalogChanged {
     pub client_id: String,
 }
 
+/// Offsets are implicit in the ordered payload. No external paths cross the
+/// archive interface, including for imports from user-selected locations.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArtifactArchivePart {
+    pub path: String,
+    pub size: usize,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum ArtifactArchiveParams {
+    Pack {
+        job_id: String,
+        size: usize,
+        parts: Vec<ArtifactArchivePart>,
+    },
+    Unpack {
+        job_id: String,
+        size: usize,
+    },
+    Append {
+        job_id: String,
+        offset: usize,
+        data_base64: String,
+    },
+    Finish {
+        job_id: String,
+    },
+    Release {
+        job_id: String,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ArtifactArchiveResult {
+    Input {
+        offset: usize,
+    },
+    Output {
+        resource: crate::protocol::resources::ResourceMetadataResult,
+        parts: Vec<ArtifactArchivePart>,
+    },
+    Released {},
+}
+
+/// Short-lived, in-memory capabilities. They carry explicit selections and
+/// never contain a filesystem path supplied by a tool.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CanvasGrantTarget {
+    pub session_id: ash_protocol::SessionId,
+    pub thread_id: ash_protocol::ThreadId,
+    pub kind: ash_protocol::ArtifactKind,
+    pub binding_id: String,
+    pub document_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum CanvasGrantAsset {
+    Text {
+        id: String,
+        title: String,
+        collections: Vec<String>,
+        text: String,
+    },
+    Image {
+        id: String,
+        title: String,
+        collections: Vec<String>,
+        base64: String,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum CanvasLibraryChange {
+    Asset { id: String },
+    Collection { id: String },
+    Pin { document_id: String },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CanvasAssetSource {
+    pub collections: Vec<String>,
+    pub pinned: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum CanvasGrantParams {
+    Assets {
+        target: CanvasGrantTarget,
+        grant_id: String,
+        entries: Vec<CanvasGrantAsset>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        source: Option<CanvasAssetSource>,
+    },
+    Design {
+        target: CanvasGrantTarget,
+        grant_id: String,
+        turn_id: ash_protocol::TurnId,
+        library: String,
+    },
+    Invalidate {
+        change: CanvasLibraryChange,
+    },
+    Revoke {
+        grant_id: String,
+    },
+}
+
+/// The caller is taken from an admitted turn. Only the desktop host can
+/// resolve an opaque saved binding to a physical artifact directory.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArtifactStorageRequestParams {
+    pub session_id: ash_protocol::SessionId,
+    pub thread_id: ash_protocol::ThreadId,
+    /// Only a binding preflight can precede turn admission.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub turn_id: Option<ash_protocol::TurnId>,
+    pub binding_id: String,
+    pub kind: ash_protocol::ArtifactKind,
+    pub action: ArtifactStorageAction,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum ArtifactStorageAction {
+    Locate {},
+    Reserve {
+        document_id: String,
+        mount: String,
+        generation: String,
+    },
+    Publish {
+        document_id: String,
+        generation: String,
+        expected_revision: String,
+        manifest: String,
+        collect: Vec<String>,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum ArtifactStorageResult {
+    Located {
+        document_id: String,
+        resource: String,
+        directory: String,
+        mount: String,
+    },
+    Reserved {},
+    Published {
+        revision: String,
+    },
+    Unavailable {},
+    Conflict {},
+    RecoveryRequired {},
+}
+
 #[cfg(test)]
 #[path = "artifact_catalog_tests.rs"]
 mod tests;

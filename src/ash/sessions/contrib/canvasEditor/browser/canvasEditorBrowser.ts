@@ -16,7 +16,7 @@ import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import type { ShapeEntry } from '../../canvas/common/model/canvasShapes.js';
 import type { CanvasSelection } from '../common/canvasSelection.js';
 import type { CanvasImageSource } from '../../canvas/browser/rendering/canvasMedia.js';
-import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
+import type { CanvasWorkingCopy } from './workingCopy/canvasWorkingCopy.js';
 
 /** A sampled scene carries presentation geometry without changing the editable document. */
 export interface CanvasScene {

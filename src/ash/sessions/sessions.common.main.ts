@@ -93,6 +93,7 @@ import './contrib/bot/browser/bots.contribution.js';
 import './contrib/codeReview/browser/codeReview.contribution.js';
 import './contrib/codeReview/browser/reviewComparison.contribution.js';
 import './contrib/chatDebug/browser/chatDebug.contribution.js';
+import './contrib/designSystem/browser/designSystem.contribution.js';
 import './contrib/canvasEditor/browser/canvasEditor.contribution.js';
 import './contrib/library/browser/library.contribution.js';
 import './contrib/learning/browser/learning.contribution.js';

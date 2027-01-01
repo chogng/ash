@@ -1,13 +1,14 @@
 # Ash Canvas engine
 
-**Implementation status.** Stage 5 uses one Rust scene implementation and edit store
+**Implementation status.** Ash uses one Rust scene implementation and edit store
 across Whiteboard, Design, Slides and Motion. Each working copy owns one
 [Rust store](../crates/canvas/src/store/mod.rs) shared by panes and bound tools.
 [CanvasModel](../src/ash/sessions/contrib/canvas/common/model/canvasModel.ts)
 exposes an immutable projection. Each pane has its own [scene](#pane-scene).
 [Writer ownership](#multiple-windows) follows the saved package across
 windows. The [two-window suite](../test/smoke/areas/sessions/canvas-windows.spec.ts)
-exercises each kind through the desktop App Server.
+exercises each kind through the desktop App Server. [Background turns](#desktop-background-turns)
+can read, edit and export saved canvases after the last window closes.
 See the [Canvist study](research/canvist.md) for the original experiments.
 
 ## Decision
@@ -16,11 +17,21 @@ Build `ash-canvas` as a Rust library with a native API and a browser WASM
 binding. Rust defines Ash documents, valid edits, history, geometry and view
 behavior. The editor and agent tools submit intents to the same transaction
 implementation. An open working copy owns one writable Rust instance in its
-renderer. The App Server continues to authorize and dispatch agent operations.
+renderer. The App Server verifies the caller and routes each saved target to its writer.
+A native task can acquire an unowned package through the same writer registry.
 The [canvas renderer](../crates/canvas-render/README.md) paints live views and
 stills. The [export modules](design/export.md#static-canvas-exports) consume
 document snapshots independently of an editor pane. The editor owns input,
 selection and working copy coordination.
+
+Chat resolves an existing draft through the [artifact provider](../src/ash/sessions/contrib/artifact/common/artifactDraftService.ts).
+The [canvas adapter](../src/ash/sessions/contrib/canvasEditor/browser/agent/canvasDrafts.ts)
+returns the current URI or waits for the matching document kind to be restored.
+Chat uses the [design system contracts](../src/ash/sessions/contrib/designSystem/common/designSystem.ts)
+for catalog choices and turn grants. The [design system contribution](../src/ash/sessions/contrib/designSystem/browser/designSystem.contribution.ts)
+registers the profile and selection services. The canvas resource model installs accepted snapshots.
+These imports keep the Chat entry points independent of the canvas runtime. The Sessions entry
+point still registers the canvas editor and the four workspaces at startup.
 
 Three parts of Canvist inform the design.
 
@@ -43,7 +54,11 @@ contribution would duplicate routing and working-copy ownership.
 flowchart TD
     UI["Pane A and pane B"] -->|local input| Views["Rust View per pane"]
     Agent["Agent tool"] --> Server["App Server"]
-    Server -->|app/request| Host["Artifact host"]
+    Server -->|check binding and writer| Registry["Profile writer registry"]
+    Registry -->|window owns the package| Host["Artifact host via app/request"]
+    Registry -->|no active writer| Task["Native Rust task with generation"]
+    Task -->|recheck mount and lease| Main["Electron Main storage queue"]
+    Main --> Files
     Host -->|acquire and verify| WC["CanvasWorkingCopy"]
     Views -->|edit on release| WC
     WC -->|one local command queue| Doc["Rust Document in WASM"]
@@ -51,7 +66,7 @@ flowchart TD
     Views -->|frame delta| Surface["SVG and DOM per pane"]
     Doc -->|frozen snapshot| WC
     WC -->|conditional write| Files["File service and version history"]
-    Doc -.->|immutable input| Native["Optional native jobs"]
+    Doc -.->|immutable input| Native["Media extension"]
 ```
 
 The Rust contract defines the behavior on both targets. Locating the live
@@ -71,12 +86,12 @@ panes and tools. Pointer events and playback samples stay in the renderer.
 | Rust view                      | Scope, camera, selection, tool, snap state, gesture, transient text and playback sample                                                             | References a document handle. Can produce edits and frames. Cannot persist a change directly.                              |
 | Browser pane and contributions | Focus, pointer capture, shortcuts, menus, accessible DOM, localization, inspector, clipboard, IME, animation scheduling and platform media decoders | Translate input, display query results, execute effects. Derive enabled controls from Rust capabilities.                   |
 | Working copy and artifact host | Resource identity, references, binding and grants, approved assets, dirty reporting, save queue, backup, recovery and export                        | Hold the document handle, serialize submissions, invoke file services and record versions. Delegate undo and redo to Rust. |
-| App Server                     | Caller and turn authorization, typed tool interface, host dispatch and connection-bound artifact write claims                                       | Keep the existing renderer connection. No pointer messages or second editable copy.                                        |
-| Native consumer                | Validation, import checks, batch computation or export on an immutable snapshot                                                                     | Return a result tagged with the input version. Any proposed edit must go through the live owner.                           |
+| App Server                     | Turn authorization, tool scope, single-writer leases and native canvas operations                                                                   | Routes live edits to the window owner and admits native work on saved bindings.                                            |
+| Electron Main                  | Profile connection, saved binding lookup, mount and publication queue                                                                               | Checks the active generation and disk revision before replacing a manifest.                                                |
 
-[CanvasWorkingCopyService](../src/ash/sessions/contrib/canvasEditor/browser/canvasWorkingCopyService.ts)
+[CanvasWorkingCopyService](../src/ash/sessions/contrib/canvasEditor/browser/workingCopy/canvasWorkingCopyService.ts)
 already lets a pane or a bound tool acquire the document in one renderer.
-A tool with no open pane uses a transient reference without mounting a widget.
+A window-only draft can use a transient reference without mounting a widget.
 Closing one pane disposes its view, capture and surface. The document survives
 while another reference, dirty recovery or an outstanding save needs it.
 The final pane or tool reference drains outstanding saves and releases its claim.
@@ -105,7 +120,7 @@ It has no dependency on Sessions, App Server, a DOM or a GPU.
 | [scene/path](../crates/canvas/src/scene/path.rs) and [scene/drag](../crates/canvas/src/scene/drag.rs)                                                     | Pick contours and strokes and calculate versioned move and resize previews.                          |
 | [wasm](../crates/canvas/src/wasm.rs)                                                                                                                      | Expose owned handles, checked arrays and the same geometry functions for detached queries.           |
 
-The [browser host](../src/ash/sessions/contrib/canvas/browser/rendering/canvasTextRendering.ts)
+The [browser host](../src/ash/sessions/contrib/canvas/browser/rendering/text/canvasTextRendering.ts)
 uses the [shared renderer](../crates/canvas-render/README.md) for text
 measurement and drawing. A renderer can resolve world frames without building
 a second index for every model query.
@@ -252,11 +267,41 @@ per intent so retries, previews and redo refer to the same objects.
 ### Browser adapter
 
 [The runtime](../src/ash/sessions/contrib/canvas/common/engine/canvasRuntime.ts)
-initializes WASM once per renderer. The model retains the immutable projection
-attached to each accepted root. Consumers submit changes through the store.
+starts the document module on the first operation that needs it. Registering
+the editor or opening an empty chat does not fetch any canvas WASM.
+Open, import, draft creation, token compilation and legacy reads await
+`loadCanvasRuntime()` before using synchronous model APIs. Concurrent callers
+share one initialization per renderer. A failed fetch allows a later retry.
+The model retains the immutable projection attached to each accepted root. Consumers submit changes through the store.
 The scene adapter maps IDs to slots for picking and incremental updates.
-The same bindings serve editor panes, tools and tests. A missing runtime
-rejects the canvas open. Other editors remain available.
+The same bindings serve editor panes, tools and tests. The document and
+renderer load separately, with the geometry module loaded on demand.
+The [packaging comparison](research/canvas-open.md#browser-module-packaging)
+covers startup, retained memory and incremental work. A missing document
+runtime rejects the canvas open. Other editors remain available.
+
+[The tool adapter](../src/ash/sessions/contrib/canvas/common/commands/canvasEdits.ts)
+uses a private draft for creation and the current writer for a working copy.
+[The shared transaction](../crates/canvas/src/store/transaction.rs) resolves
+ordered edits, chart dependencies, overrides, resources, text, layout,
+components and links before a host can publish. The WASM binding returns
+the projection with its still-private write. Independent moves use the
+checked layer delta path. Historical projections are retained for undo, font
+changes and deferred page expansion.
+
+Regular editor changes use the same pass. The editor records explicit
+binding resets before submitting the literal proposal. Rust checks the base
+version, resolves dependencies and sends back the affected rows. A stable
+ownership graph keeps its existing index and unchanged controls. Reparenting
+and component expansion can return a replacement table. An incomplete
+Slides projection keeps its local layout until full pages are available.
+A later font refresh measures the retained history roots again.
+
+The [public manifest reader](../crates/canvas/src/store/file/document.rs)
+checks the complete ownership table, paths, controls, network regions, media
+crops, comments and resource subscriptions before a native edit. Indexed
+binary controls keep their own bounds checks. The stored revision includes
+canonical handle order and preserved rich property order.
 
 ### Applying a batch
 
@@ -359,9 +404,15 @@ checks equal persisted content and artifact digests for the two edit paths.
 
 ### Pane scene
 
+The [layer query](../src/ash/sessions/contrib/canvas/common/model/canvasLayers.ts)
+returns front-to-back rows with stable IDs. A compact board can reuse these
+rows across translations without decoding its paths. The document model
+also supplies comment targets with their original traversal indices.
+
 [CanvasEditorWidget](../src/ash/sessions/contrib/canvasEditor/browser/widget/canvasEditorWidget.ts)
 creates a WASM scene from the initialized canvas runtime. The viewport
-reports `data-canvas-engine="rust"`. All four kinds use incremental SVG.
+reports `data-canvas-engine="rust"`. All four kinds use retained pixel layers
+and incremental SVG for interaction targets and recovery.
 Scoped tools use a temporary Rust scene when the candidate set differs
 from the pane. Frame placement, inverse transforms, bounds, resizing,
 winding and segment projection share the [Rust geometry functions](../crates/canvas/src/wasm/geometry.rs).
@@ -418,6 +469,15 @@ subtrees by ID and reference, and refreshes dependent paint, media, text,
 boolean and animation layers conservatively. See the
 [verification checks](../crates/canvas/README.md#verification).
 
+Complex live paths use [Rust vector preparation](../crates/canvas-render/src/vector/mod.rs)
+for network walks, holes, stroke profiles, tips and rounded joins. A simple
+placement reuses the existing geometry. Static SVG, Motion and reference
+stills can continue to pass prepared contours. [Text conversion](../src/ash/sessions/contrib/canvas/browser/rendering/text/canvasTextOutlines.ts)
+uses the visible SVG line metrics. The browser owns font access, selection
+and visual run placement. [Rust](../crates/canvas-render/src/outline.rs)
+shapes those runs and returns precise Bézier contours. No font data needs
+to leave the process for that operation.
+
 ### Target behavior
 
 - **Scope first.** Resolve the view's board, slide or motion scene, presentation
@@ -466,16 +526,24 @@ history and input owner intact.
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | `documentId + epoch + editRevision` | Rust document. Guards a gesture, inspector draft, async import, undo or submitted batch.                                                                                                                                  | Drop the stale result and refresh the view. Never silently rebase coordinates.          |
 | Artifact `revision`                 | [Artifact host](../src/ash/sessions/contrib/artifact/browser/artifactHost.ts). Digest of `JSON.stringify([resource, target.version, target.content])` using the full canonical content, even when inspection is filtered. | Require a new tool read. A document revision counter cannot substitute for this digest. |
-| File `expectedRevision`             | [Working copy](../src/ash/sessions/contrib/canvasEditor/browser/canvasWorkingCopy.ts) and file provider. Conditional manifest write against the last observed disk revision.                                              | Keep unsaved changes, report the external change and offer recovery or Save a Copy.     |
+| File `expectedRevision`             | [Working copy](../src/ash/sessions/contrib/canvasEditor/browser/workingCopy/canvasWorkingCopy.ts) and file provider. Conditional manifest write against the last observed disk revision.                                  | Keep unsaved changes, report the external change and offer recovery or Save a Copy.     |
+
+Undo can restore identical content and the same tool revision. For a saved
+canvas the window also sends `artifactFileRevision` outside the tool JSON on
+`app/request` replies. The App Server pins both observations to the turn and
+resource. A native handoff requires both to match. Repacking the manifest
+therefore expires the previous read even when the canonical content matches.
+A writer without a file revision cannot authorize a native handoff.
 
 ### Tool path
 
 Keep [`ArtifactCanvasEdit`](../crates/app-server-protocol/src/protocol/app_tools/artifact_edits.rs)
 as a narrow, versioned tool vocabulary. The [App Server processor](../crates/app-server/src/server/request_processors/app_tools.rs)
-dispatches through [`app/request`](../src/ash/sessions/services/appTools/browser/appServerAppToolsHost.ts).
+checks the [canvas route](../crates/app-server/src/server/canvas.rs) before window dispatch.
+A live writer receives [`app/request`](../src/ash/sessions/services/appTools/browser/appServerAppToolsHost.ts).
 The host preserves caller, connection, abort signal and the bound artifact.
-The [draft provider](../src/ash/sessions/contrib/canvasEditor/browser/canvasDrafts.ts)
-continues to handle both creation and edits.
+The [draft provider](../src/ash/sessions/contrib/canvasEditor/browser/agent/canvasDrafts.ts)
+handles creation and window edits. Its transaction follows these steps.
 
 1. Acquire the working copy, await readiness and load all required Slides
    pages. Freeze the current snapshot. Return filtered reads without private
@@ -497,6 +565,110 @@ continues to handle both creation and edits.
    Retry persistence only. A failed archive after a successful write produces
    a warning. On cancellation or lost response after commit, reread before
    deciding what remains to do. Never replay a batch on an unknown outcome.
+
+### Desktop background turns
+
+Closing the last window leaves [Electron Main](../src/ash/code/electron-main/app.ts)
+and its [profile connection](../src/ash/platform/agentHost/node/appServerProfileConnection.ts)
+running. The connection advertises the storage contract, keeps the profile server
+available through idle time and reconnects after a failure. Each connection gets
+a new mount owner. An explicit Quit retires the owner, drains the storage queue
+and stops the connection. There is no separate OS service. A disconnected
+window cannot provide a draft or manufacture permission to use its disk copy.
+
+A trusted local Product Host advertises `artifactTasks: 1` on its authenticated
+profile connection. [AppServerCanvasTasks](../src/ash/platform/artifactCatalog/node/appServerCanvasTasks.ts)
+opens a dedicated carrier with `connect(launcher, profileRoot, onFailure)`.
+The launcher must already have access to the local profile. The carrier
+has no window, IDE or storage capability. It uses the existing
+`session/thread/read` and `session/request` methods. Each item
+specifies a session, thread, saved binding, kind and prompt. The client starts
+one turn at the observed sequence, follows its exact turn ID and preserves the
+per-item outcome and tool results. A request for approval stays pending. An
+abort interrupts the admitted turn and skips remaining items. After a transport
+failure, an unconfirmed result requires inspecting turn history before taking
+further action. A prompt is never retried automatically. The profile server
+also rechecks a server-stamped canvas queue entry when its original window has
+closed. Existing window-only entries keep their original owner.
+
+Use the saved session binding to populate a task. The binding ID is distinct
+from both the document UUID and the file revision. A trusted Node host can
+submit a batch through its existing profile launcher.
+
+```ts
+const carrier = await AppServerCanvasTasks.connect(launcher, profileRoot, onFailure);
+const [result] = await carrier.tasks.run([{
+	sessionId, threadId, bindingId, kind: 'design', prompt,
+}], signal).finally(() => carrier.close());
+```
+
+Keep the command ID and any acknowledged turn ID with each result. A
+`completed` turn can finish without calling a tool. Confirm an edit from its
+saved tool result or a fresh read. A `failed` or `cancelled` turn can still
+contain an earlier successful save. Resume a `waiting` turn through the
+existing approval or input flow. For `unconfirmed`, inspect the original
+turn and current document before deciding whether further work is needed.
+Closing the submitting connection leaves Main's storage connection intact.
+
+1. [Admission](../crates/app-server/src/server.rs) verifies the turn profile,
+   session, thread, execution directory and bound canvas scope. [Main](../src/ash/platform/artifactCatalog/electron-main/appServerArtifactStorage.ts)
+   resolves exactly one matching machine-local saved binding. Only an
+   `ash-artifacts:/<kind>/<uuid>` resource on the active profile mount qualifies.
+   Neither tool arguments nor the model supply a filesystem root.
+2. A [selection grant](../crates/app-server/src/server/canvas/grants.rs)
+   carries explicit assets or an approved library snapshot. A pending asset
+   reservation is released if admission fails and consumed by the admitted turn,
+   even if no tool runs. Revocation, a relevant library change, expiration after
+   15 minutes or loss of the storage host invalidates access. An oversized
+   window selection stays in that window. A native request missing the required
+   grant fails before generation.
+3. With a window writer, tools read and edit through its working copy. With
+   no writer, the [native task](../crates/app-server/src/server/canvas/transaction.rs)
+   claims the same resource and a new generation, checks for an unresolved
+   recovery backup and opens the mounted package in [ash-canvas-host](../crates/canvas-host/src/lib.rs).
+   Native reads materialize the complete source, filter the tool view and enforce
+   the 512 KiB limit. A write reopens the source and matches both the read digest
+   and the observed file revision before applying the shared Rust batch.
+4. Before publication the host archives the previous content and stages
+   immutable blocks and media. Main checks the binding, generation, mount and
+   expected revision on the same queue as window writes and relocation.
+   A successful publication records the chat version. A missing acknowledgement
+   triggers a queue barrier and receipt check against disk. Cancellation cannot
+   turn a committed batch into a second application. Finalization holds the
+   lease until reconciliation and then releases it for a new window.
+5. [Native export](../crates/app-server/src/server/canvas/export.rs) pins a read
+   revision and creates a new PNG or self-contained `.ash` in a separately
+   authorized local project. With a live writer, both its snapshot and the disk
+   revision must agree. A dirty or inaccessible source yields a conflict.
+   [PNG bounds](../crates/canvas-host/src/render/bounds.rs) include unclipped
+   child content, text, vector controls and filter padding. A clipping frame
+   limits the contribution of its children. Existing destinations are preserved.
+
+The [background desktop test](../test/smoke/areas/sessions/canvas-background.spec.ts)
+uses an isolated local model fixture. Run
+`pnpm smoketest test/smoke/areas/sessions/canvas-background.spec.ts` with
+`ASH_TEST_CANVAS_QUICK` unset for the 310-second idle check. It destroys every
+window, verifies that WebContents and renderer process lists are empty,
+checks the server process identity, starts a new client and turn, and
+checks native edits in all four modes. A turn-scoped
+library supplies a color token. The test compares the saved bindings, PNG
+pixels, embedded media and the recovered version history. Another turn reads
+from the open editor, waits for every window to close, then publishes once
+against the observed revision. Replacing only the manifest encoding between
+the window read and native edit must reject the old revision. A new read
+allows a clean handoff. The test interrupts a batch, restarts the
+managed server with no windows, rejects an old grant and delivers a queued
+edit after the sender disconnects. Explicit Quit invalidates a pending write
+and stops admission. The quick variant skips the long idle interval.
+
+A second case creates a Design from a chat turn in the desktop UI and closes
+all windows. It pauses the native edit after staging and opens a new window.
+The editor initially shows the old revision read-only. The test drops the
+publication acknowledgement and verifies that the editor becomes writable
+with the new position and exactly one new version. Both cases use the normal
+permission policy. A stale revision and an occupied output path must leave
+the export destination unchanged. A third case fails the storage host during
+explicit Quit and verifies that the application still flushes the profile.
 
 ### File compatibility
 
@@ -570,6 +742,34 @@ destination succeeds. Backup and restore retain the manifest and referenced
 bytes. [Artifact storage](artifacts.md) continues to own discovery, location
 and version recovery.
 
+### Desktop block reads
+
+The [package reader](../src/ash/sessions/contrib/canvas/browser/storage/canvasPackageFiles.ts)
+requests only blocks selected by the codec. On a mounted desktop package the
+[block service](../src/ash/platform/artifactCatalog/browser/artifactBlockService.ts)
+groups concurrent reads for the same package and abort signal. One request carries
+up to 16 digests and 8 MiB of expected data. The [main process](../src/ash/platform/artifactCatalog/electron-main/artifactFilesChannel.ts)
+validates the package and addresses, checks sizes and disk digests, and finishes
+all reads before the storage mount can change. The codec verifies each slice
+before applying deltas. A failed batch terminates that read. Web, other providers
+and larger individual blocks use the original file service.
+
+### Desktop package publication
+
+A mounted working copy stages immutable blocks in bounded batches. Exclusive
+creation verifies any colliding bytes. [The desktop queue](../src/ash/platform/artifactCatalog/electron-main/artifactFilesChannel.ts)
+serializes lease checks, conditional manifest replacement, block collection
+and mount changes. A native task uses the same queue for the final publication.
+[Native staging](../crates/canvas-host/src/disk.rs) tracks files created by
+this attempt and can discard them while the old manifest is still current.
+After dispatch, a missing response first requires a queue barrier and a
+receipt check. Cleanup preserves the active and previous block sets.
+
+A portable [source archive](design/export.md#file-layout-and-validation)
+materializes all pages and referenced versions from one frozen checkpoint.
+The generic archive service exchanges names, sizes and streamed bytes.
+It does not interpret canvas edits or grant write access to the package.
+
 ### Multiple windows
 
 Each saved package admits a single writer. Opening the package directory or
@@ -634,10 +834,12 @@ acquired by tools and secondary panes share the same working copy and store.
    fail the batch. Explicit dimensions override the corresponding layout
    axes before the host resolves text and container layout. Removing the last
    child prunes empty groups up the tree and preserves empty frames.
-   Live leaf updates return only the replacement records. Pure deletions
-   return removed IDs. Both use the current root's ID and parent index.
-   The adapter applies the result to that revision's immutable projection.
-   Mixed batches, container updates and library changes use a full draft.
+   Independent leaf moves return one ordered record per touched ID. Other
+   batches use the [complete resolver](../crates/canvas/src/store/transaction.rs)
+   for charts, instance overrides, bindings, layout, components and links.
+   The WASM adapter validates the resulting projection once and keeps its
+   prepared Rust root private until commit. It never sends the tree back as
+   a separate write. A draft uses the same resolver on a temporary store.
 2. The store plans insertion targets, sibling order, size variants and
    alignment against the base version. A sibling index refers to the original
    array. A null slot inserts a prepared subtree. The host keeps the same
@@ -659,13 +861,13 @@ acquired by tools and secondary panes share the same working copy and store.
    then checks the version again on single-use commit. Undo, redo, Save As,
    deferred imports and font reflow all operate on the same history. The host
    receives the accepted projection before notifying listeners.
-4. The [working copy](../src/ash/sessions/contrib/canvasEditor/browser/canvasWorkingCopy.ts)
+4. The [working copy](../src/ash/sessions/contrib/canvasEditor/browser/workingCopy/canvasWorkingCopy.ts)
    pins accepted tool bytes before observers can edit again. The existing save
    queue drains that snapshot before any later changes. Save, backup, export
    and restoration use the same v2 encoder. The host owns file revisions,
    media verification, grants and version archives. A captured restore checks
    the live revision even when undo has returned to identical content.
-   The [exporter](../src/ash/sessions/contrib/canvas/browser/export/canvasExport.ts)
+   The [exporter](../src/ash/sessions/contrib/canvasEditor/browser/export/canvasExport.ts)
    owns progress and cancellation within the same file operation guard.
    It checks the selected output and document snapshot before writing.
 

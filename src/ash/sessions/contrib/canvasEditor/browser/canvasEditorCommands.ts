@@ -1,18 +1,19 @@
+import { loadCanvasRuntime } from '../../canvas/common/engine/canvasRuntime.js';
 import { Event } from '../../../../base/common/event.js';
 import { observableFromEvent } from '../../../../base/common/observable.js';
 import { openArtifactCommands, artifactDetailEntry, artifactPropertiesContainerId } from '../../artifact/common/artifactWorkspace.js';
 import { registerArtifactImporter } from '../../artifact/browser/artifactSource.js';
-import { decodeCanvasSource } from '../../canvas/browser/canvasSource.js';
+import { decodeCanvasSource } from '../../canvas/browser/storage/canvasSource.js';
 import { canvasDocumentResource, type CanvasKind, type CanvasWorkspaceId, parseCanvasResource } from '../../canvas/common/canvasKinds.js';
 import { getArtifactTitle, creationIcons } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
-import { createCanvasPreview } from './rendering/canvasPreview.js';
+import { createCanvasPreview } from './export/canvasPreview.js';
 import { canvasCardOutput } from './controller/canvasFileActions.js';
 import { getCanvasDocumentOptions, registerCanvasDocumentOptions, type CanvasDocumentOptions, type CanvasWorkspaceDescriptor } from './canvasDocumentOptions.js';
 import { artifactUnavailable } from '../../artifact/common/artifactDraftService.js';
 import { catalogEntries, documentCardActions, registerArtifactCatalogSource, type ArtifactCard } from '../../artifact/browser/artifactCatalog.js';
-import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
+import type { CanvasWorkingCopy } from './workingCopy/canvasWorkingCopy.js';
 import { ICanvasEditorService } from './canvasEditorService.js';
-import { ICanvasWorkingCopyService, type CanvasArtifact } from './canvasWorkingCopyService.js';
+import { ICanvasWorkingCopyService, type CanvasArtifact } from './workingCopy/canvasWorkingCopyService.js';
 import { isUUID } from '../../../../base/common/uuid.js';
 import { entryOpenOptions, IAgentWindowService, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { activeCanvasKey, activeModeKey, readArtifactState } from '../../artifact/common/artifactStorage.js';
@@ -48,9 +49,11 @@ export function registerCanvasSource(kind: CanvasKind): void {
 	});
 }
 
-export function openCanvasDocument(accessor: ServicesAccessor, source: CanvasWorkspaceId | CanvasWorkingCopy, options?: IAgentWindowEntryOpenOptions, fromChat = false): Promise<void> {
-	const document = typeof source === 'string' ? accessor.get(ICanvasWorkingCopyService).getDocument(source) : source;
-	return accessor.get(IAgentWindowService).openEntry(canvasEntry(accessor, document, fromChat), undefined, options);
+export async function openCanvasDocument(accessor: ServicesAccessor, source: CanvasWorkspaceId | CanvasWorkingCopy, options?: IAgentWindowEntryOpenOptions, fromChat = false): Promise<void> {
+	const services = accessor.get(IInstantiationService);
+	if (typeof source === 'string') await loadCanvasRuntime();
+	const document = typeof source === 'string' ? services.get(ICanvasWorkingCopyService).getDocument(source) : source;
+	return services.get(IAgentWindowService).openEntry(services.invokeFunction(canvasEntry, document, fromChat), undefined, options);
 }
 
 function standaloneTitle(document: CanvasWorkingCopy) {
@@ -134,8 +137,10 @@ export function registerCanvasWorkspace(id: CanvasWorkspaceId, options: CanvasDo
 	registerArtifactCatalogSource(accessor => {
 		const canvases = accessor.get(ICanvasWorkingCopyService);
 		const services = accessor.get(IInstantiationService);
-		const source = canvases.observeDocument(id).map(document => document && workspaceCards(services, id, document, detail));
+		const workspace = canvases.observeDocument(id);
+		const source = workspace.document.map(document => document && workspaceCards(services, id, document, detail));
 		return {
+			ready: workspace.ready,
 			cards: source.map((value, reader) => value?.cards.read(reader) ?? []),
 			isRestoring: source.map((value, reader) => value?.isRestoring.read(reader) ?? false),
 		};
@@ -196,6 +201,7 @@ export function registerCanvasEditorCommands(): void {
 		const copies = services.get(ICanvasWorkingCopyService);
 		const target = parseCanvasResource(input.resource);
 		if (!target) return undefined;
+		if ('mode' in target) await loadCanvasRuntime();
 		const document = 'mode' in target ? copies.getDocument(target.mode) : await copies.resolveArtifact(input.resource);
 		return document && services.invokeFunction(canvasEntry, document);
 	});

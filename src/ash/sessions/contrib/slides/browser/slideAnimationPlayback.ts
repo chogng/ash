@@ -1,7 +1,7 @@
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import type { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
-import { canvasAnimationKeyframes } from '../../canvas/browser/rendering/canvasSvgRenderer.js';
+import { canvasAnimationKeyframes } from '../../canvas/browser/rendering/svg/canvasSvgRenderer.js';
 import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import { motionCue, scheduleSlide, scrollDistance, slideSteps, type AnimatedShape, type SlideStep } from '../common/slideAnimation.js';
 import { slideEasing } from './slideTiming.js';

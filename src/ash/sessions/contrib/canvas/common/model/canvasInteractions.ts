@@ -1,3 +1,4 @@
+import { NativeBoard } from './canvasNativeBoard.js';
 import { canvasInput, canvasRuntime, type CanvasStore } from '../engine/canvasRuntime.js';
 import { canvasTreeSome, canvasSlots, getCanvasShapePath, mapCanvasShapes } from './canvasShapes.js';
 import { isUUID } from '../../../../../base/common/uuid.js';
@@ -46,7 +47,14 @@ export function flattenInteractionActions(actions: readonly InteractionStep[]): 
 
 export const defaultInteractionTransition: InteractionTransition = Object.freeze({ type: 'instant', duration: 300, easing: 'easeOut', direction: 'left' });
 export type InteractionFrame = Extract<CanvasShape, { kind: 'frame'; }>;
+/** Compact boards can expose their root frame as a destination, but have no interactive overlays. */
+export function interactionOverlayRoots(shapes: readonly CanvasShape[]): readonly CanvasShape[] {
+	return NativeBoard.get(shapes) ? [] : shapes;
+}
+
 export function interactionFrames(shapes: readonly CanvasShape[]): readonly InteractionFrame[] {
+	const board = NativeBoard.get(shapes);
+	if (board && !board.frame) return [];
 	return shapes.filter((shape): shape is InteractionFrame => shape.kind === 'frame' && !shape.component);
 }
 export function interactionOwner(shapes: readonly CanvasShape[], id: string): InteractionFrame | undefined {
@@ -65,6 +73,7 @@ export function interactionVariantSet(shapes: readonly CanvasShape[], mainId: st
 }
 
 export function interactionVariants(shapes: readonly CanvasShape[], id: string, library?: readonly CanvasShape[]): readonly InteractionFrame[] {
+	if (NativeBoard.get(shapes)) return [];
 	const component = interactionComponent(shapes, id);
 	const mainId = component?.instance?.componentId ?? component?.id;
 	if (!mainId) return [];
@@ -117,6 +126,8 @@ export function isCanvasLinkFrame(shape: CanvasShape): shape is InteractionFrame
 }
 
 export function canvasLinkFrames(shapes: readonly CanvasShape[]) {
+	const board = NativeBoard.get(shapes);
+	if (board && !board.frame) return [];
 	return shapes.filter(isCanvasLinkFrame);
 }
 

@@ -36,16 +36,18 @@ pub(super) fn wait(
     timeout: Option<Duration>,
 ) -> io::Result<()> {
     let _runtime = enter()?;
-    // Synchronous callers may already be polling a Tokio or futures task. This bridge
-    // permits nesting and owns its wake signal, while our worker keeps driving IO.
-    futures_lite::future::block_on(async {
+    // This synchronous bridge cannot yield to a surrounding Tokio task. Poll
+    // against the IPC worker's timers without consuming the caller's cooperative
+    // budget. Otherwise repeated timeouts in one outer poll can leave the timer
+    // waiting for a budget reset that only returning from this call would allow.
+    futures_lite::future::block_on(tokio::task::unconstrained(async {
         match timeout {
             Some(timeout) => tokio::time::timeout(timeout, future).await.map_err(|_| {
                 io::Error::new(io::ErrorKind::TimedOut, "local IPC deadline elapsed")
             })?,
             None => future.await,
         }
-    })
+    }))
 }
 
 pub(crate) fn wait_for_ipc_activity(

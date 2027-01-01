@@ -14,7 +14,7 @@ import type { CanvasBounds } from '../../canvas/common/canvasGeometry.js';
 import type { CanvasRenderContext, ICanvasEditor, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import { CanvasVideos } from '../../canvasEditor/browser/canvasVideos.js';
-import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
+import type { CanvasWorkingCopy } from '../../canvasEditor/browser/workingCopy/canvasWorkingCopy.js';
 import { CanvasTool } from '../../canvasEditor/common/canvasEditorModes.js';
 import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import { defaultInteractionTransition } from '../../canvas/common/model/canvasInteractions.js';

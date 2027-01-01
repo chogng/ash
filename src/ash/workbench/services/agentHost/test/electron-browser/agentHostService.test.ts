@@ -443,6 +443,27 @@ suite('Desktop Workbench Agent Host selection', () => {
 		assert.equal(await renderer.appServer.getConnectionState(), 'ready');
 	});
 
+	test('local folder requests use the current binding after startup recovery without granting new roots', async () => {
+		windowConnection = { kind: 'local', generation: 1 };
+		requestedWorkspace = URI.file('/workspace');
+		failDirectoryBinding = true;
+		using renderer = await createRendererApi([], { window: 'ide', browser: false }, {
+			requestDirectoryPermissions: async () => { throw new Error('Saved grants need no prompt'); },
+		}, mainProcess);
+		await assert.rejects(renderer.workspaceDirectoriesReady, /restore rejected/);
+		const folder = { id: 'additional', uri: URI.file('/additional'), name: 'additional', index: 0 };
+		await assert.rejects(renderer.whenWorkspaceDirectoriesReady(), /restore rejected/);
+		await assert.rejects(renderer.bindLocalWorkspaceFolder(folder), /restore rejected/);
+		assert.equal(directoryBindings.length, 1);
+		failDirectoryBinding = false;
+		await renderer.appServer.recovery!.reconnect();
+		assert.equal(renderer.appServer.recovery!.status, 'idle');
+		await renderer.whenWorkspaceDirectoriesReady();
+		directoryAuthorized = false;
+		assert.equal(await renderer.bindLocalWorkspaceFolder(folder), false);
+		assert.equal(directoryBindings.length, 2);
+	});
+
 	test('workspace rebind failure remains failed and concurrent retries restore directories without reconnecting the ready carrier', async () => {
 		using renderer = await createRendererApi([], { window: 'ide', browser: false }, {
 			requestDirectoryPermissions: async () => { throw new Error('Saved grants need no prompt'); }
@@ -539,7 +560,7 @@ suite('Desktop Workbench Agent Host selection', () => {
 		register(services, logger);
 		using host = services.createInstance(Service, options({ kind: 'local', generation: 1 }, 'agentWindow'));
 		assert.equal(await host.connect(), true);
-		const handshake = handshakes[0].params as { capabilities: { appTools?: { cloudTests?: boolean } } };
+		const handshake = handshakes[0].params as { capabilities: { appTools?: { cloudTests?: boolean; }; }; };
 		assert.equal(handshake.capabilities.appTools?.cloudTests, true);
 	});
 

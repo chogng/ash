@@ -42,7 +42,7 @@ Object controls require an editable selection with the Select tool. They close o
 1. Place an existing command with `MenuRegistry.appendMenuItem` or an additional `menu` entry on its `Action2`. Include `canvasObjectSelection` in the visibility condition. Resolve the originating editor and check the command precondition at execution time.
 2. For a new command, use [registerCanvasObjectAction](../canvasEditor/browser/controller/canvasObjectActions.ts). It checks the forwarded editor. Supply a `contextMenu` placement to expose the same command on right-click. Scope workspace additions with `canvasObjectWorkspace` and the relevant selection type or capability.
 3. Use `navigation_1` for object-specific controls, `navigation_2` for arrangement and `navigation_3` for comments, Ask Ash and properties. Other groups appear in More Actions. Give custom controls an executable fallback for narrow windows.
-4. Use the supplied editor's document commands. After an asynchronous prompt, check `bar.current === shapes` before writing. Media import hides the toolbar while busy and uses a separate destination guard in [CanvasWorkingCopy](../canvasEditor/browser/canvasWorkingCopy.ts).
+4. Use the supplied editor's document commands. After an asynchronous prompt, check `bar.current === shapes` before writing. Media import hides the toolbar while busy and uses a separate destination guard in [CanvasWorkingCopy](../canvasEditor/browser/workingCopy/canvasWorkingCopy.ts).
 
 ## Resize and verify
 
