@@ -714,6 +714,10 @@ use crate::protocol::collaboration::ChannelRole;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::collaboration::ChannelSnapshot;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::LocalMeetingQuestionParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::LocalMeetingSummaryParams;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::collaboration::MeetingAction;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::collaboration::MeetingAnswer;
@@ -4532,6 +4536,28 @@ client_methods! {
         response: (),
         serialization: None,
     },
+    MeetingLocalAsk => "meeting/local/ask" {
+        params: LocalMeetingQuestionParams,
+        response: MeetingAnswer,
+        serialization: None,
+        cancellation: "operationId",
+    },
+    MeetingLocalAskCancel => "meeting/local/ask/cancel" {
+        params: FileGlobCancelParams,
+        response: (),
+        serialization: None,
+    },
+    MeetingLocalSummarize => "meeting/local/summarize" {
+        params: LocalMeetingSummaryParams,
+        response: MeetingMinutes,
+        serialization: None,
+        cancellation: "operationId",
+    },
+    MeetingLocalSummarizeCancel => "meeting/local/summarize/cancel" {
+        params: FileGlobCancelParams,
+        response: (),
+        serialization: None,
+    },
     MeetingHistory => "meeting/history" { params: MeetingHistoryParams, response: MeetingPage, serialization: None, },
     ChannelMessages => "channels/messages" { params: ChannelMessagesParams, response: ChannelMessagePage, serialization: None, },
     ChannelNotes => "channels/notes" { params: ChannelResourceParams, response: ChannelResourceAccess, serialization: None, },
@@ -7820,6 +7846,8 @@ typescript_bindings! {
     MeetingMinutes,
     MeetingSummaryParams,
     MeetingQuestionParams,
+    LocalMeetingSummaryParams,
+    LocalMeetingQuestionParams,
     MeetingAnswer,
     MeetingAssignment,
     MeetingAssignments,

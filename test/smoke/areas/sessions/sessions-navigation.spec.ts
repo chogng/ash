@@ -157,6 +157,7 @@ test('Activity Bar keeps pointer focus on navigation and transfers keyboard focu
 		await expect(button).toHaveAttribute('aria-current', 'page');
 		await expect(button).toBeFocused();
 	};
+	await openPage('Meetings', '.ash-meetings');
 	await openPage('Projects', '.ash-projects');
 	await openPage('Your library', '.ash-library-home');
 	await navigation.getByRole('button', { name: 'Your library', exact: true }).press('Enter');
@@ -169,7 +170,7 @@ test('Activity Bar keeps pointer focus on navigation and transfers keyboard focu
 	await openSidebarItem(page, 'Discussions');
 	await page.getByRole('button', { name: 'Discussion Space', exact: true }).click();
 	await expect(page.locator('[data-part="editor"] .ash-collab-content')).toBeVisible();
-	await navigation.getByRole('button', { name: 'Discussions', exact: true }).click();
+	await openSidebarItem(page, 'Discussions');
 	await expect(page.locator('.ash-contacts-directory')).toBeVisible();
 	if (target.appServerMode !== 'disabled') {
 		await openSidebarItem(page, 'Scheduled');
@@ -209,9 +210,8 @@ test('Discussions keeps the Code session list beside the conversation and Contac
 	const navigation = page.locator('.ash-sessions-activity-content');
 	const sidebarPart = page.locator('[data-part="sidebar"]');
 	const sessionsView = sidebarPart.locator('.ash-sessions-navigation-view:visible');
-	const botsButton = navigation.getByRole('button', { name: 'Discussions', exact: true });
 	await expect(sessionsView).toBeVisible();
-	await botsButton.click();
+	await openSidebarItem(page, 'Discussions');
 	const contacts = page.locator('[data-part="editor"] .ash-contacts-editor');
 	const back = page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Back', exact: true });
 	const tree = contacts.getByRole('tree');
@@ -262,7 +262,7 @@ test('Discussions keeps the Code session list beside the conversation and Contac
 	await back.click();
 	await expect(reviewer).toBeHidden();
 	await expect(sessionsView).toBeVisible();
-	await expect(botsButton).toBeVisible();
+	await expect(navigation.getByRole('button', { name: 'Meetings', exact: true })).toBeVisible();
 	await expect(code).toHaveAttribute('aria-pressed', 'true');
 	await recent.click();
 	await composer.waitForEditorContents(text => text === 'Which tests are missing for these changes?');
@@ -899,6 +899,7 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	const codeAuxiliaryWasVisible = await codeAuxiliary.isVisible();
 	const dialog = await customizeSidebar(page);
 	await expect(dialog.locator('[data-action-id="sessions.open.symphony"]')).toHaveCount(0);
+	await dialog.getByRole('button', { name: 'Pin Discussions to Sidebar', exact: true }).click();
 	await dialog.getByRole('button', { name: 'Unpin Discussions from Sidebar', exact: true }).click();
 	await dialog.getByRole('button', { name: 'Pin Discussions to Sidebar', exact: true }).click();
 	await page.keyboard.press('Escape');

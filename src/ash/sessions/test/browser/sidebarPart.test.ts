@@ -190,7 +190,7 @@ suite('Sessions sidebar', () => {
 		await expect(activityBar).toHaveCount(0);
 		await expect(page.locator('.ash-workbench-activitybar')).toHaveCount(0);
 		const activityNavigation = page.locator('.ash-sessions-activity-content');
-		await expectActivityIconSize(activityNavigation, 20, 6);
+		await expectActivityIconSize(activityNavigation, 20, 7);
 		const newSession = activityNavigation.getByRole('button', { name: 'New Chat', exact: true });
 		const codeMode = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true });
 		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add-large');
@@ -275,22 +275,23 @@ suite('Sessions sidebar', () => {
 			await expect(dialog).toBeVisible();
 			await expect(dialog.locator('[data-action-id="sessions.newSession"], [data-action-id="sessions.customizeSidebar"]')).toHaveCount(0);
 		};
-		await expect(items).toHaveText(['New Chat', 'Search', 'Projects', 'Your library', 'Customize', 'More']);
+		await expect(items).toHaveText(['New Chat', 'Search', 'Meetings', 'Projects', 'Your library', 'Customize', 'More']);
 		await expect(more).toHaveAttribute('aria-haspopup', 'dialog');
 		await expect(more.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'ellipsis-large');
 		await open();
 		await dialog.getByRole('button', { name: 'Unpin Projects from Sidebar' }).click();
 		await dialog.getByRole('button', { name: 'Customize', exact: true }).press('Alt+ArrowUp');
-		await expect(items).toHaveText(['New Chat', 'Search', 'Customize', 'Your library', 'More']);
+		await expect(items).toHaveText(['New Chat', 'Search', 'Meetings', 'Customize', 'Your library', 'More']);
 		await dialog.getByRole('button', { name: 'Code', exact: true }).click();
 		await expect(dialog.getByRole('button', { name: 'Collab', exact: true })).toHaveCount(0);
+		await dialog.getByRole('button', { name: 'Pin Discussions to Sidebar', exact: true }).click();
 		const discussions = dialog.locator('[data-action-id="sessions.open.discussions"]');
 		await discussions.locator('.ash-sidebar-drag').dragTo(dialog.locator('[data-action-id="sessions.search"]'), { targetPosition: { x: 10, y: 3 } });
 		await page.keyboard.press('Escape');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-		await expect(items).toHaveText(['New Session', 'Discussions', 'Search', 'Projects', 'Customize', 'More']);
+		await expect(items).toHaveText(['New Session', 'Discussions', 'Search', 'Meetings', 'Projects', 'Customize', 'More']);
 		await page.evaluate(() => window.ashSessionsIntegration.remountAfterDirectDispose());
-		await expect(items).toHaveText(['New Session', 'Discussions', 'Search', 'Projects', 'Customize', 'More']);
+		await expect(items).toHaveText(['New Session', 'Discussions', 'Search', 'Meetings', 'Projects', 'Customize', 'More']);
 		await navigation.getByRole('button', { name: 'Discussions' }).click();
 		await page.getByRole('button', { name: 'Discussion Space', exact: true }).click();
 		await expect(page.locator('[data-part="editor"] .ash-collab-content')).toBeVisible();
@@ -298,9 +299,9 @@ suite('Sessions sidebar', () => {
 		await expect(dialog.getByRole('button', { name: 'Code', exact: true })).toHaveAttribute('aria-pressed', 'true');
 		await dialog.getByRole('button', { name: 'Restore Default Layout' }).click();
 		await page.keyboard.press('Escape');
-		await expect(items).toHaveText(['New Session', 'Search', 'Discussions', 'Projects', 'Customize', 'More']);
+		await expect(items).toHaveText(['New Session', 'Search', 'Meetings', 'Projects', 'Customize', 'More']);
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
-		await expect(items).toHaveText(['New Chat', 'Search', 'Customize', 'Your library', 'More']);
+		await expect(items).toHaveText(['New Chat', 'Search', 'Meetings', 'Customize', 'Your library', 'More']);
 		await navigation.getByRole('button', { name: 'Search', exact: true }).press('Shift+F10');
 		await expect(page.getByRole('menuitem', { name: 'Navigation Dock' })).toHaveCount(0);
 		await page.getByRole('menuitem', { name: 'Customize Sidebar…' }).click();
@@ -309,7 +310,7 @@ suite('Sessions sidebar', () => {
 		await dialog.getByRole('button', { name: 'Discussions', exact: true }).click();
 		await expect(dialog).toBeHidden();
 		await expect(page.locator('[data-part="editor"] .ash-contacts-directory')).toBeVisible();
-		await expect(items).toHaveText(['New Session', 'Search', 'Discussions', 'Projects', 'Customize', 'More']);
+		await expect(items).toHaveText(['New Session', 'Search', 'Meetings', 'Projects', 'Customize', 'More']);
 	});
 
 	test('More can restore the sidebar after every optional item is unpinned', async () => {
@@ -639,6 +640,9 @@ suite('Sessions sidebar', () => {
 			const search = activityNavigation.getByRole('button', { name: 'Search', exact: true });
 			await expect(search).toBeFocused();
 			await search.press('ArrowDown');
+			const meetings = activityNavigation.getByRole('button', { name: 'Meetings', exact: true });
+			await expect(meetings).toBeFocused();
+			await meetings.press('ArrowDown');
 			await expect(projects).toBeFocused();
 			await expect(chat).toHaveAttribute('aria-current', 'page');
 			if (theme.includes('high-contrast')) {

@@ -101,6 +101,14 @@ export interface MeetingQuestion extends MeetingReference {
 	readonly fromSequence: number;
 	readonly throughSequence: number;
 }
+export interface LocalMeetingSummaryQuery {
+	readonly expectedVersion: number;
+	readonly segments: readonly MeetingSegment[];
+}
+export interface LocalMeetingQuestion {
+	readonly question: string;
+	readonly segments: readonly MeetingSegment[];
+}
 export interface MeetingAssignment {
 	readonly version: number;
 	readonly itemIndex: number;
@@ -144,6 +152,8 @@ export interface ICallService {
 	askMeeting?(query: MeetingQuestion, signal: AbortSignal): Promise<readonly MeetingNote[]>;
 	assignMeeting?(query: MeetingAssignmentRequest): Promise<readonly MeetingAssignment[]>;
 	summarizeMeeting?(query: MeetingSummaryQuery, signal: AbortSignal): Promise<MeetingMinutes>;
+	summarizeLocalMeeting?(query: LocalMeetingSummaryQuery, signal: AbortSignal): Promise<MeetingMinutes>;
+	askLocalMeeting?(query: LocalMeetingQuestion, signal: AbortSignal): Promise<readonly MeetingNote[]>;
 	meetingHistory?(query: MeetingHistoryQuery): Promise<MeetingPage>;
 	start(deployment: CallDeployment): Promise<void>;
 	mute(muted: boolean): Promise<void>;

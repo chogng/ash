@@ -93,7 +93,7 @@ registerAction2(class OpenDiscussions extends Action2 {
 		super({
 			id: 'sessions.open.discussions', title: discussionsTitle, icon: Lxicon.commentDiscussion, f1: true,
 			precondition: AgentWindowModeContext.isEqualTo('code'),
-			menu: { id: Menus.ActivityBar, group: 'navigation', order: 25, when: AgentWindowModeContext.isEqualTo('code') },
+			menu: { id: Menus.ActivityBar, group: 'more', order: 25, when: AgentWindowModeContext.isEqualTo('code') },
 		});
 	}
 	override async run(accessor: ServicesAccessor, source?: unknown): Promise<void> {

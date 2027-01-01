@@ -21,6 +21,8 @@ export const SessionsPartHiddenContext = new RawContextKey<boolean>('sessions.se
 export const ConversationCoveredContext = new RawContextKey<boolean>('sessions.conversationCovered', false);
 
 export const DiscussionsPageContext = new RawContextKey<boolean>('sessions.activity.discussionsSelected', false);
+export const MeetingsPageContext = new RawContextKey<boolean>('sessions.activity.meetingsSelected', false);
+export const ActiveMeetingContext = new RawContextKey<boolean>('sessions.meetings.active', false);
 /** The Code conversation page is active. Other pages can use Code window mode. */
 export const CodeConversationPageContext = new RawContextKey<boolean>('sessions.activity.codeSelected', false);
 export const ChatConversationPageContext = new RawContextKey<boolean>('sessions.chatConversationPage', false);

@@ -7,12 +7,17 @@ suite('Discussions and contacts', () => {
 	const browserTests = useBrowserTests();
 	checkSessionsErrors(browserTests);
 
+	async function openDiscussions(page: typeof browserTests.page, chinese = false): Promise<void> {
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: chinese ? '更多' : 'More', exact: true }).click();
+		await page.getByRole('dialog').getByRole('button', { name: chinese ? '讨论' : 'Discussions', exact: true }).click();
+	}
+
 	test('Discussions runs local Bots only for an outgoing mention and restores the local group', async () => {
 		const { page, info } = browserTests;
 		await openSessionsPage(page, 'discussions&multiHost&sideThreads&sessionActivity&botSessions&locale=zh-CN');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
-		await page.locator('.ash-sessions-navigation').getByRole('button', { name: '讨论', exact: true }).click();
+		await openDiscussions(page, true);
 		await page.getByRole('button', { name: '新建讨论', exact: true }).click();
 		await page.getByRole('option', { name: /审查员/ }).click();
 		await page.getByRole('option', { name: /顾问/ }).click();
@@ -73,7 +78,7 @@ suite('Discussions and contacts', () => {
 		await openSessionsPage(page, 'discussions&multiHost&sideThreads&sessionActivity&botSessions');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
-		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Discussions', exact: true }).click();
+		await openDiscussions(page);
 		await page.locator('.ash-contacts-editor').getByRole('treeitem', { name: 'Reviewer' }).click();
 		await page.getByRole('button', { name: 'Start a discussion with Reviewer' }).click();
 		await page.getByRole('option', { name: /Alice/ }).click();
@@ -106,7 +111,7 @@ suite('Discussions and contacts', () => {
 		await openSessionsPage(page, 'discussions&multiHost&sideThreads&sessionActivity&botSessions');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
-		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Discussions', exact: true }).click();
+		await openDiscussions(page);
 		const list = page.locator('.ash-sessions-list:visible');
 		await list.getByRole('button', { name: /^general(?:\.|$)/u }).click();
 		const view = page.locator('.ash-discussion');
@@ -150,7 +155,7 @@ suite('Discussions and contacts', () => {
 		await openSessionsPage(page, 'multiHost&sideThreads&sessionActivity&botSessions&customBotRows&emptyBotHistory');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
-		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Discussions', exact: true }).click();
+		await openDiscussions(page);
 		const list = page.locator('.ash-discussion-list');
 		await expect(list.getByRole('treeitem')).toHaveCount(5);
 		await expect(list.getByRole('treeitem', { name: 'Advisor' })).toBeVisible();
@@ -188,7 +193,7 @@ suite('Discussions and contacts', () => {
 		await openSessionsPage(page, 'multiHost&sideThreads&sessionActivity&botSessions&discussions');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
-		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Discussions', exact: true }).click();
+		await openDiscussions(page);
 		const list = page.locator('.ash-discussion-list');
 		const search = list.getByRole('searchbox');
 		await search.fill('nobody');
@@ -236,7 +241,7 @@ suite('Discussions and contacts', () => {
 		await openSessionsPage(page, 'multiHost&sideThreads&sessionActivity&botSessions&customBotRows');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
-		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Discussions', exact: true }).click();
+		await openDiscussions(page);
 		const tree = page.locator('.ash-contacts-editor').getByRole('tree');
 		await expect(tree.getByRole('treeitem')).toHaveCount(5);
 		await page.getByRole('button', { name: 'Create Bot', exact: true }).click();
@@ -260,7 +265,8 @@ suite('Discussions and contacts', () => {
 		await openSessionsPage(page, `multiHost&sideThreads&sessionActivity&botSessions&locale=${locale}`);
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
-		await page.locator('[data-action-id="sessions.open.discussions"] > .ash-sessions-activity-item').press('Enter');
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: chinese ? '更多' : 'More', exact: true }).press('Enter');
+		await page.getByRole('dialog').getByRole('button', { name: chinese ? '讨论' : 'Discussions', exact: true }).press('Enter');
 		const sidebarPart = page.locator('[data-part="sidebar"]');
 		const sessions = sidebarPart.locator('.ash-sessions-list:visible');
 		const directory = page.locator('[data-part="editor"] .ash-contacts-editor');

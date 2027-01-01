@@ -124,6 +124,8 @@ impl RequestLane {
                 | ClientMethod::DictationCleanup
                 | ClientMethod::MeetingAsk
                 | ClientMethod::MeetingSummarize
+                | ClientMethod::MeetingLocalAsk
+                | ClientMethod::MeetingLocalSummarize
                 // Catalog I/O can outlive navigation and must not occupy the workers used by Settings reads.
                 | ClientMethod::ExtensionsLookup
                 | ClientMethod::ExtensionsSearch

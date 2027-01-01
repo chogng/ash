@@ -138,6 +138,7 @@ export class SessionsBrowserMain extends Disposable {
 					'sessions.projectsView',
 					'sessions.customizeView',
 					'sessions.libraryView',
+					'sessions.contrib.meetings',
 					...(phone ? [] : ['sessions.contrib.titleBarWidget', 'sessions.titlebar.breadcrumbs']),
 					'sessions.contrib.share',
 					...(phone ? [] : ['sessions.contrib.titleBarShare']),

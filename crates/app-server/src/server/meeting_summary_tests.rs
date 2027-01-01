@@ -213,3 +213,69 @@ async fn meeting_summary_rpc_rechecks_access_and_only_saves_cited_range() {
     );
     cloud.await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_meeting_summary_and_ask_rpcs_validate_segments_and_cite_sources() {
+    use serde_json::json;
+    use std::sync::Arc;
+
+    let mut server = crate::tests::server().await;
+    server.model = Arc::new(MinutesModel);
+    let segments = json!([sample(21, 1000), sample(35, 2000)]);
+    let summarize = json!({
+        "jsonrpc": "2.0",
+        "id": 10,
+        "method": "meeting/local/summarize",
+        "params": {
+            "operationId": "local-sum",
+            "expectedVersion": 2,
+            "segments": segments
+        }
+    });
+    let mut remote = server.connection();
+    crate::tests::initialize(&server, &mut remote).await;
+    let denied = crate::tests::call(&server, &mut remote, summarize.clone()).await;
+    assert!(denied["error"].is_object(), "{denied}");
+
+    let mut host = server.product_host_connection();
+    crate::tests::initialize(&server, &mut host).await;
+    let reply = crate::tests::call(&server, &mut host, summarize).await;
+    assert_eq!(reply["result"]["version"], 3, "{reply}");
+    assert_eq!(reply["result"]["fromSequence"], 21, "{reply}");
+    assert_eq!(reply["result"]["throughSequence"], 35, "{reply}");
+    assert_eq!(
+        reply["result"]["items"][0]["sources"],
+        json!([21, 35]),
+        "{reply}"
+    );
+
+    let ask = json!({
+        "jsonrpc": "2.0",
+        "id": 11,
+        "method": "meeting/local/ask",
+        "params": {
+            "operationId": "local-ask",
+            "question": "What did we discuss?",
+            "segments": [sample(21, 1000), sample(35, 2000)]
+        }
+    });
+    let answer = crate::tests::call(&server, &mut host, ask).await;
+    assert_eq!(
+        answer["result"]["items"][0]["sources"],
+        json!([21, 35]),
+        "{answer}"
+    );
+
+    let empty = json!({
+        "jsonrpc": "2.0",
+        "id": 12,
+        "method": "meeting/local/summarize",
+        "params": {
+            "operationId": "local-empty",
+            "expectedVersion": 0,
+            "segments": []
+        }
+    });
+    let rejected = crate::tests::call(&server, &mut host, empty).await;
+    assert!(rejected["error"].is_object(), "{rejected}");
+}

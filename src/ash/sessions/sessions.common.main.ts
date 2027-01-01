@@ -90,6 +90,7 @@ import './contrib/editor/browser/emptyFileEditor.contribution.js';
 import './contrib/editor/browser/diffEditor.sessions.contribution.js';
 import './contrib/changes/browser/changes.contribution.js';
 import './contrib/bot/browser/bots.contribution.js';
+import './contrib/meetings/browser/meetings.contribution.js';
 import './contrib/codeReview/browser/codeReview.contribution.js';
 import './contrib/codeReview/browser/reviewComparison.contribution.js';
 import './contrib/chatDebug/browser/chatDebug.contribution.js';

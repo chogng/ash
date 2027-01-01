@@ -37,7 +37,7 @@ class SearchQuery {
 	}
 }
 
-export type SearchCategory = 'all' | 'chats' | 'sessions' | 'projects' | 'scheduled' | 'bots';
+export type SearchCategory = 'all' | 'chats' | 'sessions' | 'projects' | 'scheduled' | 'meetings' | 'bots';
 export type SearchTarget =
 	| { readonly kind: 'draft'; readonly id: string; }
 	| { readonly kind: 'session'; readonly sessionId: SessionId; readonly threadId: ThreadId; readonly chat?: true; }

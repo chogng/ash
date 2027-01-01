@@ -3604,7 +3604,8 @@ emptyWorkspaceTest('Sessions Activity Bar retains the Code draft, attachments an
 	await page.keyboard.press('ArrowLeft');
 	for (const _ of 'Keep this draft') await page.keyboard.press('Shift+ArrowRight');
 	await page.keyboard.insertText('Edited from Code');
-	await navigation.getByRole('button', { name: 'Discussions', exact: true }).click();
+	await navigation.getByRole('button', { name: 'More', exact: true }).click();
+	await page.getByRole('dialog', { name: 'Customize Sidebar', exact: true }).getByRole('button', { name: 'Discussions', exact: true }).click();
 	await expect(contacts).toBeVisible();
 	await expect(page.locator('.ash-bots-page')).toBeHidden();
 	await expectDraft('Edited from Code');

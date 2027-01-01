@@ -450,6 +450,7 @@ export async function main(
 					'sessions.projectsView',
 					'sessions.customizeView',
 					'sessions.libraryView',
+					'sessions.contrib.meetings',
 					'sessions.contrib.titleBarWidget',
 					'sessions.titlebar.breadcrumbs',
 					'sessions.contrib.share',

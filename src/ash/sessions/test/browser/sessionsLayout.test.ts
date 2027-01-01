@@ -255,7 +255,7 @@ suite('Sessions window layout', () => {
 		const catalog = page.locator('[data-part="customview"]');
 		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
-			for (const [label, selector] of [['Projects', '.ash-projects'], ['Your library', '.ash-library'], ['Customize', '.ash-customize']]) {
+			for (const [label, selector] of [['Meetings', '.ash-meetings'], ['Projects', '.ash-projects'], ['Your library', '.ash-library'], ['Customize', '.ash-customize']]) {
 				await navigation.getByRole('button', { name: label, exact: true }).click();
 				const pageSurface = catalog.locator(selector);
 				await expect(pageSurface).toBeVisible();
@@ -266,7 +266,8 @@ suite('Sessions window layout', () => {
 				await expect(pageSurface).not.toHaveCSS('color', background);
 			}
 			await modes.getByRole('button', { name: 'Code', exact: true }).click();
-			await navigation.getByRole('button', { name: 'Discussions', exact: true }).click();
+			await navigation.getByRole('button', { name: 'More', exact: true }).click();
+			await page.getByRole('dialog', { name: 'Customize Sidebar', exact: true }).getByRole('button', { name: 'Discussions', exact: true }).click();
 			await expect(editorHost.locator('.ash-contacts-editor')).toBeVisible();
 			await expect(titlebar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 			await expect(titlebar).toHaveCSS('background-image', 'none');
@@ -744,7 +745,7 @@ suite('Sessions window layout', () => {
 		await expect(modes).toBeVisible();
 		await expect(newChat).toBeVisible();
 		await expect(page.getByRole('button', { name: chinese ? '账户' : 'Accounts', exact: true })).toBeVisible();
-		if (!chinese) { await expectActivityIconSize(navigation, 20, 6); }
+		if (!chinese) { await expectActivityIconSize(navigation, 20, 7); }
 		await expect.poll(async () => Math.round((await sessions.boundingBox())!.width)).toBe(Math.round(expanded.width));
 	});
 

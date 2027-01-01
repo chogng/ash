@@ -9,7 +9,7 @@ import { Disposable } from '../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../base/common/uuid.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import { APP_SERVER_METHODS, type CallStatus, type CallControl } from '../../../../../.build/protocol/typescript/index.js';
-import type { CallDeployment, CallDocument, CallInvitation, CallState, ICallService, MeetingAction, MeetingAssignment, MeetingAssignmentRequest, MeetingNote, MeetingQuestion, MeetingHistoryQuery, MeetingMinutes, MeetingPage, MeetingSummaryQuery, ScreenChunk, ScreenFrame, ScreenSource, ScreenTarget } from '../common/callService.js';
+import type { CallDeployment, CallDocument, CallInvitation, CallState, ICallService, LocalMeetingQuestion, LocalMeetingSummaryQuery, MeetingAction, MeetingAssignment, MeetingAssignmentRequest, MeetingNote, MeetingQuestion, MeetingHistoryQuery, MeetingMinutes, MeetingPage, MeetingSummaryQuery, ScreenChunk, ScreenFrame, ScreenSource, ScreenTarget } from '../common/callService.js';
 
 const screenInterval = 1000 / 60;
 const idleScreenInterval = 125;
@@ -142,7 +142,26 @@ export class AppServerCallService extends Disposable implements ICallService {
 				{ signal, timeoutMs: 600000, timeoutBehavior: 'rejectRequest' }));
 	}
 
-	private async generateMeeting<T>(caller: AbortSignal, cancelMethod: 'meeting/ask/cancel' | 'meeting/summarize/cancel', request: (id: string, signal: AbortSignal) => Promise<T>): Promise<T> {
+	public summarizeLocalMeeting(query: LocalMeetingSummaryQuery, caller: AbortSignal): Promise<MeetingMinutes> {
+		return this.generateMeeting(caller, 'meeting/local/summarize/cancel', (operationId, signal) =>
+			this.client.request(APP_SERVER_METHODS['meeting/local/summarize'], {
+				expectedVersion: query.expectedVersion,
+				segments: [...query.segments],
+				operationId,
+			}, { signal, timeoutMs: 600000, timeoutBehavior: 'rejectRequest' }));
+	}
+
+	public async askLocalMeeting(query: LocalMeetingQuestion, caller: AbortSignal): Promise<readonly MeetingNote[]> {
+		const result = await this.generateMeeting(caller, 'meeting/local/ask/cancel', (operationId, signal) =>
+			this.client.request(APP_SERVER_METHODS['meeting/local/ask'], {
+				question: query.question,
+				segments: [...query.segments],
+				operationId,
+			}, { signal, timeoutMs: 600000, timeoutBehavior: 'rejectRequest' }));
+		return result.items;
+	}
+
+	private async generateMeeting<T>(caller: AbortSignal, cancelMethod: 'meeting/ask/cancel' | 'meeting/summarize/cancel' | 'meeting/local/ask/cancel' | 'meeting/local/summarize/cancel', request: (id: string, signal: AbortSignal) => Promise<T>): Promise<T> {
 		const signal = AbortSignal.any([caller, this.meetingLifetime.signal]);
 		signal.throwIfAborted();
 		const operationId = generateUuid();

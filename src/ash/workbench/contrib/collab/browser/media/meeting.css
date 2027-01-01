@@ -11,24 +11,29 @@
 	user-select: text;
 }
 .ash-meeting-editor > header {
-	padding: 22px 28px 18px;
-	border-block-end: 1px solid var(--ash-contrastBorder, var(--ash-border));
+	padding: var(--ash-spacing-size200) var(--ash-spacing-size280)
+		var(--ash-spacing-size160);
+	border-block-end: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-border));
 }
 .ash-meeting-editor :is(h1, h2, h3, p) {
 	margin: 0;
 }
 .ash-meeting-editor h1 {
-	font-size: 1.65em;
+	font-size: var(--ash-fontSize-heading2);
+	font-weight: var(--ash-fontWeight-semiBold);
 	line-height: 1.3;
-	margin-block-end: 6px;
+	margin-block-end: var(--ash-spacing-size60);
 }
 .ash-meeting-editor h2 {
-	font-size: 1.25em;
-	margin-block-end: 12px;
+	font-size: var(--ash-fontSize-heading3);
+	font-weight: var(--ash-fontWeight-semiBold);
+	margin-block-end: var(--ash-spacing-size120);
 }
 .ash-meeting-editor h3 {
-	margin-block: 22px 8px;
-	font-size: 1.08em;
+	margin-block: var(--ash-spacing-size200) var(--ash-spacing-size80);
+	font-size: var(--ash-fontSize-body1);
+	font-weight: var(--ash-fontWeight-semiBold);
 }
 .ash-meeting-editor .meeting-columns {
 	display: grid;
@@ -38,10 +43,12 @@
 }
 .ash-meeting-editor .meeting-columns > section {
 	overflow: auto;
-	padding: 20px 28px 32px;
+	padding: var(--ash-spacing-size200) var(--ash-spacing-size280)
+		var(--ash-spacing-size320);
 }
 .ash-meeting-editor .meeting-speech {
-	border-inline-start: 1px solid var(--ash-contrastBorder, var(--ash-border));
+	border-inline-start: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-border));
 }
 .ash-meeting-editor :is(time, .meeting-meta, .meeting-gap) {
 	font-size: var(--ash-fontSize-label2);
@@ -49,32 +56,40 @@
 	font-variant-numeric: tabular-nums;
 }
 .ash-meeting-editor .meeting-line {
-	padding: 10px;
-	margin-inline: -10px;
-	border-radius: var(--ash-cornerRadius-small);
-	scroll-margin-block: 12px;
+	padding: var(--ash-spacing-size100);
+	margin-inline: calc(var(--ash-spacing-size100) * -1);
+	border-radius: var(--ash-cornerRadius-medium);
+	scroll-margin-block: var(--ash-spacing-size120);
 }
 .ash-meeting-editor .meeting-line time {
-	margin-inline-end: 10px;
+	margin-inline-end: var(--ash-spacing-size100);
 }
 .ash-meeting-editor .meeting-line p {
 	white-space: pre-wrap;
 }
 .ash-meeting-editor .meeting-source-selected {
 	background: var(--ash-list-inactiveSelectionBackground);
-	outline: 1px solid var(--ash-focusBorder);
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 }
 .ash-meeting-editor .meeting-gap {
-	margin-block: 12px;
-	padding-block: 8px;
-	border-block: 1px dashed var(--ash-contrastBorder, var(--ash-border));
+	margin-block: var(--ash-spacing-size120);
+	padding-block: var(--ash-spacing-size80);
+	border-block: var(--ash-strokeThickness) dashed
+		var(--ash-contrastBorder, var(--ash-border));
 }
 .ash-meeting-editor :is(.meeting-note, .meeting-generation) {
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
-	gap: 6px;
-	margin-block-start: 12px;
+	gap: var(--ash-spacing-size60);
+	margin-block-start: var(--ash-spacing-size120);
+}
+.ash-meeting-editor .meeting-note {
+	padding: var(--ash-spacing-size80) var(--ash-spacing-size120);
+	border-radius: var(--ash-cornerRadius-large);
+	background: color-mix(in srgb, var(--ash-foreground) 3%, transparent);
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, transparent);
 }
 .ash-meeting-editor :is(.meeting-note, .meeting-generation) p,
 .ash-meeting-editor .meeting-generation label {
@@ -88,12 +103,16 @@
 .ash-meeting-editor .meeting-generation select,
 .ash-meeting-editor .meeting-panel select {
 	width: 100%;
+	padding: var(--ash-spacing-size60) var(--ash-spacing-size80);
 	font: inherit;
 	color: var(--ash-input-foreground);
 	background: var(--ash-input-background);
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-input-border, var(--ash-border)));
+	border-radius: var(--ash-cornerRadius-small);
 }
 .ash-meeting-editor [role="alert"] {
-	color: var(--ash-errorForeground);
+	color: var(--ash-error-foreground);
 }
 @container (max-width: 680px) {
 	.ash-meeting-editor .meeting-columns {
@@ -101,11 +120,11 @@
 		flex: none;
 	}
 	.ash-meeting-editor .meeting-columns > section {
-		padding: 16px 20px;
+		padding: var(--ash-spacing-size160) var(--ash-spacing-size200);
 	}
 	.ash-meeting-editor .meeting-speech {
 		border-inline-start: none;
-		border-block-start: 1px solid
+		border-block-start: var(--ash-strokeThickness) solid
 			var(--ash-contrastBorder, var(--ash-border));
 	}
 }
@@ -113,20 +132,23 @@
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
-	gap: 8px;
+	gap: var(--ash-spacing-size80);
 	min-width: 0;
 }
 .ash-meeting-editor .meeting-task {
 	flex-basis: 100%;
 }
 .ash-meeting-editor .meeting-tools:not(:empty) {
-	margin-block: 10px;
+	margin-block: var(--ash-spacing-size100);
 }
 .ash-meeting-editor .meeting-panel {
 	box-sizing: border-box;
 	width: 100%;
-	padding-block: 14px;
-	border-block: 1px solid var(--ash-contrastBorder, var(--ash-border));
+	padding: var(--ash-spacing-size120);
+	border-radius: var(--ash-cornerRadius-large);
+	background: var(--ash-editor-widgetBackground);
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-border));
 }
 .ash-meeting-editor .meeting-panel :is(label, p, strong, .meeting-note) {
 	flex-basis: 100%;
@@ -137,12 +159,13 @@
 	display: block;
 	box-sizing: border-box;
 	width: 100%;
-	margin-block-start: 5px;
-	padding: 8px;
+	margin-block-start: var(--ash-spacing-size60);
+	padding: var(--ash-spacing-size80);
 	font: inherit;
 	color: var(--ash-input-foreground);
 	background: var(--ash-input-background);
-	border: 1px solid var(--ash-contrastBorder, var(--ash-border));
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-border));
 	border-radius: var(--ash-cornerRadius-small);
 	resize: vertical;
 	user-select: text;

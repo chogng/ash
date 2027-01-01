@@ -33,7 +33,7 @@ export const enum ChatSpeechToTextState {
 	Transcribing = 'transcribing',
 }
 
-export type ChatDictationSurface = 'chat' | 'editor' | 'terminal';
+export type ChatDictationSurface = 'chat' | 'editor' | 'terminal' | 'meeting';
 
 export interface IChatDictationTranscript {
 	readonly text: string;

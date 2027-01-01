@@ -241,11 +241,12 @@ fn route_client_method(method: ClientMethod) -> ClientRoute {
         | ClientMethod::CallRole => ClientRoute::Domain(DomainRoute::WorkspaceCollab(
             WorkspaceCollabMethod::Async(WorkspaceCollabAsyncMethod::Call(method)),
         )),
-        ClientMethod::MeetingAsk | ClientMethod::MeetingSummarize => {
-            ClientRoute::Domain(DomainRoute::WorkspaceCollab(WorkspaceCollabMethod::Async(
-                WorkspaceCollabAsyncMethod::MeetingGenerate(method),
-            )))
-        }
+        ClientMethod::MeetingAsk
+        | ClientMethod::MeetingSummarize
+        | ClientMethod::MeetingLocalAsk
+        | ClientMethod::MeetingLocalSummarize => ClientRoute::Domain(DomainRoute::WorkspaceCollab(
+            WorkspaceCollabMethod::Async(WorkspaceCollabAsyncMethod::MeetingGenerate(method)),
+        )),
         ClientMethod::ChannelConnect
         | ClientMethod::ChannelRead
         | ClientMethod::ChannelEdit
@@ -1807,9 +1808,13 @@ fn route_client_method(method: ClientMethod) -> ClientRoute {
         ClientMethod::InputCompletionsCancel
         | ClientMethod::DictationCleanupCancel
         | ClientMethod::MeetingAskCancel
-        | ClientMethod::MeetingSummarizeCancel => ClientRoute::Domain(DomainRoute::SearchTerminal(
-            SearchTerminalMethod::Sync(SearchTerminalSyncMethod::CancelOperation),
-        )),
+        | ClientMethod::MeetingSummarizeCancel
+        | ClientMethod::MeetingLocalAskCancel
+        | ClientMethod::MeetingLocalSummarizeCancel => {
+            ClientRoute::Domain(DomainRoute::SearchTerminal(SearchTerminalMethod::Sync(
+                SearchTerminalSyncMethod::CancelOperation,
+            )))
+        }
         ClientMethod::FileFuzzyCancel => ClientRoute::Domain(DomainRoute::SearchTerminal(
             SearchTerminalMethod::Sync(SearchTerminalSyncMethod::FileFuzzyCancel),
         )),

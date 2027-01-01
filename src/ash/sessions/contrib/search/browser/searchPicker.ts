@@ -171,6 +171,7 @@ export class SessionsSearchPicker extends Disposable {
 			{ id: 'sessions', label: localize('sessions.search.sessions', 'Sessions') },
 			{ id: 'projects', label: localize('sessions.search.projects', 'Projects') },
 			{ id: 'scheduled', label: localize('sessions.search.scheduled', 'Tasks') },
+			{ id: 'meetings', label: localize('sessions.search.meetings', 'Meetings') },
 			{ id: 'bots', label: localize('sessions.search.bots', 'Bots') },
 		].map(item => ({
 			...item,

@@ -1,0 +1,104 @@
+.ash-sessions-sidebar-footer:has(.ash-active-meeting-footer-item)
+	> .ash-toolbar {
+	flex-direction: column;
+	align-items: stretch;
+}
+
+.ash-active-meeting-footer-item {
+	display: flex;
+	width: 100%;
+	min-width: 0;
+}
+
+.ash-active-meeting-bar {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size40);
+	width: 100%;
+	min-width: 0;
+	padding: var(--ash-spacing-size60) var(--ash-spacing-size80);
+	border-radius: var(--ash-cornerRadius-large);
+	background: color-mix(
+		in srgb,
+		var(--ash-charts-red) 10%,
+		var(--ash-editor-background)
+	);
+	border: var(--ash-strokeThickness) solid
+		var(
+			--ash-contrastBorder,
+			color-mix(in srgb, var(--ash-charts-red) 28%, transparent)
+		);
+	box-sizing: border-box;
+}
+
+.ash-active-meeting-open {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+	flex: 1 1 auto;
+	min-width: 0;
+	padding: var(--ash-spacing-size20);
+	border: 0;
+	border-radius: var(--ash-cornerRadius-medium);
+	background: transparent;
+	color: var(--ash-foreground);
+	font: inherit;
+	text-align: start;
+	cursor: default;
+}
+
+.ash-active-meeting-open:hover {
+	background: var(--ash-list-hoverBackground);
+}
+
+.ash-active-meeting-open:focus-visible {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: -1px;
+}
+
+.ash-active-meeting-dot {
+	width: 8px;
+	height: 8px;
+	flex-shrink: 0;
+	border-radius: var(--ash-cornerRadius-circle);
+	background: var(--ash-charts-red);
+}
+
+.ash-active-meeting-dot.paused {
+	background: var(--ash-description-foreground);
+}
+
+.ash-active-meeting-text {
+	display: grid;
+	min-width: 0;
+	flex: 1;
+	gap: var(--ash-spacing-size20);
+}
+
+.ash-active-meeting-title {
+	font-size: var(--ash-fontSize-label1);
+	font-weight: var(--ash-fontWeight-medium);
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.ash-active-meeting-meta {
+	font-size: var(--ash-fontSize-label2);
+	color: var(--ash-description-foreground);
+	font-variant-numeric: tabular-nums;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.ash-active-meeting-actions {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size20);
+	flex-shrink: 0;
+}
+
+.ash-active-meeting-actions .ash-button {
+	border-radius: var(--ash-cornerRadius-medium);
+}

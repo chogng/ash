@@ -69,6 +69,19 @@ class Transport implements AppServerTransport {
 				items: [{ kind: 'decision', text: 'Ship Tuesday.', sources: [3] }],
 			} : null;
 		}
+		else if (request.method === 'meeting/local/summarize' || request.method === 'meeting/local/summarize/cancel') {
+			this.meetings.push({ method: request.method, params: request.params });
+			result = request.method === 'meeting/local/summarize' ? {
+				version: 1, fromSequence: 1, throughSequence: 2, createdAt: 456,
+				items: [{ kind: 'summary', text: 'Local summary.', sources: [1, 2] }],
+			} : null;
+		}
+		else if (request.method === 'meeting/local/ask' || request.method === 'meeting/local/ask/cancel') {
+			this.meetings.push({ method: request.method, params: request.params });
+			result = request.method === 'meeting/local/ask'
+				? { items: [{ kind: 'summary', text: 'Local answer.', sources: [1] }] }
+				: null;
+		}
 		else if (request.method === 'call/document') {
 			const params = request.params as CallDocumentParams;
 			this.documentRequests.push(params);
@@ -321,5 +334,27 @@ test('desktop screen sockets retire on reconnect and reject stale frames and unk
 		client.dispose();
 		if (original) { Object.defineProperty(globalThis, 'WebSocket', original); }
 		else { Reflect.deleteProperty(globalThis, 'WebSocket'); }
+	}
+});
+
+test('local meeting summarize and ask forward typed RPC requests and decode results', async () => {
+	const transport = new Transport();
+	const client = new AppServerProtocolClient(transport);
+	await client.connect();
+	const service = new AppServerCallService(client);
+	try {
+		const segments = [
+			{ sequence: 1, memberId: 'local', speaker: 'You', startMs: 0, endMs: 1000, text: 'Ship Friday' },
+			{ sequence: 2, memberId: 'local', speaker: 'You', startMs: 1500, endMs: 2500, text: 'Check tests' },
+		];
+		const minutes = await service.summarizeLocalMeeting({ expectedVersion: 0, segments }, new AbortController().signal);
+		assert.equal(minutes.version, 1);
+		assert.equal(minutes.items[0].text, 'Local summary.');
+		const answer = await service.askLocalMeeting({ question: 'When?', segments }, new AbortController().signal);
+		assert.equal(answer[0].text, 'Local answer.');
+		assert.deepEqual(transport.meetings.map(m => m.method), ['meeting/local/summarize', 'meeting/local/ask']);
+	} finally {
+		service.dispose();
+		client.dispose();
 	}
 });
