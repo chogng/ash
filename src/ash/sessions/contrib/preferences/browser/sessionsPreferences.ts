@@ -87,6 +87,8 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { sessionCommentSettings } from '../../comments/common/comments.js';
+import { MeetingMinutesSettings } from '../../../../workbench/contrib/call/common/meetingMinutes.js';
+import { meetingSettingsTitle, meetingsTitle } from '../../meetings/browser/meetings.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
@@ -277,6 +279,7 @@ const sessionSettingsActions = [
 	...desktopAppSubpages.map(({ id, title }) => [id, title] as const),
 	['archived-chats', archivedChatsSettingsTitle],
 	['dictation', localize2('sessions.settings.voice', 'Voice')],
+	['meetings', meetingSettingsTitle],
 	['agents', localize2('sessions.settings.agents', 'Agents')],
 	['symphony', localize2('symphony.openSettings', 'Symphony settings')],
 	['chat-tools', toolCatalogTitle],
@@ -1062,6 +1065,14 @@ export class SessionsPreferences extends Disposable implements IPreferencesServi
 				{ id: CloudSettingsSectionId, title: 'Ash Cloud', icon: Lxicon.global, settings: [] },
 				{ id: 'notifications', title: localize('sessions.settings.notifications', 'Notifications'), icon: Lxicon.bell, settings: notificationSettings },
 				{ id: 'dictation', title: localize('sessions.settings.voice', 'Voice'), icon: Lxicon.voiceMode, settings: registeredSettings.filter(setting => setting.id.startsWith('dictation.') || setting.id.startsWith('agents.voice.')) },
+				{
+					id: 'meetings', title: meetingsTitle.value, icon: Lxicon.meetings,
+					settings: registeredSettings.filter(setting => setting.id === AccessibilityVerbositySettingId.Meetings),
+					settingGroups: [{
+						id: 'minutes', title: localize('meetings.minutes.group', 'AI minutes'), description: '',
+						settings: Object.values(MeetingMinutesSettings).map(key => defaults.get(key)),
+					}],
+				},
 			],
 		}, {
 			title: localize('sessions.settings.section.assistant', 'Assistant'),

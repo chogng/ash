@@ -67,14 +67,14 @@
 	font: inherit;
 	font-weight: var(--ash-fontWeight-semiBold);
 }
-.ash-call label {
+.ash-call label:not(.ash-toggle) {
 	display: flex;
 	flex-direction: column;
 	gap: 4px;
 	margin-bottom: 8px;
 	min-width: 0;
 }
-.ash-call input,
+.ash-call input:not([role="switch"]),
 .ash-call textarea,
 .ash-call select,
 .ash-call button {

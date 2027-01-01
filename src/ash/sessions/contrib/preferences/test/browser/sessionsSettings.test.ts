@@ -699,6 +699,9 @@ suite('Sessions settings', () => {
 			await expect(navigation.getByRole('button', { name: 'Storage', exact: true })).toHaveCount(0);
 			await expect(settings.getByRole('button', { name: 'Manage storage', exact: true })).toHaveCount(0);
 			await basics.getByRole('button', { name: 'Voice', exact: true }).press('ArrowDown');
+			const meetings = basics.getByRole('button', { name: 'Meetings', exact: true });
+			await expect(meetings).toBeFocused();
+			await meetings.press('ArrowDown');
 			await expect(navigation.getByRole('button', { name: 'Models', exact: true })).toBeFocused();
 			await page.keyboard.press('End');
 			const desktopApp = navigation.getByRole('button', { name: 'Desktop app', exact: true });
@@ -722,7 +725,7 @@ suite('Sessions settings', () => {
 				await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toHaveCount(0);
 			}
 			for (const [section, categories] of [
-				['Basics', ['Appearance', 'Voice']],
+				['Basics', ['Appearance', 'Voice', 'Meetings']],
 				['Assistant', ['Models', 'API Keys', 'Subscriptions', 'Agents']],
 				['Tools', ['Tool catalog', 'Design', 'Code']],
 				['Coding', ['Hooks', 'Connections', 'Git', 'Code Review', 'Environment']],
@@ -832,7 +835,7 @@ suite('Sessions settings', () => {
 			await sessionsSettingsCloseButton(settings).click();
 			await expect(settings).toHaveCount(0);
 			await expect(accounts).toBeFocused();
-			await expectActivityIconSize(activityNavigation, 20, 6);
+			await expectActivityIconSize(activityNavigation, 20, 7);
 			await accounts.click();
 			await expect(page.getByRole('menuitem', { name: 'Account', exact: true })).toHaveCount(0);
 			await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();

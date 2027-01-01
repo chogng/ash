@@ -108,9 +108,25 @@ pub(super) async fn control(
         .get_mut(&key)
         .filter(|s| Arc::ptr_eq(&s.state, &state))
         .ok_or("Call ended")?;
+    // Cloud revokes the lease on handoff or when the owner disables transcription.
+    let revoked = match &params.action {
+        MeetingAction::TransferHost { meeting_id, .. }
+        | MeetingAction::TakeOver { meeting_id, .. } => Some(meeting_id),
+        _ if page
+            .permissions
+            .as_ref()
+            .is_some_and(|policy| !policy.transcription) =>
+        {
+            page.meetings.first().map(|meeting| &meeting.id)
+        }
+        _ => None,
+    };
+    if let Some(task) = session.meeting.take_if(|task| Some(&task.id) == revoked) {
+        task.worker.abort();
+    }
     if let Some((lease, home, network, initial)) = recorder {
         let info = page.meetings.first().ok_or("Missing meeting")?;
-        if !matches!(info.state, MeetingState::Paused | MeetingState::Ended) {
+        if info.can_manage && !matches!(info.state, MeetingState::Paused | MeetingState::Ended) {
             let recorder = Recorder {
                 client,
                 lease,

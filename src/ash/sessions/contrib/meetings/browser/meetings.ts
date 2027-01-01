@@ -7,6 +7,7 @@ import type { ChannelConnect, ChannelInvitation, ChannelRole } from '../../../..
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 
 export const meetingsTitle = localize2('sessions.meetings.title', 'Meetings');
+export const meetingSettingsTitle = localize2('meetings.settings.title', 'Meeting settings');
 export const MEETINGS_VIEW_ID = 'meetings';
 export const MEETING_WORKSPACE_EDITOR_ID = 'sessions.editor.meeting';
 export const MEETING_WORKSPACE_SCHEME = 'ash-meeting-workspace';
@@ -239,6 +240,7 @@ export function parseTranscriptLines(raw: string, defaultSpeaker: string): { rea
 export interface ILocalMeetingsService {
 	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
+	readonly onDidEndMeeting: Event<LocalMeeting>;
 	readonly meetings: IObservable<readonly LocalMeeting[]>;
 	readonly activeRecordingId: IObservable<string | undefined>;
 	readonly liveTranscript: IObservable<string>;
@@ -297,7 +299,7 @@ export interface IMeetingsService {
 	toggleActivePauseOrMute(targetWindow: Window & typeof globalThis): Promise<void>;
 	stopOrLeaveActive(): Promise<void>;
 	openSpaceManagement(): Promise<void>;
-	openDictationSettings(): Promise<void>;
+	openSettings(): Promise<void>;
 }
 
 export const IMeetingsService = createServiceIdentifier<IMeetingsService>('meetingsService');

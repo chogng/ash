@@ -3,7 +3,7 @@ import { IDialogService, IFileDialogService } from '../../../src/ash/platform/di
 import { HTMLFileSystemProvider } from '../../../src/ash/platform/files/browser/htmlFileSystemProvider.js';
 import { InMemoryFileSystemProvider } from '../../../src/ash/platform/files/common/inMemoryFilesystemProvider.js';
 import { ChannelServiceFixture } from './channelServiceFixture.js';
-import type { CallState, ICallService, ScreenFrame } from '../../../src/ash/platform/call/common/callService.js';
+import type { CallState, ICallService, MeetingInfo, ScreenFrame } from '../../../src/ash/platform/call/common/callService.js';
 import { IDocsService } from '../../../src/ash/sessions/contrib/docs/common/docs.js';
 import { IAgentHostConnectionsService } from '../../../src/ash/platform/agentHost/common/agentHostConnectionsService.js';
 import { ILayoutService } from '../../../src/ash/platform/layout/browser/layoutService.js';
@@ -1255,6 +1255,8 @@ function createCallServiceFixture(): ICallService {
 	const changed = new Emitter<void>();
 	const screensChanged = new Emitter<void>();
 	let state: CallState | undefined;
+	let meeting: MeetingInfo | undefined;
+	let permissions = { revision: 0, transcription: true, minutes: true, questions: true, sharing: true };
 	let screens: ScreenFrame[] = [];
 	const jpeg1x1 = Uint8Array.from(atob('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q=='), ch => ch.charCodeAt(0));
 	const setState = (next: CallState | undefined) => { state = next; changed.fire(); };
@@ -1268,6 +1270,7 @@ function createCallServiceFixture(): ICallService {
 		screenError: undefined,
 		async start(deployment) {
 			const isChannel = deployment.type === 'invitation' && deployment.credential === 'd'.repeat(64);
+			meeting = undefined;
 			screens = [];
 			setState({
 				channelId: isChannel ? 'general' : undefined,
@@ -1319,8 +1322,25 @@ function createCallServiceFixture(): ICallService {
 			if (state) setState({ ...state, connection: 'ended', screenSharing: false });
 			screensChanged.fire();
 		},
-		async meeting() {
-			return { meetings: [], segments: [], hasMore: false };
+		async meeting(action) {
+			if (action.type === 'setPermission') {
+				if (!state?.canManage || action.expectedRevision !== permissions.revision) throw new Error('Access changed');
+				permissions = { ...permissions, revision: permissions.revision + 1, [action.permission]: action.enabled };
+				if (meeting && !permissions.transcription) meeting = { ...meeting, state: 'paused' };
+			} else if (action.type === 'start') {
+				meeting = {
+					id: 'live', ordinal: 1, title: action.title, host: 'Lance', hostId: 'owner', hostRevision: 0,
+					startedAt: 1, endedAt: 0, state: 'recording', confirmed: true, canManage: true, canRead: true, pending: 0, failure: false,
+				};
+			} else if (meeting && (action.type === 'transferHost' || action.type === 'takeOver')) {
+				const owner = action.type === 'takeOver';
+				meeting = { ...meeting, host: owner ? 'Lance' : 'Alice', hostId: owner ? 'owner' : action.memberId,
+					hostRevision: action.hostRevision + 1, canManage: owner, state: 'paused' };
+			}
+			return {
+				permissions, meetings: meeting ? [meeting] : [], segments: [], hasMore: false,
+				hostCandidates: action.type === 'hostCandidates' ? [{ id: 'guest', name: 'Alice', role: 'viewer' }] : undefined,
+			};
 		},
 		async meetingHistory() {
 			return { meetings: [], segments: [], hasMore: false };

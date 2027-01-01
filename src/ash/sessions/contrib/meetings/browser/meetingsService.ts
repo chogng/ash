@@ -410,7 +410,7 @@ export class MeetingsService extends Disposable implements IMeetingsService {
 		await this.commands.executeCommand('sessions.discussions.showSpace');
 	}
 
-	async openDictationSettings(): Promise<void> {
-		await this.commands.executeCommand('workbench.action.openSettings', 'dictation');
+	openSettings(): Promise<void> {
+		return this.commands.executeCommand('sessions.manage.meetings');
 	}
 }

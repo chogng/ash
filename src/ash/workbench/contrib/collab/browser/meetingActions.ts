@@ -10,7 +10,10 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { appendMeetingNotes, quotedText } from './meetingPublish.js';
 import { MeetingTasks, workspaceLabel, type MeetingWorkspace } from './meetingTasks.js';
 
-type Share = { title: string; text: string; version?: number; sections?: readonly { name: string; text: string; }[]; selected?: number; };
+type Share = { title: string; text: string; sections?: readonly { name: string; text: string; }[]; selected?: number; } & (
+	| { purpose: 'shareMinutes'; version: number; }
+	| { purpose: 'shareAnswer' | undefined; version?: never; }
+);
 type Draft = { claimId: string; text: string; target?: MeetingWorkspace; };
 
 export class MeetingActions extends Disposable {
@@ -28,6 +31,8 @@ export class MeetingActions extends Disposable {
 	private error = '';
 	private claims: readonly MeetingAssignment[] = [];
 	private enabled = false;
+	private questionsAllowed = true;
+	private sharingAllowed = true;
 	private version?: number;
 	private ai = false;
 	private title = '';
@@ -49,10 +54,25 @@ export class MeetingActions extends Disposable {
 		return this.enabled && (role === 'owner' || role === 'editor');
 	}
 
-	sync(page: MeetingPage): boolean {
+	sync(page: MeetingPage, permissions = page.permissions): boolean {
 		const enabled = page.readerId === this.ref.memberId;
 		const claims = page.assignments ?? [];
-		const changed = this.enabled !== enabled || JSON.stringify(claims) !== JSON.stringify(this.claims);
+		const questions = permissions?.questions !== false;
+		const sharing = permissions?.sharing !== false;
+		const changed = this.enabled !== enabled || this.questionsAllowed !== questions || this.sharingAllowed !== sharing
+			|| JSON.stringify(claims) !== JSON.stringify(this.claims);
+		this.questionsAllowed = questions;
+		this.sharingAllowed = sharing;
+		if (!questions) {
+			if (this.querying) this.working?.abort();
+			this.asking = false;
+			this.answer = undefined;
+			this.question = '';
+		}
+		if (this.share?.purpose && (!sharing || (!questions && this.share.purpose === 'shareAnswer'))) {
+			this.share = undefined;
+			this.revealShare = false;
+		}
 		if (this.enabled && !enabled) this.clear();
 		this.enabled = enabled;
 		this.claims = claims;
@@ -115,12 +135,16 @@ export class MeetingActions extends Disposable {
 		this.changed();
 	}
 
-	private async authorize(signal: AbortSignal, version?: number): Promise<void> {
+	private async authorize(signal: AbortSignal, draft: Share): Promise<void> {
 		const { serverUrl, spaceId, channelId, meetingId, memberId } = this.ref;
-		const page = await this.calls.meetingHistory!({ serverUrl, spaceId, channelId, meetingId, after: 0, before: 0 });
+		// Private follow-up task results use ordinary channel editing access.
+		const { purpose, version } = draft;
+		const page = await this.calls.meetingHistory!({ serverUrl, spaceId, channelId, meetingId, after: 0, before: 0, purpose });
 		signal.throwIfAborted();
 		const space = this.channels.space;
-		if (!this.canWrite || this.channels.error || space?.memberId !== memberId || space.id !== spaceId || space.serverUrl !== serverUrl ||
+		if (!this.canWrite || this.share !== draft || (purpose && page.permissions?.sharing === false) ||
+			(purpose === 'shareAnswer' && page.permissions?.questions === false) ||
+			this.channels.error || space?.memberId !== memberId || space.id !== spaceId || space.serverUrl !== serverUrl ||
 			page.readerId !== memberId || page.meetings[0]?.id !== meetingId || !page.meetings[0].canRead ||
 			(version !== undefined && page.minutes?.version !== version)) throw new Error('Meeting access changed');
 	}
@@ -153,11 +177,11 @@ export class MeetingActions extends Disposable {
 		}
 		field.disabled = !!this.working;
 		const save = this.button(panel, localize('meeting.publish', 'Append to channel notes'), () => {
-			if (!this.canWrite || !draft.text.trim()) return;
+			if (!this.canWrite || this.share !== draft || !draft.text.trim()) return;
 			const markdown = '## ' + quotedText(this.title) + ' · ' + quotedText(draft.title) + '\n\n' +
 				draft.text.split(/\r?\n/u).filter(line => line.trim()).map(line => '- ' + quotedText(line)).join('\n');
 			void this.run(localize('meeting.publishFailed', 'Could not confirm the update. Check channel notes and permissions before retrying.'), async signal => {
-				await appendMeetingNotes(this.services, this.ref, markdown, signal, () => this.authorize(signal, draft.version));
+				await appendMeetingNotes(this.services, this.ref, markdown, signal, () => this.authorize(signal, draft));
 				signal.throwIfAborted();
 				this.share = undefined;
 				this.status = localize('meeting.published', 'Added to channel notes.');
@@ -178,14 +202,14 @@ export class MeetingActions extends Disposable {
 		const doc = parent.ownerDocument;
 		const header = h(doc, 'div', { className: 'meeting-tools' });
 		parent.append(header);
-		if (ai && this.calls.askMeeting && segments.length) {
+		if (ai && this.questionsAllowed && this.calls.askMeeting && segments.length) {
 			this.button(header, this.asking ? localize('meeting.closeAsk', 'Close Q&A') : localize('meeting.ask', 'Ask about this meeting'), () => {
 				this.asking = !this.asking;
 				if (!this.asking) { this.answer = undefined; this.question = ''; }
 				this.changed();
 			});
 		}
-		if (this.canWrite && minutes) {
+		if (this.canWrite && this.sharingAllowed && minutes) {
 			this.button(header, localize('meeting.shareMinutes', 'Share minutes'), () => {
 				const labels = { summary: localize('meeting.summary', 'Summary'), decision: localize('meeting.decisions', 'Decisions'), action: localize('meeting.actions', 'Action items') };
 				const text = minutes.items.map(n => labels[n.kind] + ' · ' + n.text).join('\n');
@@ -194,7 +218,7 @@ export class MeetingActions extends Disposable {
 					const excerpt = minutes.items.filter(n => n.kind === kind).map(n => name + ' · ' + n.text).join('\n');
 					if (excerpt) sections.push({ name, text: excerpt });
 				}
-				this.preview({ title: localize('meeting.editor', 'Meeting notes'), version: minutes.version, text, sections });
+				this.preview({ purpose: 'shareMinutes', title: localize('meeting.editor', 'Meeting notes'), version: minutes.version, text, sections });
 			});
 		}
 		if (this.working) header.append(h(doc, 'span', { attributes: { role: 'status' } }, localize('meeting.working', 'Working…')));
@@ -232,8 +256,8 @@ export class MeetingActions extends Disposable {
 					panel.append(row);
 					cite(row, note);
 				}
-				if (this.canWrite && this.answer.length) this.button(panel, localize('meeting.shareAnswer', 'Share answer'), () => {
-					this.preview({ title: localize('meeting.answer', 'Answer'), text: this.answer!.map(n => n.text).join('\n') });
+				if (this.canWrite && this.sharingAllowed && this.answer.length) this.button(panel, localize('meeting.shareAnswer', 'Share answer'), () => {
+					this.preview({ purpose: 'shareAnswer', title: localize('meeting.answer', 'Answer'), text: this.answer!.map(n => n.text).join('\n') });
 				});
 			}
 		}
@@ -277,7 +301,7 @@ export class MeetingActions extends Disposable {
 			this.button(actions, localize('meeting.result', 'Review result'), () => void this.run(failure, async signal => {
 				const text = await this.tasks.result(id);
 				signal.throwIfAborted();
-				if (text) this.preview({ title: localize('meeting.taskResult', 'Task result'), text });
+				if (text) this.preview({ purpose: undefined, title: localize('meeting.taskResult', 'Task result'), text });
 				else this.status = localize('meeting.notReady', 'Open the task to review progress, approvals or later conversation. Only a single completed reply can be shared here.');
 			}));
 			return;

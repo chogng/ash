@@ -1,0 +1,30 @@
+.meeting-permissions,
+.meeting-permission-fields:not([hidden]) {
+	display: flex;
+	flex-direction: column;
+	gap: var(--ash-spacing-size120);
+	min-width: 0;
+}
+
+.meeting-permissions h3,
+.meeting-permissions p {
+	margin: 0;
+}
+
+.meeting-permissions h3 {
+	font-size: var(--ash-fontSize-heading3);
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.meeting-permissions p {
+	color: var(--ash-description-foreground);
+	line-height: 1.5;
+}
+
+.meeting-permission-fields .ash-switch {
+	padding-block: var(--ash-spacing-size60);
+}
+
+.ash-call details > .meeting-permissions {
+	margin-block-start: var(--ash-spacing-size120);
+}

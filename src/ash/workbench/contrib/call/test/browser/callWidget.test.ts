@@ -5,6 +5,7 @@ import { JSDOM } from 'jsdom';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { URI } from '../../../../../base/common/uri.js';
 import type { CallDocument, CallState, ICallService } from '../../../../../platform/call/common/callService.js';
+import type { IQuickInputService, IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
 import { resetNlsResolver, setNlsMessages } from '../../../../../nls.js';
 import type { IEditorPane, IResourceEditorInput } from '../../../../common/editor.js';
 import { DocumentTypes } from '../../../../services/documentEditor/common/documentTypes.js';
@@ -16,7 +17,7 @@ import { CallWidget } from '../../browser/callWidget.js';
 
 const shared: CallDocument = { serverUrl: 'https://documents.example', roomId: 'document-1', schemaId: 'arkdown-markdown-v1', contentType: 'application/test-document', title: 'Shared notes' };
 
-function fixture(meeting?: ICallService['meeting']) {
+function fixture(meeting?: ICallService['meeting'], pick = (items: readonly IQuickPickItem[]) => items[0]) {
 	const browser = new JSDOM('<!doctype html><body></body>', { pretendToBeVisual: true });
 	const descriptors = new Map<string, PropertyDescriptor | undefined>();
 	for (const name of ['window', 'document', 'HTMLElement', 'Element', 'Node']) {
@@ -56,7 +57,7 @@ function fixture(meeting?: ICallService['meeting']) {
 	const registration = DocumentTypes.registerTypes();
 	registration.replace([{ id: 'test', contentType: shared.contentType, extensions: ['.ashdoc'] }]);
 	const configuration = new TestConfigurationService();
-	const view = new CallWidget(browser.window.document.body, undefined, calls, configuration, editors);
+	const view = new CallWidget(browser.window.document.body, undefined, calls, configuration, editors, { pick: async (items: readonly IQuickPickItem[]) => pick(items) } as IQuickInputService);
 	return {
 		browser, view, linked, joined, opened, originalCopy, calls,
 		disconnected() { state = { ...state, connection: 'ended' }; changed.fire(); },
@@ -141,6 +142,45 @@ const meetingInfo = {
 	state: 'waiting' as const, confirmed: false, canManage: false, pending: 1, canRead: false, failure: false,
 };
 
+test('The host transfers by member ID and the room owner can reclaim without automatically resuming', async () => {
+	const changes: unknown[] = [];
+	const candidate = { name: 'Alex', id: 'second-alex', role: 'editor' as const };
+	let hostId = 'owner';
+	let revision = 0;
+	let received!: () => void;
+	const ready = new Promise<void>(resolve => { received = resolve; });
+	const test = fixture(async action => {
+		received();
+		if (action.type === 'transferHost' || action.type === 'takeOver') {
+			changes.push(action);
+			hostId = action.type === 'transferHost' ? action.memberId : 'owner';
+			revision++;
+		}
+		return {
+			meetings: [{ ...meetingInfo, hostId, hostRevision: revision, confirmed: true, canRead: true, canManage: hostId === 'owner', state: 'paused' }],
+			hostCandidates: action.type === 'hostCandidates' ? [candidate] : undefined,
+			segments: [], hasMore: false,
+		};
+	}, items => {
+		assert.equal(items[0].description, candidate.id);
+		return items[0];
+	});
+	try {
+		await ready;
+		await settled();
+		button(test.view, 'Transfer host').click();
+		await settled();
+		assert.doesNotMatch(test.view.element.textContent!, /Stop transcription|Transfer host/);
+		button(test.view, 'Take over as host').click();
+		await settled();
+		assert.equal(button(test.view, 'Resume').disabled, false);
+		assert.deepEqual(changes, [
+			{ type: 'transferHost', meetingId: 'first', memberId: 'second-alex', hostRevision: 0 },
+			{ type: 'takeOver', meetingId: 'first', hostRevision: 1 },
+		]);
+	} finally { test.dispose(); }
+});
+
 test('Meeting confirmation is explicit and a late response cannot revive a transcript after leave', async () => {
 	const actions: unknown[] = [];
 	let release!: () => void;
@@ -200,6 +240,7 @@ test('Meeting host explicitly confirms before starting and can stop without endi
 		received();
 		if (action.type === 'start') assert.equal(action.title, 'Roadmap');
 		return {
+			permissions: { revision: 0, transcription: true, minutes: true, questions: true, sharing: true },
 			meetings: action.type === 'start' ? [{ ...meetingInfo, title: action.title, canManage: true, confirmed: true, canRead: true }] : [],
 			hasMore: false, segments: [],
 		};
@@ -207,6 +248,9 @@ test('Meeting host explicitly confirms before starting and can stop without endi
 	try {
 		await ready;
 		await settled();
+		assert.equal(test.view.element.querySelector('details > summary')?.textContent, '房间设置');
+		assert.equal(test.view.element.querySelector('.meeting-permissions h3')?.textContent, '会议权限');
+		assert.equal(test.view.element.querySelectorAll('.meeting-permission-fields [role="switch"]:checked').length, 4);
 		button(test.view, messages['meeting.start']).click();
 		assert.ok(test.view.element.textContent?.includes(messages['meeting.notice']));
 		assert.deepEqual(actions, ['read']);
@@ -221,4 +265,52 @@ test('Meeting host explicitly confirms before starting and can stop without endi
 		assert.equal(test.calls.state?.connection, 'connected');
 		assert.equal(button(test.view, messages['meeting.start']).disabled, false);
 	} finally { test.dispose(); resetNlsResolver(); }
+});
+
+test('Only the room owner can change meeting permissions and a stale save reloads the authoritative switches', async () => {
+	const changes: unknown[] = [];
+	let read!: () => void;
+	const ready = new Promise<void>(resolve => { read = resolve; });
+	let refresh!: () => void;
+	const refreshed = new Promise<void>(resolve => { refresh = resolve; });
+	let permissions = { revision: 2, transcription: false, minutes: true, questions: true, sharing: true };
+	const test = fixture(async action => {
+		if (action.type === 'setPermission') {
+			changes.push(action);
+			if (changes.length === 1) {
+				permissions = { ...permissions, revision: 3, questions: false };
+				throw new Error('Conflict');
+			}
+			permissions = { ...permissions, revision: 4, [action.permission]: action.enabled };
+		} else if (changes.length) refresh();
+		else read();
+		return {
+			permissions, segments: [], hasMore: false,
+			meetings: [{ ...meetingInfo, confirmed: true, canRead: true, canManage: true, state: 'paused' }],
+		};
+	});
+	try {
+		await ready;
+		await settled();
+		const settings = test.view.element.querySelector('details')!;
+		settings.open = true;
+		const fields = settings.querySelectorAll<HTMLInputElement>('[role=switch]');
+		assert.equal(fields.length, 4);
+		assert.equal(fields[0].checked, false);
+		assert.doesNotMatch(test.view.element.textContent!, /Resume/);
+		fields[1].click();
+		await refreshed;
+		await settled();
+		assert.equal(fields[1].checked, true);
+		assert.equal(fields[2].checked, false);
+		assert.match(settings.textContent!, /Could not save/);
+		fields[1].click();
+		await settled();
+		assert.equal(fields[1].checked, false);
+		assert.deepEqual(changes, [2, 3].map(expectedRevision => ({ type: 'setPermission', permission: 'minutes', enabled: false, expectedRevision })));
+		test.setOwner(false);
+		assert.ok(settings.hidden && !settings.open);
+		assert.ok(fields[0].disabled);
+		assert.equal(button(test.view, 'Stop transcription').disabled, false);
+	} finally { test.dispose(); }
 });

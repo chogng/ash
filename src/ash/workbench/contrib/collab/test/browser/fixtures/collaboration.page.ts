@@ -171,6 +171,7 @@ function meetingFixture(): Pick<ICallService, 'meetingHistory' | 'summarizeMeeti
 	}));
 	let attempts = 0;
 	const live = parameters.has('live');
+	const isHost = !parameters.has('formerHost');
 	return {
 		askMeeting: async ({ question, fromSequence, throughSequence }, signal) => {
 			operations.push(['ask', question, fromSequence, throughSequence].join('/'));
@@ -185,12 +186,16 @@ function meetingFixture(): Pick<ICallService, 'meetingHistory' | 'summarizeMeeti
 			if (change === 'start' && loseReply) { loseReply = false; throw new Error('Reply lost'); }
 			return assignments;
 		},
-		meetingHistory: async ({ after }) => {
+		meetingHistory: async ({ after, purpose }) => {
+			if (purpose) operations.push('authorize/' + purpose);
+			if (purpose && parameters.has('revokeShare')) parameters.set('noSharing', '');
 			if (live && after === 51) segments.push({ ...segments[0], sequence: 52, startMs: 500, text: 'Late recognition' });
 			return {
+				permissions: { revision: 1, transcription: true, minutes: !parameters.has('noMinutes'),
+					questions: !parameters.has('noQuestions'), sharing: !parameters.has('noSharing') },
 				assignments, readerId: 'owner',
-				meetings: [{ id: 'meeting', ordinal: 1, title: 'Launch review', host: 'Lance', startedAt: 1700000000000, endedAt: live ? 0 : 1700000090000,
-					state: live ? 'recording' : 'ended', confirmed: true, canManage: true, canRead: true, failure: false, pending: 0 }],
+				meetings: [{ id: 'meeting', ordinal: 1, title: 'Launch review', host: isHost ? 'Lance' : 'Alice', hostId: isHost ? 'owner' : 'guest', hostRevision: 1, startedAt: 1700000000000, endedAt: live ? 0 : 1700000090000,
+					state: live ? 'recording' : 'ended', confirmed: true, canManage: isHost, canRead: true, failure: false, pending: 0 }],
 				segments: segments.filter(s => s.sequence > after).slice(0, 40), hasMore: !after,
 				gaps: [{ startMs: 3000, endMs: 4000 }], minutes: after || live ? undefined : minutes,
 			};

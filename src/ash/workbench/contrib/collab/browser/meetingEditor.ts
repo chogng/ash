@@ -4,9 +4,9 @@ import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
-import { ICallService, type MeetingGap, type MeetingInfo, type MeetingMinutes, type MeetingNote, type MeetingSegment } from '../../../../platform/call/common/callService.js';
+import { ICallService, isMeetingHost, type MeetingGap, type MeetingInfo, type MeetingMinutes, type MeetingNote, type MeetingReference, type MeetingSegment } from '../../../../platform/call/common/callService.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
-import { IChannelService, type ChannelReference } from '../../../../platform/collab/common/channelService.js';
+import { IChannelService } from '../../../../platform/collab/common/channelService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { MeetingActions } from './meetingActions.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -15,14 +15,10 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
 import type { IResourceEditorInput } from '../../../common/editor.js';
+import { meetingChannelRole, meetingMinutesOptions } from '../../call/common/meetingMinutes.js';
 import { meetingStateLabel, transcriptScroll } from '../../call/browser/meetingWidget.js';
 import { MEETING_EDITOR_ID, MEETING_SCHEME } from '../common/collab.js';
 import './media/meeting.css';
-
-interface Reference extends ChannelReference {
-	readonly memberId: string;
-	readonly meetingId: string;
-}
 
 function isSegment(entry: MeetingSegment | MeetingGap): entry is MeetingSegment {
 	return 'sequence' in entry;
@@ -81,6 +77,7 @@ export class MeetingDocument extends Disposable {
 	private readonly doc: Document;
 	private info?: MeetingInfo;
 	private minutes?: MeetingMinutes;
+	private minutesAllowed = true;
 	private segments: MeetingSegment[] = [];
 	private gaps: readonly MeetingGap[] = [];
 	private operation?: AbortController;
@@ -99,19 +96,18 @@ export class MeetingDocument extends Disposable {
 		private readonly channels: IChannelService,
 		private readonly config: IConfigurationService,
 		services: IInstantiationService,
-		private readonly ref: Reference,
+		private readonly ref: MeetingReference,
 	) {
 		super();
 		this.doc = root.ownerDocument;
 		this.actions = this._register(new MeetingActions(services, ref, calls, channels, () => this.render(), () => this.load()));
-		const role = () => channels.space?.members.find(m => m.id === ref.memberId)?.role;
+		const role = () => meetingChannelRole(channels, ref);
 		let previousRole = role();
 		this._register(channels.watch());
 		this._register(channels.onDidChange(() => {
 			if (!this.hasAccess()) this.revoke();
 			else if (!this.info && !this.loading) this.poll.schedule(0);
 			else if (this.info && previousRole !== role()) {
-				if (this.info.canManage && !this.isOwner()) this.cancel();
 				this.actions.clear();
 				void this.load();
 				this.render();
@@ -128,18 +124,11 @@ export class MeetingDocument extends Disposable {
 	}
 
 	private hasAccess(): boolean {
-		const space = this.channels.space;
-		return !this.isDisposed && !this.channels.error && space?.id === this.ref.spaceId && space.serverUrl === this.ref.serverUrl
-			&& space.memberId === this.ref.memberId && space.members.some(m => m.id === space.memberId)
-			&& space.channels.some(c => c.id === this.ref.channelId && (!c.memberIds || c.memberIds.includes(space.memberId)));
-	}
-
-	private isOwner(): boolean {
-		return !!this.channels.space?.members.some(m => m.id === this.ref.memberId && m.role === 'owner');
+		return !this.isDisposed && meetingChannelRole(this.channels, this.ref) !== undefined;
 	}
 
 	private canGenerate(): boolean {
-		return this.isOwner() && !!this.info?.canManage && this.info.state === 'ended' && this.segments.length > 0 && this.calls.canStart !== false
+		return this.minutesAllowed && this.hasAccess() && !!this.info?.canRead && isMeetingHost(this.info, this.ref.memberId) && this.info.state === 'ended' && this.segments.length > 0 && this.calls.canStart !== false
 			&& !!this.calls.summarizeMeeting && !this.config.getValue<boolean>(ChatAIDisabledSettingId);
 	}
 
@@ -201,11 +190,13 @@ export class MeetingDocument extends Disposable {
 				if (!this.hasAccess() || (page.readerId && page.readerId !== this.ref.memberId) || page.meetings[0]?.id !== meetingId || !page.meetings[0].canRead) { this.revoke(); return; }
 				if (page.hasMore && (page.segments.at(-1)?.sequence ?? 0) <= cursor) throw new Error('Invalid meeting cursor');
 			}
-			const changed = this.actions.sync(first) || !!added.length || this.info?.state !== info.state || this.info.canManage !== info.canManage
+			const minutesAllowed = page.permissions?.minutes !== false;
+			const changed = this.actions.sync(first, page.permissions) || this.minutesAllowed !== minutesAllowed || !!added.length || this.info?.state !== info.state || this.info.canManage !== info.canManage
 				|| this.info.pending !== info.pending || this.info.host !== info.host || this.info.failure !== info.failure
 				|| this.minutes?.version !== first.minutes?.version || JSON.stringify(first.gaps ?? []) !== JSON.stringify(this.gaps);
 			this.info = info;
 			this.segments.push(...added);
+			this.minutesAllowed = minutesAllowed;
 			this.minutes = first.minutes;
 			this.gaps = first.gaps ?? [];
 			if (!this.canGenerate()) this.cancel();
@@ -227,6 +218,7 @@ export class MeetingDocument extends Disposable {
 		try {
 			const minutes = await this.calls.summarizeMeeting({
 				serverUrl, spaceId, channelId, meetingId, expectedVersion: this.minutes?.version ?? 0,
+				options: meetingMinutesOptions(this.config),
 				fromSequence: this.from, throughSequence: this.through,
 			}, controller.signal);
 			if (!this.hasAccess() || this.operation !== controller) return;
@@ -339,6 +331,9 @@ export class MeetingDocument extends Disposable {
 				? localize('meeting.noNotes', 'No minutes have been saved.')
 				: localize('meeting.after', 'Minutes are available after transcription ends.')));
 		}
+		if (!this.minutesAllowed && isMeetingHost(info, this.ref.memberId)) {
+			notes.append(h(doc, 'p', { className: 'meeting-meta' }, localize('meeting.minutesDisabled', 'The room owner has disabled AI minutes.')));
+		}
 		if (this.canGenerate()) {
 			const controls = h(doc, 'div', { className: 'meeting-generation' });
 			notes.append(controls);
@@ -358,8 +353,8 @@ export class MeetingDocument extends Disposable {
 		if (minutes) {
 			for (const [kind, title] of [['summary', localize('meeting.summary', 'Summary')], ['decision', localize('meeting.decisions', 'Decisions')], ['action', localize('meeting.actions', 'Action items')]] as const) {
 				const items = minutes.items.filter(note => note.kind === kind);
+				if (!items.length) continue;
 				notes.append(h(doc, 'h3', {}, title));
-				if (!items.length) notes.append(h(doc, 'p', { className: 'meeting-meta' }, localize('meeting.none', 'None recorded.')));
 				for (const item of items) {
 					const row = h(doc, 'div', { className: 'meeting-note' }, h(doc, 'p', {}, item.text));
 					notes.append(row);

@@ -4,6 +4,7 @@ import { ScreenVideo } from '../../../../platform/call/browser/screenVideo.js';
 import { ICallService, type CallDocument, type ScreenFrame, type ScreenSource } from '../../../../platform/call/common/callService.js';
 import { Disposable, DisposableMap, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import type { IProgressIndicator } from '../../../../platform/progress/common/progress.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { DocumentTypes, isCollabEditor } from '../../../services/documentEditor/common/documentTypes.js';
@@ -12,6 +13,7 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { MeetingWidget } from './meetingWidget.js';
+import { roomSettingsTitle } from './meetingPermissions.js';
 import './media/call.css';
 
 export const CallsFocusedContext = new RawContextKey<boolean>('callsFocused', false);
@@ -22,6 +24,7 @@ export class CallWidget extends Disposable {
 	private readonly statusDomNode: HTMLDivElement;
 	private readonly actionsDomNode: HTMLDivElement;
 	private readonly formDomNode: HTMLFormElement;
+	private readonly roomSettings: HTMLDetailsElement;
 	private readonly modeDomNode: HTMLSelectElement;
 	private readonly urlDomNode: HTMLInputElement;
 	private readonly credentialDomNode: HTMLInputElement;
@@ -44,6 +47,7 @@ export class CallWidget extends Disposable {
 		@ICallService private readonly calls: ICallService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IEditorService private readonly editors: IEditorService,
+		@IQuickInputService quickInput: IQuickInputService,
 	) {
 		super();
 		const document = container.ownerDocument;
@@ -154,7 +158,9 @@ export class CallWidget extends Disposable {
 		this.participantsDomNode.setAttribute('aria-label', localize('call.people', 'People in this call'));
 		this.documentsDomNode = h(document, 'ul');
 		this.documentsDomNode.setAttribute('aria-label', localize({ bundle: 'ash.workbench', key: 'call.document.list' }, 'Documents shared in this call'));
-		this.element.append(this.statusDomNode, this.formDomNode, actions, this._register(new MeetingWidget(document, calls)).element, this.documentsDomNode, this.sourcePickerDomNode, this.screenStatusDomNode, this.screensDomNode, this.invitationDomNode, this.participantsDomNode);
+		const meeting = this._register(new MeetingWidget(document, calls, quickInput));
+		this.roomSettings = h(document, 'details', {}, h(document, 'summary', {}, roomSettingsTitle()), meeting.roomSettings.element);
+		this.element.append(this.statusDomNode, this.formDomNode, actions, this.roomSettings, meeting.element, this.documentsDomNode, this.sourcePickerDomNode, this.screenStatusDomNode, this.screensDomNode, this.invitationDomNode, this.participantsDomNode);
 		this._register(calls.onDidChange(() => this.render()));
 		this._register(calls.onDidChangeScreens(() => this.renderScreens()));
 		this.render();
@@ -227,6 +233,8 @@ export class CallWidget extends Disposable {
 		this.urlDomNode.parentElement!.hidden = local;
 		this.credentialDomNode.parentElement!.hidden = local;
 		this.formDomNode.hidden = active;
+		this.roomSettings.hidden = !(state?.connection === 'connected' && state.channelId && state.canManage && this.calls.meeting);
+		if (this.roomSettings.hidden) this.roomSettings.open = false;
 		this.actionsDomNode.hidden = !active;
 		this.buttons.get('start')!.textContent = this.modeDomNode.value === 'invitation' ? localize('call.join', 'Join call') : localize('call.create', 'Create call');
 		if (state?.error && (state.connection === 'connected' || state.connection === 'reconnecting')) {

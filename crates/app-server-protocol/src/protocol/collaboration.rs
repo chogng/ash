@@ -30,6 +30,9 @@ pub use collaboration::RoomStatusParams;
 pub struct LocalMeetingSummaryParams {
     pub operation_id: String,
     pub expected_version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub options: Option<MeetingMinutesOptions>,
     pub segments: Vec<MeetingSegment>,
 }
 

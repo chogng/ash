@@ -3,15 +3,17 @@ import { AccessibleViewRegistry } from '../../../../platform/accessibility/brows
 import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
-import { Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
+import { ConfigurationScope, Extensions, type IConfigurationRegistry, type ISelectConfigurationSettingSchema } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
-import { ICallService } from '../../../../platform/call/common/callService.js';
+import { ICallService, type MeetingMinutesOptions } from '../../../../platform/call/common/callService.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../common/contributions.js';
 import { IViewsService } from '../../../services/views/common/viewsService.js';
 import { CHANNELS_VIEW_ID } from '../../collab/common/collab.js';
 import { CollabViewPane } from '../../collab/browser/collabViewPane.js';
+import { MeetingMinutesSettings, type MinutesGeneration } from '../common/meetingMinutes.js';
+import { registerChannelMinutesOnEnd } from './meetingMinutesOnEnd.js';
 import { CallsFocusedContext } from './callWidget.js';
 
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
@@ -24,10 +26,63 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 	},
 });
 
+function registerMinutesSetting<T extends string>(key: string, defaultValue: T, setting: ISelectConfigurationSettingSchema<T>): void {
+	const values = setting.options.map(option => option.value);
+	Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration<string>({
+		key, defaultValue, scope: ConfigurationScope.APPLICATION, setting,
+		schema: { type: 'string', enum: values },
+		parse(value) {
+			const match = values.find(option => option === value);
+			if (!match) throw new TypeError(localize('meetings.minutes.invalid', 'Choose an available option for {0}.', setting.title));
+			return match;
+		},
+	});
+}
+
+registerMinutesSetting<MinutesGeneration>(MeetingMinutesSettings.generation, 'ask', {
+	valueType: 'select',
+	get title() { return localize('meetings.minutes.generation', 'Generate minutes'); },
+	get description() { return localize('meetings.minutes.generationDescription', 'Automatic generation sends the full transcript to the configured model when the meeting ends. Shared minutes use the settings of the host at the end of the meeting.'); },
+	get options() {
+		return [
+			{ value: 'ask', label: localize('meetings.minutes.ask', 'Ask each time') },
+			{ value: 'automatic', label: localize('meetings.minutes.automatic', 'Automatically at the end') },
+			{ value: 'manual', label: localize('meetings.minutes.manual', 'Manually') },
+		] as const;
+	},
+});
+
+registerMinutesSetting<MeetingMinutesOptions['language']>(MeetingMinutesSettings.language, 'auto', {
+	valueType: 'select',
+	get title() { return localize('meetings.minutes.language', 'Minutes language'); },
+	get description() { return localize('meetings.minutes.languageDescription', 'The transcript stays in its original language.'); },
+	get options() {
+		return [
+			{ value: 'auto', label: localize('meetings.minutes.auto', 'Match the meeting') },
+			{ value: 'zh-CN', label: '简体中文' },
+			{ value: 'en', label: 'English' },
+		] as const;
+	},
+});
+
+registerMinutesSetting<MeetingMinutesOptions['template']>(MeetingMinutesSettings.template, 'standard', {
+	valueType: 'select',
+	get title() { return localize('meetings.minutes.template', 'Minutes template'); },
+	get description() { return localize('meetings.minutes.templateDescription', 'Standard minutes include a summary, decisions, and action items.'); },
+	get options() {
+		return [
+			{ value: 'standard', label: localize('meetings.minutes.standard', 'Standard') },
+			{ value: 'summary', label: localize('meetings.minutes.summary', 'Summary only') },
+			{ value: 'actions', label: localize('meetings.minutes.actions', 'Summary and action items') },
+		] as const;
+	},
+});
+
 export function registerCallActions(): void {
 	registerWorkbenchContribution('workbench.contrib.call', WorkbenchPhase.BlockStartup, accessor => {
 		const registrations = new DisposableStore();
 		if (!accessor.getOptional(ICallService)) { return registrations; }
+		registrations.add(registerChannelMinutesOnEnd(accessor));
 		for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 			registrations.add(AccessibleViewRegistry.register({
 				type, priority: 100, name: `calls${type}`,

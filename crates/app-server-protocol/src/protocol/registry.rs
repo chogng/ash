@@ -738,6 +738,12 @@ use crate::protocol::collaboration::MeetingInfo;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::collaboration::MeetingMinutes;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingMinutesLanguage;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingMinutesOptions;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingMinutesTemplate;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::collaboration::MeetingNote;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::collaboration::MeetingNoteKind;
@@ -745,6 +751,12 @@ use crate::protocol::collaboration::MeetingNoteKind;
 use crate::protocol::collaboration::MeetingPage;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::collaboration::MeetingParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingPermission;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingPermissions;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::MeetingPurpose;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::collaboration::MeetingQuestionParams;
 #[cfg(any(test, feature = "export"))]
@@ -7844,6 +7856,9 @@ typescript_bindings! {
     MeetingNoteKind,
     MeetingNote,
     MeetingMinutes,
+    MeetingMinutesLanguage,
+    MeetingMinutesOptions,
+    MeetingMinutesTemplate,
     MeetingSummaryParams,
     MeetingQuestionParams,
     LocalMeetingSummaryParams,
@@ -7858,6 +7873,9 @@ typescript_bindings! {
     MeetingHistoryParams,
     MeetingSegment,
     MeetingInfo,
+    MeetingPermission,
+    MeetingPermissions,
+    MeetingPurpose,
     MeetingPage,
     ChannelMessagesParams,
     ChannelMessageAction,

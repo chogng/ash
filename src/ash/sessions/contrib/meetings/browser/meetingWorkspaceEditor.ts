@@ -20,7 +20,6 @@ import { IClipboardService } from '../../../../platform/clipboard/common/clipboa
 import { IChannelService, type ChannelMessage, type ChannelRole } from '../../../../platform/collab/common/channelService.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
@@ -31,6 +30,7 @@ import { IThemeService } from '../../../../platform/theme/common/themeService.js
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { MoveEditorToNewWindowCommandId } from '../../../../workbench/browser/parts/editor/editorActions.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
+import { roomSettingsTitle } from '../../../../workbench/contrib/call/browser/meetingPermissions.js';
 import { MeetingWidget, transcriptScroll } from '../../../../workbench/contrib/call/browser/meetingWidget.js';
 import { MeetingDocument } from '../../../../workbench/contrib/collab/browser/meetingEditor.js';
 import { MeetingTasks, workspaceLabel, type MeetingWorkspace } from '../../../../workbench/contrib/collab/browser/meetingTasks.js';
@@ -45,15 +45,16 @@ import {
 	localMeetingReference,
 	MEETING_WORKSPACE_EDITOR_ID,
 	MEETING_WORKSPACE_SCHEME,
+	meetingSettingsTitle,
 	type LocalMeeting,
 	type SelectedMeeting,
 } from './meetings.js';
 import { MeetingRoomActions } from './meetingRoomActions.js';
-import { meetingsFocusedContext } from './meetingsView.js';
+import { bindMeetingsAccessibility } from './meetingsView.js';
 import './media/meetingWorkspace.css';
 
 type SideTab = 'transcript' | 'ask' | 'details';
-type CallDrawer = 'participants' | 'chat' | 'transcript';
+type CallDrawer = 'participants' | 'chat' | 'transcript' | 'settings';
 
 interface TaskDraft {
 	readonly claimId: string;
@@ -96,7 +97,6 @@ export class MeetingWorkspaceEditor extends EditorPane {
 		@IMeetingsService private readonly meetings: IMeetingsService,
 		@ILocalMeetingsService private readonly localMeetings: ILocalMeetingsService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
-		@IContextKeyService private readonly contexts: IContextKeyService,
 		@ICommandService private readonly commands: ICommandService,
 		@IThemeService theme: IThemeService,
 		@IStorageService storage: IStorageService,
@@ -110,8 +110,7 @@ export class MeetingWorkspaceEditor extends EditorPane {
 			attributes: { 'aria-label': localize('meetings.workspace', 'Meeting Workspace') },
 			properties: { tabIndex: -1 },
 		});
-		const scoped = this._register(this.contexts.createScoped(this.root));
-		scoped.createKey(meetingsFocusedContext, true);
+		this._register(this.instantiation.invokeFunction(bindMeetingsAccessibility, this.root));
 		parent.append(this.root);
 		super.create(this.root);
 		this._register(toDisposable(() => this.root.remove()));
@@ -540,8 +539,8 @@ class LocalMeetingWorkspace extends Disposable {
 		const secondary: IAction[] = [
 			createMeetingAction('copy-markdown', localize('meetings.copyMarkdown', 'Copy Markdown'), Lxicon.copy,
 				() => this.safeRun(() => this.exportMarkdown(meeting))),
-			createMeetingAction('dictation-settings', localize('meetings.openDictationSettings', 'Dictation Settings'), Lxicon.settings,
-				() => this.safeRun(() => this.meetings.openDictationSettings())),
+			createMeetingAction('settings', meetingSettingsTitle.value, Lxicon.settings,
+				() => this.safeRun(() => this.meetings.openSettings())),
 		];
 
 		const trailing: IAction[] = canEnd
@@ -558,7 +557,7 @@ class LocalMeetingWorkspace extends Disposable {
 		if (recordingError) {
 			const alertBox = h(doc, 'div', { className: 'ash-meeting-callout error', attributes: { role: 'alert' } },
 				h(doc, 'p', {}, recordingError));
-			this.button(alertBox, localize('meetings.openDictationSettings', 'Dictation Settings'), () => this.meetings.openDictationSettings(), { presentation: 'secondary' });
+			this.button(alertBox, localize('meetings.settings.openVoice', 'Open voice settings'), () => this.commands.executeCommand<void>('sessions.manage.dictation'), { presentation: 'secondary' });
 			parent.append(alertBox);
 		}
 
@@ -610,11 +609,8 @@ class LocalMeetingWorkspace extends Disposable {
 				['action', localize('meeting.actions', 'Action items')],
 			] as const) {
 				const items = meeting.minutes.items.filter(n => n.kind === kind);
+				if (!items.length) continue;
 				minutesSection.append(h(doc, 'h3', {}, heading));
-				if (!items.length) {
-					minutesSection.append(h(doc, 'p', { className: 'ash-meeting-meta' }, localize('meeting.none', 'None recorded.')));
-					continue;
-				}
 				for (const item of items) {
 					const noteIndex = meeting.minutes.items.indexOf(item);
 					const row = h(doc, 'div', { className: kind === 'action' ? 'ash-meeting-note action-card' : 'ash-meeting-note' },
@@ -1022,7 +1018,7 @@ class LocalMeetingWorkspace extends Disposable {
 			[localize('meetings.detail.segments', 'Transcript statements'), String(meeting.segments.length)],
 			[localize('meetings.detail.transcription', 'Microphone transcription'), this.localMeetings.canRecordAudio
 				? localize('meetings.detail.ready', 'Ready')
-				: localize('meetings.detail.needsSetup', 'Requires dictation setup')],
+				: localize('meetings.detail.needsSetup', 'Requires transcription setup')],
 		];
 		const dl = h(doc, 'dl', { className: 'ash-meeting-dl' });
 		for (const [term, value] of rows) {
@@ -1033,7 +1029,7 @@ class LocalMeetingWorkspace extends Disposable {
 		if (this.meetings.canCall || this.meetings.canManageSpace) {
 			this.button(actions, localize('meetings.invite', 'Invite'), () => this.roomActions.promptInviteFromMeeting(), { presentation: 'secondary', icon: Lxicon.collab });
 		}
-		this.button(actions, localize('meetings.openDictationSettings', 'Dictation Settings'), () => this.meetings.openDictationSettings(), { presentation: 'secondary' });
+		this.button(actions, meetingSettingsTitle.value, () => this.meetings.openSettings(), { presentation: 'secondary' });
 		this.button(actions, localize('meetings.copyMarkdown', 'Copy Markdown'), () => this.exportMarkdown(meeting), { presentation: 'secondary', icon: Lxicon.copy });
 		details.append(actions);
 		parent.append(details);
@@ -1317,7 +1313,7 @@ class LiveCallWorkspace extends Disposable {
 		this.drawerBody = h(doc, 'div', { className: 'ash-meeting-call-drawer-body' });
 		this.transcriptHost = h(doc, 'div', { className: 'ash-meeting-call-transcript-host', properties: { hidden: true } });
 		if (this.calls?.meeting) {
-			this.transcriptWidget = this._register(new MeetingWidget(doc, this.calls));
+			this.transcriptWidget = this._register(new MeetingWidget(doc, this.calls, this.quickInput));
 			this.transcriptHost.append(this.transcriptWidget.element);
 		}
 		this.drawer.append(drawerHead, this.drawerBody, this.transcriptHost);
@@ -1480,6 +1476,9 @@ class LiveCallWorkspace extends Disposable {
 			this.activeDrawer = undefined;
 		}
 		if (this.activeDrawer === 'transcript' && !(state?.channelId && this.calls?.meeting)) {
+			this.activeDrawer = undefined;
+		}
+		if (this.activeDrawer === 'settings' && !(state?.channelId && state.canManage && state.connection === 'connected')) {
 			this.activeDrawer = undefined;
 		}
 		if (this.activeDrawer !== this.renderedDrawer || this.activeDrawer === 'participants') {
@@ -1661,7 +1660,11 @@ class LiveCallWorkspace extends Disposable {
 		}
 		this.transcriptHost.hidden = true;
 		this.drawerBody.hidden = false;
-		if (drawer === 'participants') {
+		if (drawer === 'settings' && this.transcriptWidget) {
+			this.chatPoll.cancel();
+			this.drawerTitle.textContent = roomSettingsTitle();
+			this.drawerBody.append(this.transcriptWidget.roomSettings.element);
+		} else if (drawer === 'participants') {
 			this.chatPoll.cancel();
 			this.drawerTitle.textContent = localize('meetings.participants', 'Participants');
 			this.renderParticipantsDrawer();
@@ -1947,6 +1950,13 @@ class LiveCallWorkspace extends Disposable {
 		));
 
 		const secondary: IAction[] = [];
+		if (state.canManage && state.channelId && this.transcriptWidget) {
+			secondary.push(createMeetingAction(
+				'room-settings', roomSettingsTitle(), Lxicon.settings,
+				() => this.toggleDrawer('settings'),
+				{ enabled: connected && !this.busy },
+			));
+		}
 		if (state.canManage) {
 			secondary.push(createMeetingAction(
 				'link-document',

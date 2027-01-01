@@ -1,6 +1,6 @@
 import { Emitter } from '../../../../base/common/event.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
-import { isCancellationError } from '../../../../base/common/errors.js';
+import { canceled, isCancellationError } from '../../../../base/common/errors.js';
 import { combinedDisposable, Disposable, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { observableValue } from '../../../../base/common/observable.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
@@ -10,6 +10,7 @@ import { ICallService, type MeetingAssignment, type MeetingGap, type MeetingMinu
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
+import { meetingMinutesOptions } from '../../../../workbench/contrib/call/common/meetingMinutes.js';
 import { ChatSpeechToTextState, IChatSpeechToTextService } from '../../../../workbench/contrib/chat/browser/speechToText/chatSpeechToTextService.js';
 import { parseTranscriptLines, type ILocalMeetingsService, type LocalMeeting } from './meetings.js';
 
@@ -83,6 +84,8 @@ export class LocalMeetingsService extends Disposable implements ILocalMeetingsSe
 	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
+	private readonly ended = this._register(new Emitter<LocalMeeting>());
+	readonly onDidEndMeeting = this.ended.event;
 	readonly meetings = observableValue<readonly LocalMeeting[]>(this, []);
 	readonly activeRecordingId = observableValue<string | undefined>(this, undefined);
 	readonly liveTranscript = observableValue<string>(this, '');
@@ -246,7 +249,7 @@ export class LocalMeetingsService extends Disposable implements ILocalMeetingsSe
 			return;
 		}
 		if (!this.speech.isConfigured) {
-			this.recordingError.set(localize('meetings.local.modelRequired', 'Configure a local or cloud dictation model in Settings → Dictation to record live microphone audio. You can still add transcript lines manually.'), undefined);
+			this.recordingError.set(localize('meetings.local.modelRequired', 'Microphone recording requires a transcription model in Settings → Voice. Transcript lines can still be added manually.'), undefined);
 			return;
 		}
 		const now = Date.now();
@@ -311,19 +314,20 @@ export class LocalMeetingsService extends Disposable implements ILocalMeetingsSe
 
 	async stopRecording(id: string): Promise<void> {
 		const meeting = this.get(id);
-		if (!meeting) return;
+		if (!meeting || meeting.state === 'ended') return;
 		if (this.capture?.meetingId === id) {
 			await this.stopCaptureAndFlush(this.capture, 'ended');
 			return;
 		}
 		const now = Date.now();
-		this.update(id, current => {
+		const ended = this.update(id, current => {
 			const elapsed = Math.max(current.segments.at(-1)?.endMs ?? 0, Math.max(0, now - current.startedAt));
 			const gaps = current.openGapStartMs !== undefined && elapsed > current.openGapStartMs
 				? [...current.gaps, { startMs: current.openGapStartMs, endMs: elapsed }]
 				: current.gaps;
 			return { ...current, state: 'ended', endedAt: current.endedAt || now, openGapStartMs: undefined, gaps };
 		});
+		if (ended) this.ended.fire(ended);
 	}
 
 	private attachSpeechListeners(capture: ActiveCapture): void {
@@ -427,7 +431,7 @@ export class LocalMeetingsService extends Disposable implements ILocalMeetingsSe
 		}
 		const now = Date.now();
 		const elapsed = capture.baseElapsedMs + Math.max(0, now - capture.startedWallMs);
-		this.update(capture.meetingId, current => {
+		const meeting = this.update(capture.meetingId, current => {
 			if (nextState === 'ended') {
 				return { ...current, state: 'ended', endedAt: now, openGapStartMs: undefined };
 			}
@@ -436,6 +440,7 @@ export class LocalMeetingsService extends Disposable implements ILocalMeetingsSe
 			}
 			return { ...current, state: 'paused', openGapStartMs: elapsed };
 		});
+		if (meeting?.state === 'ended') this.ended.fire(meeting);
 	}
 
 	async generateMinutes(id: string, fromSequence: number, throughSequence: number, signal: AbortSignal): Promise<MeetingMinutes> {
@@ -450,9 +455,12 @@ export class LocalMeetingsService extends Disposable implements ILocalMeetingsSe
 		}
 		const minutes = await this.calls.summarizeLocalMeeting({
 			expectedVersion: meeting.minutes?.version ?? 0,
+			options: meetingMinutesOptions(this.configuration),
 			segments: selected,
 		}, signal);
 		signal.throwIfAborted();
+		const latest = this.get(id);
+		if (!latest || latest.minutes?.version !== meeting.minutes?.version) throw canceled();
 		this.update(id, current => ({ ...current, minutes }));
 		return minutes;
 	}

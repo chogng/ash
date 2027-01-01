@@ -18,6 +18,8 @@ import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { EditorInputCapabilities } from '../../../../workbench/common/editor.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
+import { DictationConfiguration } from '../../../../workbench/contrib/chat/common/constants.js';
+import { registerSettingsSection } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
 import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ActiveMeetingContext, MeetingsPageContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
@@ -26,6 +28,7 @@ import type { SearchResult } from '../../search/browser/searchModel.js';
 import { ISessionsSearchService } from '../../search/browser/searchService.js';
 import { ActiveMeetingActionViewItem } from './activeMeetingBar.js';
 import { LocalMeetingsService } from './localMeetingsService.js';
+import { registerLocalMinutesOnEnd } from './meetingMinutesOnEnd.js';
 import {
 	ILocalMeetingsService,
 	IMeetingsService,
@@ -152,6 +155,7 @@ registerWorkbenchContribution('sessions.contrib.meetings', WorkbenchPhase.BlockR
 		OPEN_ACTIVE_MEETING_COMMAND,
 		(action, options, instantiation) => instantiation.createInstance(ActiveMeetingActionViewItem, action, options),
 	));
+	store.add(registerLocalMinutesOnEnd(accessor));
 	const meetings = accessor.get(IMeetingsService);
 	const results = meetings.entries.map<readonly SearchResult[]>(entries => entries.map(entry => ({
 		id: `meeting:${entry.key}`,
@@ -181,9 +185,30 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 	},
 	setting: {
 		valueType: 'boolean',
-		title: localize('sessions.meetings.verbosityTitle', 'Meetings Accessibility Help'),
-		description: localize('sessions.meetings.verbosityDescription', 'Announce how to open accessibility help when Meetings receives focus.'),
+		get title() { return localize('sessions.meetings.verbosityTitle', 'Accessibility help'); },
+		get description() { return localize('sessions.meetings.verbosityDescription', 'Announce how to open accessibility help when Meetings receives focus.'); },
 	},
+});
+
+registerSettingsSection({
+	id: 'meetings.transcription', categoryId: 'meetings', host: 'sessions', order: -1,
+	accessibleViewProviderId: AccessibleViewProviderId.SessionsSettings,
+	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.SessionsSettings,
+	createForm: (_instantiation, { requestItemReveal }) => ({
+		categoryId: 'meetings', itemId: 'meetings.transcription', presentation: 'row',
+		get groupTitle() { return meetingsTitle.value; },
+		get title() { return localize('meetings.settings.transcription', 'Local meeting transcription'); },
+		get description() { return localize('meetings.settings.transcriptionDescription', 'Voice settings control the microphone, language, and transcription model.'); },
+		get help() { return this.description; },
+		fields: [{
+			id: 'voice', kind: 'action', enabled: true,
+			get label() { return localize('meetings.settings.openVoice', 'Open voice settings'); },
+			run: async () => requestItemReveal?.({
+				sectionId: 'dictation', itemId: DictationConfiguration.backend,
+				unavailableMessage: localize('meetings.settings.transcriptionUnavailable', 'Transcription settings are unavailable.'),
+			}),
+		}],
+	}),
 });
 
 for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {

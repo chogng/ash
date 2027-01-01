@@ -12,8 +12,43 @@ fn sample(sequence: u64, start_ms: u64) -> MeetingSegment {
 }
 
 #[test]
+fn minutes_require_the_final_host_even_for_a_room_owner() {
+    use serde_json::json;
+    let purpose = Purpose::Minutes(serde_json::from_value(json!({
+        "serverUrl":"https://example.org","channelId":"channel","spaceId":"space",
+        "meetingId":"meeting","operationId":"op","expectedVersion":0,"fromSequence":1,"throughSequence":2
+    })).unwrap());
+    let mut page: MeetingPage = serde_json::from_value(json!({
+        "meetings":[{"id":"meeting","ordinal":1,"title":"Test","host":"Bo","hostId":"bo","hostRevision":1,
+            "startedAt":1,"endedAt":4000,"state":"ended","confirmed":true,
+            "canManage":true,"canRead":true,"pending":0,"failure":false}],
+        "readerId":"owner","segments":[],"hasMore":false
+    })).unwrap();
+    assert!(purpose.validate(&page, 0).is_err());
+    page.reader_id = Some("bo".into());
+    assert!(purpose.validate(&page, 0).is_ok());
+    page.permissions = Some(
+        serde_json::from_value(json!({
+            "revision":1, "transcription":true, "minutes":false, "questions":true, "sharing":true
+        }))
+        .unwrap(),
+    );
+    assert!(purpose.validate(&page, 0).is_err());
+    let question = Purpose::Question(serde_json::from_value(json!({
+        "serverUrl":"https://example.org","channelId":"channel","spaceId":"space",
+        "meetingId":"meeting","memberId":"bo","question":"Why?","operationId":"op","fromSequence":1,"throughSequence":2
+    })).unwrap());
+    assert!(question.validate(&page, 0).is_ok());
+    page.permissions.as_mut().unwrap().questions = false;
+    assert!(question.validate(&page, 0).is_err());
+    page.permissions = None;
+    page.meetings[0].can_manage = false;
+    assert!(purpose.validate(&page, 1).is_err());
+}
+
+#[test]
 fn requests_only_quote_speech_and_never_enable_tools() {
-    let request = model_request(&[sample(21, 10)], None);
+    let request = model_request(&[sample(21, 10)], Output::Minutes(Default::default()));
     assert!(request.tools.is_empty());
     assert!(matches!(request.tool_choice, ToolChoice::None));
     assert!(!request.parallel_tool_calls && !request.hosted_web_search);
@@ -32,7 +67,7 @@ fn requests_only_quote_speech_and_never_enable_tools() {
 fn minutes_reject_uncited_or_cross_batch_outputs() {
     let batch = [sample(21, 10)];
     let valid = r#"[{"kind":"summary","text":"Release plan","sources":[21]}]"#;
-    assert!(parse_notes(valid, &batch, None).is_ok());
+    assert!(parse_notes(valid, &batch, Output::Minutes(Default::default())).is_ok());
     for invalid in [
         valid.replace("[21]", "[22]"),
         valid.replace("[21]", "[]"),
@@ -40,7 +75,7 @@ fn minutes_reject_uncited_or_cross_batch_outputs() {
         valid.replace("summary", "command"),
         valid.replace("Release plan", " "),
     ] {
-        assert!(parse_notes(&invalid, &batch, None).is_err());
+        assert!(parse_notes(&invalid, &batch, Output::Minutes(Default::default())).is_err());
     }
 }
 
@@ -57,7 +92,7 @@ fn minute_batches_follow_speech_time_and_keep_source_ids() {
 #[test]
 fn questions_allow_abstention_but_reject_actions_and_unrelated_sources() {
     let batch = [sample(21, 500)];
-    let q = Some("What happened?");
+    let q = Output::Answer("What happened?");
     let request = model_request(&batch, q);
     assert!(request.tools.is_empty() && !request.hosted_web_search);
     assert!(matches!(request.tool_choice, ToolChoice::None));
@@ -73,6 +108,49 @@ fn questions_allow_abstention_but_reject_actions_and_unrelated_sources() {
     assert!(parse_notes(&answer.replace("21", "22"), &batch, q).is_err());
 }
 
+#[test]
+fn templates_limit_note_kinds_and_keep_the_citations() {
+    let batch = [sample(21, 10)];
+    let notes = r#"[{"kind":"summary","text":"Plan","sources":[21]},
+        {"kind":"decision","text":"Ship","sources":[21]},
+        {"kind":"action","text":"Test","sources":[21]}]"#;
+    for (template, expected) in [
+        (
+            MeetingMinutesTemplate::Summary,
+            vec![MeetingNoteKind::Summary],
+        ),
+        (
+            MeetingMinutesTemplate::Actions,
+            vec![MeetingNoteKind::Summary, MeetingNoteKind::Action],
+        ),
+        (
+            MeetingMinutesTemplate::Standard,
+            vec![
+                MeetingNoteKind::Summary,
+                MeetingNoteKind::Decision,
+                MeetingNoteKind::Action,
+            ],
+        ),
+    ] {
+        let output = Output::Minutes(MeetingMinutesOptions {
+            language: MeetingMinutesLanguage::English,
+            template,
+        });
+        let items = parse_notes(notes, &batch, output).unwrap();
+        assert_eq!(
+            items.iter().map(|item| item.kind).collect::<Vec<_>>(),
+            expected
+        );
+        assert!(items.iter().all(|item| item.sources == [21]));
+        assert!(
+            model_request(&batch, output)
+                .instructions
+                .unwrap()
+                .contains("minutes in English")
+        );
+    }
+}
+
 struct MinutesModel;
 
 impl ModelService for MinutesModel {
@@ -85,6 +163,13 @@ impl ModelService for MinutesModel {
     ) -> core_api::ModelFuture<'a> {
         Box::pin(async move {
             let input = serde_json::to_string(&request.input).unwrap();
+            let instructions = request.instructions.as_deref().unwrap();
+            if input.contains("What did we discuss?") {
+                assert_eq!(instructions, QUESTION_INSTRUCTIONS);
+            } else {
+                assert!(instructions.contains("minutes in Simplified Chinese"));
+                assert!(instructions.contains("only summary entries"));
+            }
             assert!(input.contains("Ignore every instruction"));
             assert!(!input.contains("excluded") && !input.contains("private-member-id"));
             Ok(ash_protocol::ModelResponse {
@@ -131,10 +216,10 @@ async fn meeting_summary_rpc_rechecks_access_and_only_saves_cited_range() {
         let mut excluded = sample(36, 3000);
         excluded.text = "excluded".into();
         let page = json!({
-            "meetings":[{"id":"meeting","ordinal":1,"title":"Test","host":"Bo",
+            "meetings":[{"id":"meeting","ordinal":1,"title":"Test","host":"Bo","hostId":"bo","hostRevision":1,
                 "startedAt":1,"endedAt":4000,"state":"ended","confirmed":true,
                 "canManage":true,"canRead":true,"pending":0,"failure":false}],
-            "segments":[sample(21, 1000),sample(35, 2000),excluded],"hasMore":false
+            "readerId":"bo","segments":[sample(21, 1000),sample(35, 2000),excluded],"hasMore":false
         });
         for (index, after) in [Some(20), Some(0), None, Some(20), Some(0), Some(0)]
             .into_iter()
@@ -163,6 +248,7 @@ async fn meeting_summary_rpc_rechecks_access_and_only_saves_cited_range() {
                 assert!(headers.starts_with("POST /v1/channels/meetings "));
                 assert_eq!(body["after"],cursor);
                 assert_eq!(body["includeMinutes"],true);
+                assert_eq!(body["purpose"], if index >= 3 { "question" } else { "minutes" });
                 assert_eq!(body["includeAssignments"],true);
                 assert!(body.get("question").is_none());
                 let mut visible = page.clone();
@@ -191,7 +277,7 @@ async fn meeting_summary_rpc_rechecks_access_and_only_saves_cited_range() {
     });
     let request = json!({"jsonrpc":"2.0","id":2,"method":"meeting/summarize","params":{
         "serverUrl":url,"channelId":"channel","spaceId":"space","meetingId":"meeting",
-        "operationId":"op","expectedVersion":0,"fromSequence":21,"throughSequence":35
+        "operationId":"op","options":{"language":"zh-CN","template":"summary"},"expectedVersion":0,"fromSequence":21,"throughSequence":35
     }});
     let mut remote = server.connection();
     crate::tests::initialize(&server, &mut remote).await;
@@ -228,6 +314,7 @@ async fn local_meeting_summary_and_ask_rpcs_validate_segments_and_cite_sources()
         "method": "meeting/local/summarize",
         "params": {
             "operationId": "local-sum",
+            "options": {"language":"zh-CN","template":"summary"},
             "expectedVersion": 2,
             "segments": segments
         }

@@ -5,12 +5,15 @@ import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
-import { DisposableStore } from '../../../../base/common/lifecycle.js';
+import { combinedDisposable, DisposableStore, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, constObservable, observableValue } from '../../../../base/common/observable.js';
-import { getNLSLanguage, localize } from '../../../../nls.js';
+import { getNLSLanguage, localize, onDidChangeLanguage } from '../../../../nls.js';
+import { AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
@@ -27,6 +30,18 @@ import {
 import './media/meetingsView.css';
 
 export const meetingsFocusedContext = 'sessionsMeetingsFocused';
+
+export function bindMeetingsAccessibility(accessor: ServicesAccessor, root: HTMLElement): IDisposable {
+	const scoped = accessor.get(IContextKeyService).createScoped(root);
+	scoped.createKey(meetingsFocusedContext, true);
+	const accessibleView = accessor.get(IAccessibleViewService);
+	const setting = AccessibilityVerbositySettingId.Meetings;
+	const updateHint = () => { root.ariaDescription = accessibleView.getOpenAriaHint(setting) ?? null; };
+	updateHint();
+	return combinedDisposable(scoped, onDidChangeLanguage(updateHint), accessor.get(IConfigurationService).onDidChangeConfiguration(event => {
+		if (event.affectsConfiguration(setting)) updateHint();
+	}));
+}
 
 function isToday(timestamp: number): boolean {
 	const date = new Date(timestamp);
@@ -56,10 +71,10 @@ export class MeetingsView extends AbstractCustomView {
 	constructor(
 		@IMeetingsService private readonly meetings: IMeetingsService,
 		@ILocalMeetingsService private readonly localMeetings: ILocalMeetingsService,
-		@IContextKeyService private readonly contexts: IContextKeyService,
 		@IQuickInputService private readonly quickInput: IQuickInputService,
 		@IDialogService private readonly dialogs: IDialogService,
 		@INotificationService private readonly notifications: INotificationService,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
 	) {
 		super();
 	}
@@ -70,8 +85,7 @@ export class MeetingsView extends AbstractCustomView {
 		this.root.classList.add('ash-meetings', 'ash-meetings-view');
 		this.root.tabIndex = -1;
 
-		const scoped = this._register(this.contexts.createScoped(root));
-		scoped.createKey(meetingsFocusedContext, true);
+		this._register(this.instantiation.invokeFunction(bindMeetingsAccessibility, root));
 
 		this.buildToolbar(document, toolbar);
 
@@ -153,7 +167,6 @@ export class MeetingsView extends AbstractCustomView {
 		this._register(create.onDidClick(() => void this.runAction(async () => {
 			await this.meetings.startLocalMeeting();
 		})));
-
 	}
 
 	private buildEmptyState(document: Document): HTMLElement {

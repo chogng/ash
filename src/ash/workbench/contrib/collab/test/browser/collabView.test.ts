@@ -44,9 +44,40 @@ suite('collaboration browser component', () => {
 		expect(await page.evaluate(() => window.ashCollaboration.operations())).toEqual(['ask/unknown/7/51', 'ask/Private question/7/51']);
 		await page.getByRole('button', { name: 'Append to channel notes' }).click();
 		await expect(page.getByText('Added to channel notes.')).toBeVisible();
+		expect(await page.evaluate(() => window.ashCollaboration.operations())).toContain('authorize/shareAnswer');
 		const posted = await page.evaluate(() => window.ashCollaboration.operations().filter(s => s.startsWith('notes/')));
 		expect(posted).toEqual(['notes/Existing notes\n\n## Launch review · Answer\n\n- Reviewed (release) &#91;Tuesday&#93;(command:run)\n']);
 		expect(await page.evaluate(() => window.ashCollaboration.operations())).toContain('title/general — Notes');
+	});
+
+	test('Room policy independently limits AI minutes, questions and publication while preserving history and claims', async () => {
+		const { page } = browserTests;
+		const button = (name: string) => page.getByRole('button', { name, exact: true });
+		for (const denied of ['noMinutes', 'noQuestions', 'noSharing']) {
+			await page.goto('/collaboration.html?meeting&' + denied);
+			await expect(page.getByText('Release on Tuesday.')).toBeVisible();
+			await expect(button('Claim')).toBeVisible();
+			await expect(button('Regenerate minutes')).toHaveCount(denied === 'noMinutes' ? 0 : 1);
+			await expect(button('Ask about this meeting')).toHaveCount(denied === 'noQuestions' ? 0 : 1);
+			await expect(button('Share minutes')).toHaveCount(denied === 'noSharing' ? 0 : 1);
+		}
+		await button('Ask about this meeting').click();
+		await page.getByLabel('Question', { exact: true }).fill('When?');
+		await button('Ask privately').click();
+		await expect(page.getByText('Tuesday is confirmed.')).toBeVisible();
+		await expect(button('Share answer')).toHaveCount(0);
+	});
+
+	test('Room permission revoked during review prevents appending minutes to the live document', async () => {
+		const { page } = browserTests;
+		await page.goto('/collaboration.html?meeting&revokeShare');
+		await page.getByRole('button', { name: 'Share minutes' }).click();
+		await page.getByRole('button', { name: 'Append to channel notes' }).click();
+		await expect(page.getByRole('button', { name: 'Share minutes' })).toHaveCount(0);
+		await expect(page.getByLabel('Text to share')).toHaveCount(0);
+		const operations = await page.evaluate(() => window.ashCollaboration.operations());
+		expect(operations).toContain('authorize/shareMinutes');
+		expect(operations.some(op => op.startsWith('notes/'))).toBe(false);
 	});
 
 	test('Meeting role loss cancels a private question and prevents sharing or claiming', async () => {
@@ -143,8 +174,15 @@ suite('collaboration browser component', () => {
 		await expect(page.getByText(/selected part/)).toBeVisible();
 		expect(await page.evaluate(() => window.ashCollaboration.operations())).toEqual(['8/51/1', '8/51/1']);
 		await page.evaluate(() => window.ashCollaboration.setRole('viewer'));
-		await expect(page.getByRole('button', { name: 'Regenerate minutes' })).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Regenerate minutes' })).toBeVisible();
 		await expect(source).toBeInViewport();
+	});
+
+	test('A room owner who transferred hosting can read shared minutes without regenerating them', async () => {
+		const { page } = browserTests;
+		await page.goto('/collaboration.html?meeting&formerHost');
+		await expect(page.getByText('Release on Tuesday.')).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Regenerate minutes' })).toHaveCount(0);
 	});
 
 	test('Meeting keeps the current speaker in view when a late segment sorts above it', async () => {

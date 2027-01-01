@@ -4,13 +4,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { AppServerCallService } from '../../browser/appServerCallService.js';
 import { AppServerProtocolClient } from '../../../agentHost/browser/appServerProtocolClient.js';
 import { WEB_APP_SERVER_CONNECT_EVENT, WEB_APP_SERVER_CONNECTED_EVENT, WEB_APP_SERVER_FRAME_EVENT, type AppServerTransport } from '../../../agentHost/common/appServerTransport.js';
-import { APP_SERVER_SCHEMA_HASH, APP_SERVER_PROTOCOL_MAJOR, type InitializeResult, type ServerCapabilities, type CallStatus, type CallDocumentParams } from '../../../../../../.build/protocol/typescript/index.js';
-import { DisposableTracker, installDisposableTracker } from '../../../../base/common/lifecycle.js';
+import { APP_SERVER_SCHEMA_HASH, APP_SERVER_PROTOCOL_MAJOR, type InitializeResult, type ServerCapabilities, type CallStatus, type CallDocumentParams, type MeetingInfo } from '../../../../../../.build/protocol/typescript/index.js';
+import { DisposableTracker, installDisposableTracker, toDisposable } from '../../../../base/common/lifecycle.js';
 
 class Transport implements AppServerTransport {
 	private readonly listeners = new Map<string, Set<(value: unknown) => void>>();
 	public readonly pending: number[] = [];
 	public readonly meetings: { method: string; params: unknown; }[] = [];
+	public currentMeeting?: MeetingInfo;
 	public readonly documentRequests: CallDocumentParams[] = [];
 	public status: CallStatus = { resourceId: '', sequence: 1, connection: 'connected', call: { id: 'call', revision: 1, mediaEpoch: 1, mediaRoom: 'room', mediaState: { state: 'ready' }, members: [{ id: 'owner', role: 'owner' }], documents: [] }, memberId: 'owner', participants: [], muted: true, deafened: false, microphoneAllowed: true, screenSharing: false, error: null };
 	public on(event: string, listener: (value: unknown) => void): void { const listeners = this.listeners.get(event) ?? new Set(); listeners.add(listener); this.listeners.set(event, listeners); }
@@ -51,9 +52,12 @@ class Transport implements AppServerTransport {
 			} satisfies Omit<ServerCapabilities, 'contracts'>;
 			result = { serverInfo: { name: 'ash-app-server', version: '1' }, protocolVersion: { major: APP_SERVER_PROTOCOL_MAJOR }, schemaHash: APP_SERVER_SCHEMA_HASH, capabilities: { ...capabilities, contracts: { memoryDiagnostics: { version: 1 } } }, slashCommands: [] } satisfies InitializeResult;
 		} else if (request.method === 'call/start') { this.status.resourceId = request.params.resourceId; result = this.status; }
+		else if (request.method === 'call/end') {
+			result = { ...this.status, sequence: this.status.sequence + 1, connection: 'ended' };
+		}
 		else if (request.method === 'meeting/control' || request.method === 'meeting/history') {
 			this.meetings.push({ method: request.method, params: request.params });
-			result = { meetings: [], segments: [], hasMore: false };
+			result = { meetings: this.currentMeeting ? [this.currentMeeting] : [], segments: [], hasMore: false };
 		}
 		else if (request.method === 'meeting/ask' || request.method === 'meeting/ask/cancel' || request.method === 'meeting/assign') {
 			this.meetings.push({ method: request.method, params: request.params });
@@ -178,9 +182,15 @@ test('meeting history is independent of media and consent uses only the current 
 		await service.start({ type: 'local' });
 		const action = { type: 'consent' as const, meetingId: 'first', accept: true };
 		await service.meeting(action);
+		const permission = { type: 'setPermission', permission: 'minutes', enabled: false, expectedRevision: 3 } as const;
+		await service.meeting(permission);
+		const check = { ...query, meetingId: 'first', purpose: 'shareMinutes' as const };
+		await service.meetingHistory(check);
 		assert.deepEqual(transport.meetings, [
 			{ method: 'meeting/history', params: query },
 			{ method: 'meeting/control', params: { resourceId: transport.status.resourceId, action } },
+			{ method: 'meeting/control', params: { resourceId: transport.status.resourceId, action: permission } },
+			{ method: 'meeting/history', params: check },
 		]);
 	} finally { service.dispose(); client.dispose(); }
 });
@@ -211,13 +221,82 @@ test('meeting Q&A cancellation and assignment requests remain scoped to the user
 	} finally { service.dispose(); client.dispose(); }
 });
 
+test('only the managing client that started or resumed transcription signals its explicit end', async () => {
+	const transport = new Transport();
+	const client = new AppServerProtocolClient(transport);
+	using cleanup = toDisposable(() => client.dispose());
+	await client.connect();
+	using service = new AppServerCallService(client);
+	transport.status.call.channelId = 'channel';
+	const ended: string[] = [];
+	using listener = service.onDidEndMeeting(event => ended.push(event.meetingId));
+	await service.start({ type: 'local' });
+	const first = {
+		id: 'first', ordinal: 1, title: 'Sync', host: 'Host', startedAt: 1, endedAt: 0, state: 'recording',
+		confirmed: true, canManage: true, canRead: true, pending: 0, failure: false,
+	} satisfies MeetingInfo;
+	transport.currentMeeting = { ...first, state: 'ended' };
+	await service.meeting({ type: 'read', meetingId: 'first', after: 0 });
+	await service.meeting({ type: 'stop', meetingId: 'first' });
+	assert.deepEqual(ended, []);
+	transport.currentMeeting = first;
+	await service.meeting({ type: 'start', operationId: 'start', title: 'Sync' });
+	transport.currentMeeting = { ...first, state: 'ended' };
+	await service.meeting({ type: 'stop', meetingId: 'first' });
+	await service.meeting({ type: 'stop', meetingId: 'first' });
+	assert.deepEqual(ended, ['first']);
+	transport.currentMeeting = { ...first, id: 'second' };
+	await service.meeting({ type: 'resume', meetingId: 'second' });
+	await service.end();
+	assert.deepEqual(ended, ['first', 'second']);
+});
+
+test('a delegated host handles room closure once, while a former host or a leaving member does not', async () => {
+	for (const scenario of ['delegated', 'transferred', 'left', 'reclaimed']) {
+		const transport = new Transport();
+		const client = new AppServerProtocolClient(transport);
+		using cleanup = toDisposable(() => client.dispose());
+		await client.connect();
+		using service = new AppServerCallService(client);
+		transport.status.call.channelId = 'channel';
+		transport.status.call.members.push({ id: 'sam', role: 'speaker' });
+		if (scenario === 'delegated' || scenario === 'left') transport.status.memberId = 'sam';
+		const ended: string[] = [];
+		using listener = service.onDidEndMeeting(event => ended.push(event.meetingId));
+		await service.start({ type: 'local' });
+		const first = {
+			id: 'first', ordinal: 1, title: 'Sync', host: 'Sam', hostId: 'sam', hostRevision: 1, startedAt: 1, endedAt: 0, state: 'paused',
+			confirmed: true, canManage: transport.status.memberId === 'sam', canRead: true, pending: 0, failure: false,
+		} satisfies MeetingInfo;
+		if (scenario === 'transferred') {
+			transport.currentMeeting = { ...first, hostId: 'owner', hostRevision: 0, canManage: true };
+			await service.meeting({ type: 'start', operationId: 'start', title: 'Sync' });
+			transport.currentMeeting = first;
+			await service.meeting({ type: 'transferHost', meetingId: 'first', memberId: 'sam', hostRevision: 0 });
+		} else {
+			transport.currentMeeting = first;
+			await service.meeting({ type: 'read', meetingId: null, after: 0 });
+		}
+		if (scenario === 'reclaimed') {
+			transport.currentMeeting = { ...first, hostId: 'owner', hostRevision: 2, canManage: true };
+			await service.meeting({ type: 'takeOver', meetingId: 'first', hostRevision: 1 });
+			transport.currentMeeting = first;
+			await service.meeting({ type: 'read', meetingId: 'first', after: 0 });
+		}
+		if (scenario !== 'left') transport.status.call.mediaState = { state: 'closed' };
+		transport.changed('ended');
+		transport.changed('ended');
+		assert.deepEqual(ended, scenario === 'delegated' || scenario === 'reclaimed' ? ['first'] : [], scenario);
+	}
+});
+
 test('meeting minutes send only a range and cancellation targets the running operation', async () => {
 	const transport = new Transport();
 	const client = new AppServerProtocolClient(transport);
 	await client.connect();
 	const service = new AppServerCallService(client);
 	try {
-		const query = { serverUrl: 'https://example.test', spaceId: 'space', channelId: 'channel', meetingId: 'meeting', expectedVersion: 0, fromSequence: 2, throughSequence: 3 };
+		const query = { serverUrl: 'https://example.test', spaceId: 'space', channelId: 'channel', meetingId: 'meeting', expectedVersion: 0, fromSequence: 2, throughSequence: 3, options: { language: 'zh-CN', template: 'summary' } } as const;
 		const saved = await service.summarizeMeeting(query, new AbortController().signal);
 		assert.deepEqual(saved.items, [{ kind: 'decision', text: 'Ship Tuesday.', sources: [3] }]);
 		const controller = new AbortController();
@@ -347,9 +426,11 @@ test('local meeting summarize and ask forward typed RPC requests and decode resu
 			{ sequence: 1, memberId: 'local', speaker: 'You', startMs: 0, endMs: 1000, text: 'Ship Friday' },
 			{ sequence: 2, memberId: 'local', speaker: 'You', startMs: 1500, endMs: 2500, text: 'Check tests' },
 		];
-		const minutes = await service.summarizeLocalMeeting({ expectedVersion: 0, segments }, new AbortController().signal);
+		const options = { language: 'en', template: 'actions' } as const;
+		const minutes = await service.summarizeLocalMeeting({ expectedVersion: 0, segments, options }, new AbortController().signal);
 		assert.equal(minutes.version, 1);
 		assert.equal(minutes.items[0].text, 'Local summary.');
+		assert.deepEqual(transport.meetings[0].params, { expectedVersion: 0, segments, options, operationId: (transport.meetings[0].params as { operationId: string; }).operationId });
 		const answer = await service.askLocalMeeting({ question: 'When?', segments }, new AbortController().signal);
 		assert.equal(answer[0].text, 'Local answer.');
 		assert.deepEqual(transport.meetings.map(m => m.method), ['meeting/local/summarize', 'meeting/local/ask']);

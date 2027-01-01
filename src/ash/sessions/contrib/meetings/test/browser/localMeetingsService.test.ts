@@ -197,6 +197,29 @@ suite('LocalMeetingsService', () => {
 		assert.equal(local.get(created.id), undefined);
 	});
 
+	test('only a deliberate end emits the final transcript, including pending speech', async () => {
+		using services = new InstantiationService();
+		using storage = new InMemoryStorageService();
+		using configuration = new WorkbenchConfigurationService();
+		using speech = createMockSpeech();
+		services.registerInstance(IStorageService, storage);
+		services.registerInstance(IConfigurationService, configuration);
+		services.registerInstance(IChatSpeechToTextService, speech.service);
+		using local = services.createInstance(LocalMeetingsService);
+		const ended: string[][] = [];
+		using watch = local.onDidEndMeeting(meeting => ended.push(meeting.segments.map(segment => segment.text)));
+		const { id } = local.create();
+		await local.startRecording(id, globalThis as unknown as Window & typeof globalThis);
+		speech.emit('First part', 'First part');
+		await local.pauseRecording(id);
+		assert.deepEqual(ended, []);
+		await local.resumeRecording(id, globalThis as unknown as Window & typeof globalThis);
+		speech.emit('Pending phrase', '');
+		await local.stopRecording(id);
+		await local.stopRecording(id);
+		assert.deepEqual(ended, [['First part', 'Pending phrase']]);
+	});
+
 	test('recovers an interrupted recording to paused and normalizes legacy unrecorded drafts to idle', () => {
 		using storage = new InMemoryStorageService();
 		using configuration = new WorkbenchConfigurationService();

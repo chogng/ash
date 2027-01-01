@@ -239,7 +239,36 @@ pub struct ChannelMessagePage {
     pub has_more: bool,
 }
 
-/// Controls are explicitly scoped to one meeting, even when a channel reuses its call.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum MeetingPermission {
+    Transcription,
+    Minutes,
+    Questions,
+    Sharing,
+}
+
+/// Room policy survives individual meetings and host changes.
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MeetingPermissions {
+    pub revision: u32,
+    pub transcription: bool,
+    pub minutes: bool,
+    pub questions: bool,
+    pub sharing: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum MeetingPurpose {
+    Minutes,
+    Question,
+    ShareMinutes,
+    ShareAnswer,
+}
+
+/// Meeting controls target a meeting ID. Policy changes target the room revision.
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
 #[serde(
     tag = "type",
@@ -248,6 +277,11 @@ pub struct ChannelMessagePage {
     deny_unknown_fields
 )]
 pub enum MeetingAction {
+    SetPermission {
+        permission: MeetingPermission,
+        enabled: bool,
+        expected_revision: u32,
+    },
     Read {
         meeting_id: Option<String>,
         #[ts(type = "number")]
@@ -260,6 +294,18 @@ pub enum MeetingAction {
     Consent {
         meeting_id: String,
         accept: bool,
+    },
+    HostCandidates {
+        meeting_id: String,
+    },
+    TransferHost {
+        meeting_id: String,
+        member_id: String,
+        host_revision: u32,
+    },
+    TakeOver {
+        meeting_id: String,
+        host_revision: u32,
     },
     Pause {
         meeting_id: String,
@@ -292,6 +338,9 @@ pub struct MeetingParams {
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MeetingHistoryParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub purpose: Option<MeetingPurpose>,
     pub space_id: String,
     pub channel_id: String,
     pub server_url: String,
@@ -324,6 +373,12 @@ pub struct MeetingInfo {
     pub ordinal: u64,
     pub title: String,
     pub host: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub host_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub host_revision: Option<u32>,
     #[ts(type = "number")]
     pub started_at: u64,
     #[ts(type = "number")]
@@ -339,7 +394,13 @@ pub struct MeetingInfo {
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MeetingPage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub permissions: Option<MeetingPermissions>,
     pub meetings: Vec<MeetingInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub host_candidates: Option<Vec<ChannelMember>>,
     pub segments: Vec<MeetingSegment>,
     pub has_more: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -456,6 +517,33 @@ pub struct MeetingMinutes {
     pub items: Vec<MeetingNote>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum MeetingMinutesLanguage {
+    #[default]
+    Auto,
+    #[serde(rename = "zh-CN")]
+    SimplifiedChinese,
+    #[serde(rename = "en")]
+    English,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum MeetingMinutesTemplate {
+    #[default]
+    Standard,
+    Summary,
+    Actions,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MeetingMinutesOptions {
+    pub language: MeetingMinutesLanguage,
+    pub template: MeetingMinutesTemplate,
+}
+
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MeetingSummaryParams {
@@ -465,6 +553,9 @@ pub struct MeetingSummaryParams {
     pub meeting_id: String,
     pub operation_id: String,
     pub expected_version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub options: Option<MeetingMinutesOptions>,
     #[ts(type = "number")]
     pub from_sequence: u64,
     #[ts(type = "number")]

@@ -9,6 +9,7 @@ import { Disposable } from '../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../base/common/uuid.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import { APP_SERVER_METHODS, type CallStatus, type CallControl } from '../../../../../.build/protocol/typescript/index.js';
+import { isMeetingHost, type MeetingInfo } from '../common/callService.js';
 import type { CallDeployment, CallDocument, CallInvitation, CallState, ICallService, LocalMeetingQuestion, LocalMeetingSummaryQuery, MeetingAction, MeetingAssignment, MeetingAssignmentRequest, MeetingNote, MeetingQuestion, MeetingHistoryQuery, MeetingMinutes, MeetingPage, MeetingSummaryQuery, ScreenChunk, ScreenFrame, ScreenSource, ScreenTarget } from '../common/callService.js';
 
 const screenInterval = 1000 / 60;
@@ -18,6 +19,10 @@ const byteArray = Uint8Array as Uint8ArrayConstructor & { fromBase64?(encoded: s
 export class AppServerCallService extends Disposable implements ICallService {
 	declare readonly _serviceBrand: undefined;
 	private readonly meetingLifetime = new AbortController();
+	private readonly meetingEnded = this._register(new Emitter<{ channelId: string; meetingId: string; }>());
+	public readonly onDidEndMeeting = this.meetingEnded.event;
+	private memberId = '';
+	private lastMeeting: MeetingInfo | undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changed.event;
 	private readonly screensChanged = this._register(new Emitter<void>());
@@ -58,6 +63,7 @@ export class AppServerCallService extends Disposable implements ICallService {
 
 	public async start(deployment: CallDeployment): Promise<void> {
 		if (this.resource && this.current && !['ended', 'failed'].includes(this.current.connection)) { throw new Error('Leave the current call first.'); }
+		this.lastMeeting = undefined;
 		this.resource = generateUuid();
 		this.sequence = -1;
 		try {
@@ -116,8 +122,25 @@ export class AppServerCallService extends Disposable implements ICallService {
 		this.publishing = undefined;
 	}
 	public stopScreenShare(): Promise<void> { return this.control({ type: 'stopScreenShare' }); }
-	public meeting(action: MeetingAction): Promise<MeetingPage> {
-		return this.client.request(APP_SERVER_METHODS['meeting/control'], { resourceId: this.requireResource(), action });
+	public async meeting(action: MeetingAction): Promise<MeetingPage> {
+		const resourceId = this.requireResource();
+		const channelId = this.current?.channelId;
+		const page = await this.client.request(APP_SERVER_METHODS['meeting/control'], { resourceId, action });
+		const info = page.meetings[0];
+		const previous = this.lastMeeting;
+		if (channelId && resourceId === this.resource && info && this.current?.connection === 'connected') {
+			// A poll can finish after a handoff or a stop from another control surface.
+			if (previous && (info.ordinal < previous.ordinal || (info.id === previous.id &&
+				(previous.state === 'ended' || (info.hostRevision ?? 0) < (previous.hostRevision ?? 0))))) return page;
+			if (info.state === 'ended') {
+				if (action.type === 'stop' && action.meetingId === info.id && previous?.id === info.id && isMeetingHost(info, this.memberId) && info.canRead) {
+					this.finishHostedMeeting(channelId);
+				}
+			} else if (info.hostId !== undefined || action.type === 'start' || action.type === 'resume') {
+				this.lastMeeting = info;
+			}
+		}
+		return page;
 	}
 
 	public meetingHistory(query: MeetingHistoryQuery): Promise<MeetingPage> {
@@ -146,6 +169,7 @@ export class AppServerCallService extends Disposable implements ICallService {
 		return this.generateMeeting(caller, 'meeting/local/summarize/cancel', (operationId, signal) =>
 			this.client.request(APP_SERVER_METHODS['meeting/local/summarize'], {
 				expectedVersion: query.expectedVersion,
+				options: query.options,
 				segments: [...query.segments],
 				operationId,
 			}, { signal, timeoutMs: 600000, timeoutBehavior: 'rejectRequest' }));
@@ -203,7 +227,16 @@ export class AppServerCallService extends Disposable implements ICallService {
 		this.accept(await this.client.request(APP_SERVER_METHODS['call/leave'], { resourceId: this.requireResource() }));
 	}
 	public async end(): Promise<void> {
-		this.accept(await this.client.request(APP_SERVER_METHODS['call/end'], { resourceId: this.requireResource(), operationId: generateUuid(), revision: this.revision }));
+		const channelId = this.current?.channelId;
+		const status = await this.client.request(APP_SERVER_METHODS['call/end'], { resourceId: this.requireResource(), operationId: generateUuid(), revision: this.revision });
+		this.accept(status);
+		if (status.resourceId === this.resource && status.connection === 'ended' && channelId) this.finishHostedMeeting(channelId);
+	}
+	private finishHostedMeeting(channelId: string): void {
+		const info = this.lastMeeting;
+		if (!info || info.state === 'ended' || !info.canRead || !isMeetingHost(info, this.memberId)) return;
+		this.lastMeeting = { ...info, state: 'ended' };
+		this.meetingEnded.fire({ channelId, meetingId: info.id });
 	}
 	private async control(control: CallControl): Promise<void> {
 		this.accept(await this.client.request(APP_SERVER_METHODS['call/control'], { resourceId: this.requireResource(), control }));
@@ -219,6 +252,7 @@ export class AppServerCallService extends Disposable implements ICallService {
 		if (this.mediaEpoch !== status.call.mediaEpoch || status.connection !== 'connected') { this.clearScreens(); }
 		this.mediaEpoch = status.call.mediaEpoch;
 		if (!status.screenSharing) { this.releaseRenderer(); }
+		this.memberId = status.memberId;
 		const role = status.call.members.find(member => member.id === status.memberId)?.role;
 		this.current = {
 			channelId: status.call.channelId ?? undefined,
@@ -231,6 +265,9 @@ export class AppServerCallService extends Disposable implements ICallService {
 				contentType: document.contentType, title: document.title,
 			})),
 		};
+		if (status.connection === 'ended' && status.call.channelId && (status.call.mediaState.state === 'closed' || status.call.mediaState.state === 'closing')) {
+			this.finishHostedMeeting(status.call.channelId);
+		}
 		this.changed.fire();
 		if (status.connection === 'connected' && !this.readingScreens && !this.screenPoll.isScheduled()) { this.screenPoll.schedule(); }
 	}

@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import { suite, test } from 'mocha';
 import { expectFloatingToolbarLayout } from '../../../../../../../test/automation/floatingToolbar.js';
+import { sessionsSettingsCloseButton, sessionsSettingsNavigation } from '../../../../../../../test/automation/sessionsSettings.js';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
 import { checkSessionsErrors, openSessionsPage } from '../../../../test/browser/sessionsBrowserTest.js';
 
@@ -34,6 +35,91 @@ suite('Meetings', () => {
 		const dialog = page.getByRole('dialog', { name: 'Customize Sidebar', exact: true });
 		await expect(dialog.getByRole('button', { name: 'Discussions', exact: true })).toBeVisible();
 		await page.keyboard.press('Escape');
+	});
+
+	test('Meeting settings link to shared Voice controls and preserve the meeting preference', async () => {
+		const { page } = browserTests;
+		await openSessionsPage(page, 'multiHost');
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Meetings', exact: true }).click();
+		const catalog = page.locator('.ash-meetings-view');
+		await expect(catalog).toHaveAttribute('aria-description', /accessibility help/i);
+		await page.getByRole('button', { name: 'Accounts', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+
+		const settings = page.getByRole('region', { name: 'Settings', exact: true });
+		const navigation = sessionsSettingsNavigation(settings);
+		const search = navigation.getByRole('searchbox');
+		const meetings = navigation.getByRole('button', { name: 'Meetings', exact: true });
+		await meetings.click();
+		const hints = settings.locator('[data-settings-item-id="accessibility.verbosity.meetings"]').getByRole('switch');
+		const voice = settings.getByRole('button', { name: 'Open voice settings' });
+		const backend = settings.locator('[data-settings-item-id="dictation.backend"]');
+		await expect(meetings).toHaveAttribute('aria-current', 'page');
+		await expect(search).toHaveValue('');
+		await expect(backend).toHaveCount(0);
+		const generation = settings.getByRole('combobox', { name: 'Generate minutes', exact: true });
+		const language = settings.getByRole('combobox', { name: 'Minutes language', exact: true });
+		const template = settings.getByRole('combobox', { name: 'Minutes template', exact: true });
+		await expect(generation).toHaveText('Ask each time');
+		await expect(language).toHaveText('Match the meeting');
+		await expect(template).toHaveText('Standard');
+		await generation.press('Enter');
+		await page.getByRole('option', { name: 'Automatically at the end' }).click();
+		await language.click();
+		await page.getByRole('option', { name: 'English', exact: true }).click();
+		await template.click();
+		await page.getByRole('option', { name: 'Summary and action items' }).click();
+		await expect(hints).toBeChecked();
+		await hints.press('Space');
+		await expect(hints).not.toBeChecked();
+		await expect(catalog).not.toHaveAttribute('aria-description');
+		await search.fill('@id:accessibility.verbosity.meetings');
+		await expect(hints).toBeVisible();
+		await expect(voice).toHaveCount(0);
+		await search.fill('@id:meetings.transcription');
+		await voice.press('Enter');
+		await expect(search).toHaveValue('');
+		await expect(navigation.getByRole('button', { name: 'Voice', exact: true })).toHaveAttribute('aria-current', 'page');
+		await expect(backend.getByRole('combobox')).toBeFocused();
+		await expect(hints).toHaveCount(0);
+		await meetings.click();
+		await expect(hints).not.toBeChecked();
+		await sessionsSettingsCloseButton(settings).click();
+
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Meetings', exact: true }).click();
+		await page.locator('.ash-meetings-empty').getByRole('button', { name: 'New Meeting', exact: true }).click();
+		const workspace = page.locator('.ash-meeting-workspace');
+		await workspace.getByRole('button', { name: 'Details', exact: true }).click();
+		await workspace.getByRole('button', { name: 'Meeting settings' }).click();
+		await expect(meetings).toHaveAttribute('aria-current', 'page');
+		await expect(generation).toHaveText('Automatically at the end');
+		await expect(language).toHaveText('English');
+		await expect(template).toHaveText('Summary and action items');
+		await expect(hints).not.toBeChecked();
+		await hints.press('Space');
+		await expect(workspace).toHaveAttribute('aria-description', /accessibility help/i);
+	});
+
+	test('The meeting toolbar opens Meetings and missing transcription setup opens Voice directly', async () => {
+		const { page } = browserTests;
+		await openSessionsPage(page, 'multiHost');
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Meetings', exact: true }).click();
+		await page.locator('.ash-meetings-empty').getByRole('button', { name: 'New Meeting', exact: true }).click();
+		const workspace = page.locator('.ash-meeting-workspace');
+		const toolbar = workspace.locator('.ash-floating-toolbar');
+		const settings = page.getByRole('region', { name: 'Settings', exact: true });
+		await toolbar.getByRole('button', { name: 'More Actions' }).click();
+		await page.getByRole('menuitem', { name: 'Meeting settings' }).click();
+		await expect(settings.getByRole('heading', { name: 'Meetings', level: 1 })).toBeVisible();
+		await sessionsSettingsCloseButton(settings).click();
+
+		await toolbar.getByRole('button', { name: 'Record', exact: true }).click();
+		const alert = workspace.getByRole('alert');
+		await expect(alert).toContainText('Settings → Voice');
+		await alert.getByRole('button', { name: 'Open voice settings' }).click();
+		await expect(settings.getByRole('heading', { name: 'Voice', level: 1 })).toBeVisible();
+		await expect(sessionsSettingsNavigation(settings).getByRole('searchbox')).toHaveValue('');
 	});
 
 	test('Local solo meetings support notes, manual transcript lines, tabs, search, and deletion', async () => {
@@ -181,9 +267,51 @@ suite('Meetings', () => {
 		await chatInput.press('Enter');
 		await expect(drawer.getByRole('log')).toContainText('Hello from live call');
 
-		// Transcript drawer mounts MeetingWidget
+		// Room policy is available before transcription starts.
+		const settings = async () => {
+			await toolbar.getByRole('button', { name: 'More Actions' }).click();
+			await page.getByRole('menuitem', { name: 'Room settings' }).click();
+			await expect(drawer.getByRole('heading', { name: 'Meeting permissions' })).toBeVisible();
+		};
+		await settings();
+		await expect(drawer.getByRole('switch')).toHaveCount(4);
+		const transcription = drawer.getByRole('switch', { name: 'Allow meeting transcription' });
+		const minutes = drawer.getByRole('switch', { name: 'Allow AI minutes' });
+		await expect(transcription).toBeChecked();
+		await minutes.press('Space');
+		await expect(minutes).not.toBeChecked();
+		await expect(minutes).toBeFocused();
+		await drawer.locator('label', { has: page.getByRole('switch', { name: 'Allow meeting transcription' }) }).locator('.ash-switch-track').click();
+		await expect(transcription).not.toBeChecked();
 		await toolbar.getByRole('button', { name: 'Transcript', exact: true }).click();
-		await expect(drawer.locator('.ash-meeting')).toBeVisible();
+		await expect(drawer).toContainText('The room owner has disabled transcription.');
+		await expect(drawer.getByRole('button', { name: 'Start meeting transcription' })).toHaveCount(0);
+		await settings();
+		await expect(minutes).not.toBeChecked();
+		await transcription.press('Space');
+		await expect(transcription).toBeChecked();
+
+		// The room owner retains takeover access while the guest controls transcription.
+		await toolbar.getByRole('button', { name: 'Transcript', exact: true }).click();
+		await drawer.getByRole('button', { name: 'Start meeting transcription' }).click();
+		await drawer.getByRole('button', { name: 'Agree and start' }).click();
+		await drawer.getByRole('button', { name: 'Transfer host' }).click();
+		await page.getByRole('option', { name: /Alice/ }).click();
+		await expect(drawer).toContainText('Host · Alice');
+		await expect(drawer.getByRole('button', { name: 'Stop transcription' })).toHaveCount(0);
+		await settings();
+		await expect(minutes).not.toBeChecked();
+		await transcription.press('Space');
+		await expect(transcription).not.toBeChecked();
+		await toolbar.getByRole('button', { name: 'Transcript', exact: true }).click();
+		await drawer.getByRole('button', { name: 'Take over as host' }).click();
+		await expect(drawer).toContainText('Host · Lance');
+		await expect(drawer.getByRole('button', { name: 'Resume', exact: true })).toHaveCount(0);
+		await settings();
+		await transcription.press('Space');
+		await expect(transcription).toBeChecked();
+		await toolbar.getByRole('button', { name: 'Transcript', exact: true }).click();
+		await expect(drawer.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
 
 		// Leave call
 		await toolbar.getByRole('button', { name: 'Leave', exact: true }).click();
@@ -216,5 +344,16 @@ suite('Meetings', () => {
 		await expect(workspace.getByRole('tab', { name: '问 Ash', exact: true })).toBeVisible();
 		await expect(workspace.getByRole('tab', { name: '详情', exact: true })).toBeVisible();
 		await expect(workspace.getByRole('textbox', { name: '随手笔记', exact: true })).toBeVisible();
+
+		await workspace.getByRole('tab', { name: '详情', exact: true }).click();
+		await workspace.getByRole('button', { name: '会议设置', exact: true }).click();
+		const settings = page.getByRole('region', { name: '设置', exact: true });
+		await expect(settings.getByRole('heading', { name: '会议', level: 1 })).toBeVisible();
+		await expect(settings.getByRole('button', { name: '打开语音设置' })).toBeVisible();
+		await expect(settings.getByRole('combobox', { name: '生成时机', exact: true })).toHaveText('每次询问');
+		await expect(settings.getByRole('combobox', { name: '纪要语言', exact: true })).toHaveText('跟随会议语言');
+		await expect(settings.getByRole('combobox', { name: '纪要模板', exact: true })).toHaveText('标准');
+		await expect(settings.getByRole('switch', { name: '无障碍帮助' })).toBeChecked();
+		await sessionsSettingsCloseButton(settings).click();
 	});
 });
