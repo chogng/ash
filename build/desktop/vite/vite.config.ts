@@ -193,8 +193,8 @@ export default defineConfig(({ mode, command }): UserConfig => {
 		optimizeDeps: {
 			// The dependency scanner parses source before Vite transforms parameter decorators.
 			noDiscovery: true,
-			// The Sheets and PowerPoint workers import CommonJS dependencies.
-			include: [...(webOnly ? resourceManagement : []), 'pptx-viewer-core', '@xterm/xterm', '@xterm/addon-fit', '@vscode/tree-sitter-wasm'],
+			// Explorer and the artifact workers import CommonJS dependencies.
+			include: [...(webOnly ? resourceManagement : []), 'ignore', 'pptx-viewer-core', '@xterm/xterm', '@xterm/addon-fit', '@vscode/tree-sitter-wasm'],
 		},
 		resolve: { alias: rendererDependencyAliases },
 		server: {

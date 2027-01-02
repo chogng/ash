@@ -14,10 +14,11 @@ test('Desktop and Web development warmup reads existing source files', async () 
 	}
 });
 
-test('Desktop and Web prebundle worker libraries that depend on CommonJS', async () => {
+test('Desktop and Web prebundle CommonJS dependencies used by the renderer and workers', async () => {
 	const path = resolve(import.meta.dirname, 'vite.config.ts');
 	for (const mode of ['development', 'web']) {
 		const { config } = (await loadConfigFromFile({ command: 'serve', mode }, path))!;
+		assert.ok(config.optimizeDeps?.include?.includes('ignore'), mode);
 		assert.ok(config.optimizeDeps?.include?.includes('pptx-viewer-core'), mode);
 	}
 });
