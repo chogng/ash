@@ -1,14 +1,14 @@
 import { ArtifactTitleActions, artifactTitleMenu, showArtifactTitleMenu, type ArtifactTitleTarget } from './artifactTitleActions.js';
 import { canShareArtifact, sharingArtifact } from './artifactToolbarActions.js';
 import { autorun, observableValue } from '../../../../base/common/observable.js';
-import { MenuEntryActionViewItem, SubmenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
+import { MenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { IShareLinkService, type IShareSource, shareCommand } from '../../share/browser/share.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import './artifactEditorToolbar.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import type { DropdownMenuActions } from '../../../../base/browser/ui/dropdown/dropdown.js';
-import { Lxicon } from '../../../../base/common/lxicons.js';
-import { SubmenuAction, type IAction } from '../../../../base/common/actions.js';
+import type { IToolBarResponsiveBehaviorOptions } from '../../../../base/browser/ui/toolbar/toolbar.js';
+import type { IAction } from '../../../../base/common/actions.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
@@ -24,12 +24,14 @@ import { InlineEditInputBox, inlineRenameOptions, renameData } from '../../../..
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import { appendArtifactIcon } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import type { ArtifactComments } from './artifactComments.js';
+import { artifactAssetsAction } from './artifactAssets.js';
 import { artifactMenuPresentation } from './artifactContextMenu.js';
 import { artifactPresentationDropdown, type ArtifactPresentationMenu } from './artifactPresentationActions.js';
 import { isArtifactName } from '../common/artifactWorkspace.js';
 import { DropdownWithPrimaryActionViewItem } from '../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';
 
-export interface ArtifactEditorToolbarOptions extends Pick<IMenuWorkbenchToolBarOptions, 'contextKeyService' | 'actionViewItemProvider' | 'responsiveBehavior'> {
+export interface ArtifactEditorToolbarOptions extends Pick<IMenuWorkbenchToolBarOptions, 'contextKeyService' | 'actionViewItemProvider' | 'moreActionsPlacement'> {
+	readonly responsiveBehavior?: Pick<IToolBarResponsiveBehaviorOptions, 'getAvailableWidth' | 'getOverflowAction'>;
 	readonly presentationMenu?: ArtifactPresentationMenu;
 }
 
@@ -43,7 +45,6 @@ type RenameArtifact = (name: string) => Promise<void>;
 export class ArtifactEditorToolbar extends Disposable {
 	readonly domNode: HTMLElement;
 	private readonly titleText: HTMLElement;
-	private titleMenu: SubmenuEntryActionViewItem | undefined;
 	readonly scope: IContextKeyService;
 	private readonly shareSource = observableValue<IShareSource | undefined>(this, undefined);
 	private readonly showTitle: IContextKey<boolean>;
@@ -78,9 +79,7 @@ export class ArtifactEditorToolbar extends Disposable {
 		appendArtifactIcon(kind, titleIcon);
 		this.titleText = h(document, 'h1', { className: 'ash-artifact-title-text' });
 		heading.append(titleIcon, this.titleText);
-		const responsiveBehavior = toolbarOptions?.responsiveBehavior ?? { enabled: true };
-		const presentationMenu = toolbarOptions?.presentationMenu;
-		const getTitleActions = () => this.getTitleActions?.() ?? [];
+		const { responsiveBehavior, presentationMenu } = toolbarOptions ?? {};
 		this._register(addDisposableListener(this.titleText, 'dblclick', () => this.beginRename()));
 		this._register(hoverService.setupDelayedHover(this.titleText, () => ({ content: this.title }), { appearance: { compact: true } }));
 		this.domNode.append(heading);
@@ -97,24 +96,28 @@ export class ArtifactEditorToolbar extends Disposable {
 			available.set(!!source);
 			busy.set(!!source && instantiationService.get(IShareLinkService).sharingResources.read(reader).has(source.resource.toString()));
 		}));
-		const isTitle = (action: IAction): action is SubmenuItemAction => action instanceof SubmenuItemAction && action.item.submenu === artifactTitleMenu;
 		const contextMenuProvider: IMenuWorkbenchToolBarOptions['contextMenuProvider'] = {
-			showContextMenu: delegate => contextMenus.showContextMenu({ ...delegate, ...artifactMenuPresentation({}, delegate) }),
+			showContextMenu: delegate => {
+				// Resolve the document group on open so pin, preview and edit state stay current.
+				const actions = delegate.getActions().flatMap(action => action instanceof SubmenuItemAction && action.item.submenu === artifactTitleMenu
+					? this.getTitleActions?.() ?? [] : action);
+				contextMenus.showContextMenu({ ...delegate, ...artifactMenuPresentation({}, delegate), getActions: () => actions });
+			},
 		};
 		const options: IMenuWorkbenchToolBarOptions = {
 			ariaLabel, presentation: 'inherit-foreground', highlightToggledItems: true, contextKeyService: scope,
-			responsiveBehavior: responsiveBehavior && {
-				...responsiveBehavior,
-				overflowsLast: isTitle,
+			moreActionsPlacement: toolbarOptions?.moreActionsPlacement ?? { beforeActionId: presentationMenu?.commandId ?? artifactAssetsAction },
+			responsiveBehavior: {
+				enabled: true,
+				observedElement: responsiveBehavior?.getAvailableWidth ? this.domNode : actionsHost,
+				getAvailableWidth: responsiveBehavior?.getAvailableWidth,
 				getOverflowAction: (action, getAnchor) => {
-					if (isTitle(action)) return new SubmenuAction(artifactTitleMenu.id, action.label, [], Lxicon.artifacts, async () => getTitleActions());
 					if (action.id === presentationMenu?.commandId) return artifactPresentationDropdown(action, presentationMenu);
-					return responsiveBehavior.getOverflowAction?.(action, getAnchor) ?? action;
+					return responsiveBehavior?.getOverflowAction?.(action, getAnchor) ?? action;
 				},
 			},
 			actionContext: workspace, iconOnly: true,
-			getActionClassName: action => isTitle(action) ? 'ash-artifact-title-menu'
-				: action instanceof SubmenuItemAction && action.item.submenu === Menus.ArtifactCommentOptions ? 'ash-artifact-comment-action' : undefined,
+			getActionClassName: action => action instanceof SubmenuItemAction && action.item.submenu === Menus.ArtifactCommentOptions ? 'ash-artifact-comment-action' : undefined,
 			contextMenuProvider,
 			menuOptions: { shouldForwardArgs: true, preserveEmptySubmenus: true },
 			actionViewItemProvider: (action, options) => {
@@ -132,20 +135,13 @@ export class ArtifactEditorToolbar extends Disposable {
 					const [primary, ...menu] = action.actions;
 					return split(primary, action, menu);
 				}
-				if (isTitle(action)) {
-					const trigger = responsiveBehavior?.enabled ? new SubmenuItemAction({ ...action.item, icon: Lxicon.artifacts }, action.hideActions, action.actions, action.checked, action.groupTitle) : action;
-					this.titleMenu = new SubmenuEntryActionViewItem(trigger, contextMenus, {
-						...options, buttonPresentation: 'quiet', iconOnly: true,
-					}, getTitleActions);
-					return this.titleMenu;
-				}
 				return toolbarOptions?.actionViewItemProvider?.(action, options);
 			},
 		};
 		this.toolbar = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, actionsHost, Menus.ArtifactEditorToolbar, options));
 		this.titleActions = instantiationService.createInstance(ArtifactTitleActions);
 		this._register(this.titleActions.onDidChangeHandoffAvailability(() => {
-			this.closeTitleMenu();
+			this.toolbar.hideDropdown();
 			this.refreshTitleActions();
 		}));
 		workspace?.comments?.bindToolbar(this);
@@ -192,7 +188,7 @@ export class ArtifactEditorToolbar extends Disposable {
 
 	refreshTitleActions(): void {
 		this.hasTitleActions = (this.getTitleActions?.().length ?? 0) > 0;
-		if (!this.hasTitleActions) this.closeTitleMenu();
+		if (!this.hasTitleActions) this.toolbar.hideDropdown();
 		this.updateTitle();
 	}
 
@@ -203,20 +199,15 @@ export class ArtifactEditorToolbar extends Disposable {
 		this.titleText.textContent = this.titleText.hidden ? '' : this.title;
 	}
 
-	closeTitleMenu(): void {
-		this.titleMenu?.hide();
-	}
-
 	resetTitleInteraction(): void {
 		this.toolbar.hideDropdown();
-		this.closeTitleMenu();
 		this.finishRename(false);
 	}
 
 	beginRename(): void {
 		const rename = this.getRename?.();
 		if (!rename || this.edit.value) return;
-		this.closeTitleMenu();
+		this.toolbar.hideDropdown();
 		this.edit.value = this.instantiationService.createInstance(InlineEditInputBox, this.heading, renameData({
 			name: this.title,
 			validate: name => isArtifactName(name) ? undefined : localize('sessions.artifacts.invalidName', 'Enter a name of up to 200 characters.'),
@@ -233,7 +224,7 @@ export class ArtifactEditorToolbar extends Disposable {
 		if (!this.edit.value) return;
 		this.edit.clear();
 		this.updateTitle();
-		if (restoreFocus && this.hasTitleActions) this.titleMenu?.focus();
+		if (restoreFocus && this.hasTitleActions) this.toolbar.getOverflowAnchor()?.focus();
 	}
 
 	protected override disposeCore(): void {

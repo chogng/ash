@@ -496,7 +496,7 @@ test('A new Agent turn reads and moves a saved layer after all desktop renderers
 		};
 		const reopened = await openSavedDesign(104);
 		const header = reopened.locator('.ash-artifact-editor-header:visible');
-		await header.getByRole('button', { name: 'Artifact menu' }).click();
+		await header.getByRole('button', { name: 'More Actions' }).click();
 		await reopened.getByRole('menuitem', { name: 'Version history' }).click();
 		const versionsDialog = reopened.locator('.ash-artifact-versions');
 		await expect(versionsDialog).toContainText('Chat edit');

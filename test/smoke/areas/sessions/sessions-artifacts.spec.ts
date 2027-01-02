@@ -1375,7 +1375,7 @@ restartTest('Sessions Slides autosaves a saved artifact and exports an independe
 		await openDeck();
 		const workspace = page.locator('[data-artifact-mode="slides"]:visible');
 		const heading = page.locator('.ash-artifact-editor-header:visible');
-		const artifactTitle = heading.getByRole('button', { name: 'Artifact menu' });
+		const artifactTitle = heading.getByRole('button', { name: 'More Actions' });
 		await expect(page.getByRole('tab', { name: 'Studio launch', selected: true })).toBeVisible();
 		await artifactTitle.click();
 		await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();

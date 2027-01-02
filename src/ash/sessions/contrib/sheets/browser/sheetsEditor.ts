@@ -20,8 +20,12 @@ export class SheetsEditor extends ArtifactDraftEditor<SheetEditorWidget> {
 	}
 
 	protected override readonly versions = workbookVersions;
-	// The formula bar flexes to absorb narrow widths; keep the compact trailing actions fixed.
-	protected override readonly editorToolbarOptions: ArtifactEditorToolbarOptions = { responsiveBehavior: { enabled: false } };
+	protected override readonly editorToolbarOptions: ArtifactEditorToolbarOptions = {
+		responsiveBehavior: {
+			// Reserve space for filter views, the address and formula input before fitting the actions.
+			getAvailableWidth: () => Math.max(0, (this.getTitleControl()?.clientWidth ?? 0) - 180),
+		},
+	};
 	private readonly worker = this.instantiation.get(ISheetWorkerStartup);
 
 	override async setInput(input: IResourceEditorInput, signal: AbortSignal): Promise<void> {

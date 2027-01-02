@@ -18,7 +18,6 @@ export class DataEditor extends ArtifactDraftEditor<DataEditorWidget> {
 	protected override readonly versions = dataVersions;
 	protected override readonly editorToolbarOptions: ArtifactEditorToolbarOptions = {
 		responsiveBehavior: {
-			enabled: true,
 			getOverflowAction: item => item instanceof SubmenuItemAction && item.item.submenu === sourcesMenu
 				? this.editorWidget?.sourcePicker(item.actions) ?? item : item,
 		},

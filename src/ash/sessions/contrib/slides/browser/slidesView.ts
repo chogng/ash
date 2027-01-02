@@ -442,6 +442,7 @@ class SlideThumbnailList extends Disposable {
 export function createSlidesEditorToolbarOptions(view: SlidesView, contextKeyService: IContextKeyService, menus: IContextMenuService): ArtifactEditorToolbarOptions {
 	return {
 		contextKeyService,
+		moreActionsPlacement: { beforeActionId: 'sessions.artifacts.slides.present' },
 		actionViewItemProvider: (action, options) => {
 			if (action instanceof SubmenuItemAction && action.item.submenu === Menus.SlidesView) {
 				return new DropdownMenuActionViewItem(action, action.actions, {

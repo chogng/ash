@@ -120,7 +120,7 @@ for (const kind of ['whiteboard', 'design', 'slides', 'motion'] as const) {
 		await expect(surface(second, kind)).toHaveJSProperty('inert', false);
 		await expect(tab).toHaveText('Shared canvas');
 		await expectSavedEdit(second, kind, updated.shapes);
-		await header(second).getByRole('button', { name: 'Artifact menu' }).click();
+		await header(second).getByRole('button', { name: 'More Actions' }).click();
 		await second.getByRole('menuitem', { name: 'Rename', exact: true }).click();
 		const rename = header(second).getByRole('textbox', { name: 'Rename artifact' });
 		await rename.fill('Second writer');

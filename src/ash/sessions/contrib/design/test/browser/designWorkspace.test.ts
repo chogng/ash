@@ -490,19 +490,30 @@ suite('Design workspace', () => {
 		await page.keyboard.press('Escape');
 	});
 
-	test('Design keeps the artboard chooser in the header overflow and restores the split button', async () => {
+	test('Design shares one More menu for document actions and the overflowed artboard chooser', async () => {
 		const { page } = browserTests;
 		await openSessionsPage(page, 'multiHost');
 		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 		const header = page.locator('.ash-artifact-title-actions[data-toolbar-kind="design"]');
 		const play = header.getByRole('button', { name: 'Play', exact: true });
 		const more = header.getByRole('button', { name: 'More Actions', exact: true });
-		await expect(play).toBeDisabled();
-		await header.evaluate(node => node.style.maxWidth = '64px');
-		await more.click();
+		const popOut = page.getByRole('menuitem', { name: 'Open in new window', exact: true });
 		const choose = page.getByRole('menuitem', { name: 'Choose artboard to play' });
-		await expect(choose).toBeDisabled();
+		await expect(play).toBeDisabled();
+		await expect(more.locator('[data-ash-icon-id="ellipsis"]')).toBeVisible();
+		await more.press('Enter');
+		await expect(popOut).toBeVisible();
+		await expect(choose).toHaveCount(0);
 		await page.keyboard.press('Escape');
+		await expect(more).toBeFocused();
+		await header.evaluate(node => node.style.maxWidth = '64px');
+		await expect(play).toHaveCount(0);
+		await expect(header.getByRole('button')).toHaveCount(1);
+		await more.click();
+		await expect(choose).toBeDisabled();
+		await expect(popOut).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(more).toBeFocused();
 		await page.getByRole('region', { name: 'Design canvas' }).getByRole('button', { name: 'Phone', exact: true }).click();
 		await more.click();
 		await choose.press('ArrowRight');
@@ -513,6 +524,10 @@ suite('Design workspace', () => {
 		await header.evaluate(node => node.style.removeProperty('max-width'));
 		await expect(play).toBeEnabled();
 		await expect(header.getByRole('button', { name: 'Choose artboard to play' })).toBeEnabled();
+		await more.click();
+		await expect(popOut).toBeVisible();
+		await expect(choose).toHaveCount(0);
+		await page.keyboard.press('Escape');
 	});
 
 	test('Agent-created Design layers and rules play immediately and accept a revision in the open editor', async () => {

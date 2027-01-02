@@ -1391,7 +1391,7 @@ suite('Slides view', () => {
 		await page.getByRole('button', { name: 'Blank', exact: true }).click();
 		const canvas = page.getByRole('region', { name: 'Design canvas' });
 		const toolbarCount = await page.locator('.ash-floating-toolbar').count();
-		await header.getByRole('button', { name: 'Artifact menu', exact: true }).click();
+		await header.getByRole('button', { name: 'More Actions', exact: true }).click();
 		const [popup] = await Promise.all([
 			page.waitForEvent('popup'),
 			page.getByRole('menuitem', { name: 'Open in new window', exact: true }).click(),

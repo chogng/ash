@@ -2805,7 +2805,7 @@ test('Design exports visible frames as navigable pages without embedding editabl
 	assert.equal(CommandsRegistry.hasCommand('sessions.artifacts.open.sites'), false);
 	fixture.openMode(CanvasWorkspaceId.Design);
 	const copy = fixture.copies.getDocument(CanvasWorkspaceId.Design);
-	fixture.click('Artifact menu');
+	fixture.click('More Actions');
 	assert.ok(!contextMenu!.getActions().some(action => action.label === 'Export'));
 	services.get(IContextMenuService).hideContextMenu();
 	const { artifactExportActions } = await import('../../contrib/artifact/browser/artifactExport.js');
@@ -3620,7 +3620,7 @@ test('Artifacts menu commands use their originating workspace and reject hidden 
 	first.click('More Actions');
 	const menu = contextMenu!;
 	const actions = menu.getActions();
-	assert.deepEqual(actions.map(action => action.label), ['Open document']);
+	assert.deepEqual(actions.map(action => action instanceof Separator ? 'separator' : action.label), ['Open in new window', 'separator', 'Open document']);
 	const menuContext = menu.getActionsContext?.();
 	assert.equal(menuContext, source);
 	services.get(IContextMenuService).hideContextMenu();
@@ -6494,7 +6494,7 @@ test('Slides documents autosave, export and reopen through the artifact catalog'
 	await saved;
 	assert.equal(fixture.saveDialogs, 0);
 
-	view.click('Artifact menu');
+	view.click('More Actions');
 	assert.ok(!contextMenu!.getActions().some(action => action.label === 'Export'));
 	services.get(IContextMenuService).hideContextMenu();
 	await deck.exportSource();

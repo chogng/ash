@@ -70,7 +70,7 @@ export const sourceOptions = new MenuId('data.sourceOptions');
 // Keep the view and source controls together before the shared artifact actions.
 MenuRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: viewMenu, title: labels.view, group: 'navigation', order: -5, when: data });
 MenuRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: sourcesMenu, title: labels.source, icon: Lxicon.database, group: 'navigation', order: -4, when: ContextKeyExpr.and(data, showSources.isEqualTo(true)) });
-MenuRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: sourceOptions, title: labels.settings, icon: Lxicon.ellipsisLarge, group: 'navigation', order: -2, when: data });
+MenuRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: sourceOptions, title: labels.settings, icon: Lxicon.gear, group: 'navigation', order: -2, when: data });
 
 const selectedType = new RawContextKey<string>('sessions.data.selectedType', '');
 const hasCard = ContextKeyExpr.has(selectedType.key);

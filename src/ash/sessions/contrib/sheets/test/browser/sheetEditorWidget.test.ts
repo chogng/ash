@@ -20,7 +20,9 @@ suite('Sheet editor', () => {
 		const header = page.locator('.ash-artifact-editor-header:visible');
 		const data = page.locator('.ash-data-editor-pane:visible');
 		await expect(data.locator('.ash-data-header')).toHaveCount(0);
-		await expect(header.locator('[data-action-id="submenu.sessions.artifacts.titleActions"]')).toHaveCount(1);
+		const more = header.getByRole('button', { name: 'More Actions', exact: true });
+		await expect(more).toHaveCount(1);
+		await expect(header.getByRole('button', { name: 'Source options' }).locator('[data-ash-icon-id="gear"]')).toBeVisible();
 		await expect(data.locator('.ash-floating-toolbar [data-action-id="submenu.data.add"]')).toBeVisible();
 		await expectFloatingToolbarLayout(data.locator('.ash-floating-toolbar'));
 		await header.getByRole('button', { name: 'Source options' }).click();
@@ -34,16 +36,17 @@ suite('Sheet editor', () => {
 
 		// An overflowed split button still offers both the mode toggle and its commands.
 		await header.evaluate(node => { node.style.maxWidth = '120px'; });
-		await header.getByRole('button', { name: 'More Actions' }).click();
+		await expect(header.getByRole('button', { name: 'Source data' })).toHaveCount(0);
+		await more.click();
+		await expect(page.getByRole('menuitem', { name: 'Rename', exact: true })).toBeVisible();
 		await page.getByRole('menuitem', { name: 'Comment options', exact: true }).hover();
 		await expect(page.getByRole('menuitemcheckbox', { name: 'Comment', exact: true })).toBeVisible();
 		await page.getByRole('menuitem', { name: 'Show all comments' }).click();
 		await expect(page.getByRole('dialog', { name: 'Comments', exact: true })).toBeVisible();
 		await page.keyboard.press('Escape');
-		await expect(header.getByRole('button', { name: 'More Actions' })).toBeFocused();
+		await expect(more).toBeFocused();
 		await page.keyboard.press('Escape');
-		await header.evaluate(node => { node.style.maxWidth = '250px'; });
-		await header.getByRole('button', { name: 'More Actions' }).click();
+		await more.click();
 		await page.getByRole('menuitem', { name: 'Data view', exact: true }).hover();
 		await page.getByRole('menuitemcheckbox', { name: 'Source data', exact: true }).click();
 		await expect(data.locator('.ash-data-source-preview')).toBeVisible();
@@ -52,9 +55,23 @@ suite('Sheet editor', () => {
 		await home.click();
 		await page.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Sheets example' }).click();
 		await expect(header.locator('[data-action-id^="data."], [data-action-id^="submenu.data."]')).toHaveCount(0);
+		await expect(more).toHaveCount(1);
 		await expect(header.getByRole('toolbar', { name: 'Sheet navigation' }).locator('[data-action-id="sheet.filterViews"]')).toBeVisible();
 		await expect(header.locator('.ash-artifact-title-actions [data-action-id="submenu.sessions.artifacts.commentOptions"]')).toBeVisible();
 		await expect(header.getByRole('toolbar').getByRole('textbox')).toHaveCount(0);
+		const share = header.getByRole('button', { name: 'Share', exact: true });
+		await expect(share).toBeVisible();
+		await header.evaluate(node => { node.style.maxWidth = '240px'; });
+		await expect(share).toHaveCount(0);
+		await header.getByRole('textbox', { name: 'Formula bar' }).click();
+		await more.click();
+		await expect(page.getByRole('menuitem', { name: 'Share', exact: true })).toBeVisible();
+		await expect(page.getByRole('menuitem', { name: 'Print preview', exact: true })).toBeVisible();
+		await expect(page.getByRole('menuitem', { name: 'Data view', exact: true })).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await expect(more).toBeFocused();
+		await header.evaluate(node => { node.style.removeProperty('max-width'); });
+		await expect(share).toBeVisible();
 		const toolbar = page.locator('.ash-artifact-draft-pane:visible .ash-floating-toolbar');
 		await expect(toolbar.locator('[data-action-id="sheet.bold"]')).toBeVisible();
 		await expect(toolbar.locator('[data-action-id="sessions.artifacts.toggleAsk"]')).toBeVisible();
@@ -71,14 +88,19 @@ suite('Sheet editor', () => {
 		const cell = sheet.getByRole('textbox', { name: 'Cell C2', exact: true });
 		await cell.click();
 		await expect(sheet.locator('.ash-sheet-print-preview')).toHaveCount(0);
-		const menu = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Artifact menu' });
+		const menu = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'More Actions' });
 		for (let i = 0; i < 2; i++) {
 			await menu.click();
 			await page.getByRole('menuitem', { name: 'Print preview', exact: true }).click();
 			const preview = sheet.getByRole('region', { name: 'Print preview' });
 			await expect(preview).toBeFocused();
 			await expect(sheet.locator('.ash-sheet-print-preview')).toHaveCount(1);
-			await preview.press('Escape');
+			if (i === 0) {
+				await menu.click();
+				await page.getByRole('menuitem', { name: 'Close print preview', exact: true }).click();
+			} else {
+				await preview.press('Escape');
+			}
 			await expect(cell).toBeFocused();
 		}
 	});
@@ -336,7 +358,7 @@ suite('Sheet editor', () => {
 		await page.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Sheets example' }).click();
 		const activeTab = page.locator('[data-part="titlebar"]').getByRole('tab', { selected: true });
 		await expect(activeTab).toHaveAccessibleName('Sheets example');
-		const menu = page.getByRole('button', { name: 'Artifact menu', exact: true });
+		const menu = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'More Actions', exact: true });
 		await menu.press('ContextMenu');
 		await expect(page.getByRole('menuitem', { name: 'Rename', exact: true })).toBeVisible();
 		await expect(menu).toHaveAttribute('aria-expanded', 'true');

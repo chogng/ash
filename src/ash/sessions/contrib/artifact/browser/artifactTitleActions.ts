@@ -38,8 +38,8 @@ export const showArtifactTitleMenu = new RawContextKey<boolean>('sessions.artifa
 export function registerArtifactTitleActions(): void {
 	CommandsRegistry.register(handoffArtifactToCodeCommand, handoffArtifactToCode);
 	MenuRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
-		submenu: artifactTitleMenu, title: localize2('sessions.artifacts.titleActions', 'Artifact menu'), icon: Lxicon.toolBarMore,
-		group: 'navigation', order: -1, when: showArtifactTitleMenu.isEqualTo(true),
+		submenu: artifactTitleMenu, title: localize2('sessions.artifacts.titleActions', 'Artifact menu'),
+		group: '4_manage', when: showArtifactTitleMenu.isEqualTo(true),
 	});
 }
 

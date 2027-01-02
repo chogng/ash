@@ -1249,7 +1249,7 @@ test('The sample Docs editor stays in Chat when Code opens or restores its side 
 	const actions = header.getByRole('toolbar', { name: 'Docs actions' });
 	await expect(actions.getByRole('button', { name: 'Comment', exact: true })).toBeVisible();
 	await expect(actions.getByRole('button', { name: 'Show Properties' })).toBeVisible();
-	await actions.getByRole('button', { name: 'Artifact menu' }).click();
+	await actions.getByRole('button', { name: 'More Actions' }).click();
 	await expect(page.getByRole('menuitem', { name: 'Collaborate', exact: true })).toBeVisible();
 	await expect(page.getByRole('menuitem', { name: 'Reload from disk' })).toHaveCount(0);
 	await page.getByRole('menuitem', { name: 'Preview Word layout', exact: true }).click();
@@ -3339,7 +3339,7 @@ test('Sheet grid keeps a merged cell when only its bottom right corner is visibl
 	const merged = cell('A6').locator('..');
 	await expect(merged).toHaveAttribute('aria-rowspan', '4');
 	await expect(merged).toHaveAttribute('aria-colspan', '3');
-	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Artifact menu' }).click();
+	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'More Actions' }).click();
 	await page.getByRole('menuitem', { name: 'Print preview', exact: true }).click();
 	const printed = sheet.getByRole('cell', { name: 'Spanning rows and columns', exact: true });
 	await expect(printed).toHaveAttribute('aria-rowspan', '4');
@@ -3873,7 +3873,7 @@ test('Sheet print preview paginates calculated values and returns to the selecte
 	const grid = sheet.getByRole('grid');
 	const cell = (name: string) => grid.getByRole('textbox', { name: 'Cell ' + name, exact: true });
 	const address = page.getByRole('textbox', { name: 'Go to cell' });
-	const menu = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Artifact menu' });
+	const menu = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'More Actions' });
 	await address.fill('A48');
 	await address.press('Enter');
 	await cell('A48').fill('Last row');
@@ -3932,7 +3932,7 @@ test('Sheet print preview shows the worksheet chart and limits filtered output t
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.locator('.ash-artifacts-card.sheet').click();
 	const sheet = page.locator('.ash-sheets-editor:visible');
-	const menu = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Artifact menu' });
+	const menu = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'More Actions' });
 	const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
 	const preview = sheet.getByRole('region', { name: 'Print preview' });
 	const cell = sheet.getByRole('textbox', { name: 'Cell C2', exact: true });
@@ -3974,7 +3974,7 @@ test('Sheet print preview fits a narrow pane and closes a blank sheet in Chinese
 	await page.locator('.ash-artifacts-card.sheet').click();
 	const sheet = page.locator('.ash-sheets-editor:visible');
 	await sheet.getByRole('button', { name: '添加工作表', exact: true }).click();
-	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: '作品菜单' }).click();
+	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: '更多操作' }).click();
 	await page.getByRole('menuitem', { name: '打印预览', exact: true }).click();
 	const preview = sheet.getByRole('region', { name: '打印预览' });
 	await expect(preview.getByRole('status')).toHaveText('A4 · 第 1 页，共 1 页');
@@ -6809,7 +6809,11 @@ test('Artifact details share the conversation and dock their views in the editor
 		await expect(titlebar.locator('.ash-editor-tab-strip-hosted').getByRole('tab', { selected: true })).toBeVisible();
 		await expect(sidePanel).toHaveAttribute('aria-pressed', 'true');
 		await expect(header.getByRole('button', { name: 'Export', exact: true })).toHaveCount(0);
-		await header.getByRole('button', { name: 'Artifact menu' }).click();
+		const more = header.getByRole('button', { name: 'More Actions', exact: true });
+		await expect(more.locator('[data-ash-icon-id="ellipsis"]')).toBeVisible();
+		await expect(header.locator('[data-ash-icon-id^="ellipsis"], [data-ash-icon-id="toolbar-more"]')).toHaveCount(1);
+		await more.click();
+		await expect(page.getByRole('menuitem', { name: 'Version history', exact: true })).toBeVisible();
 		await expect(page.getByRole('menuitem', { name: 'Export', exact: true })).toHaveCount(0);
 		await page.keyboard.press('Escape');
 		const toggle = header.getByRole('button', { name: /^(Show|Hide) (Canvas )?Properties$/u });
@@ -6847,7 +6851,7 @@ test('Artifact details share the conversation and dock their views in the editor
 			await editor.getByRole('textbox', { name: 'Cell B1', exact: true }).fill(kind);
 			await expect(pane.locator('dt')).toHaveText(['Rows', 'Columns', 'Active cell', 'Value']);
 			await expect(pane.locator('dd')).toHaveText(['4', '4', 'B1', kind]);
-			await editor.getByRole('button', { name: 'More Actions', exact: true }).click();
+			await editor.locator('.ash-floating-toolbar').getByRole('button', { name: 'More Actions', exact: true }).click();
 			await page.getByRole('menuitem', { name: 'Insert rows', exact: true }).hover();
 			await page.getByRole('menuitem', { name: 'Row below', exact: true }).click();
 			await expect(pane.locator('dd').first()).toHaveText('5');
@@ -6883,7 +6887,7 @@ test('Artifact details share the conversation and dock their views in the editor
 	await expect(designPane.locator('.ash-design-resources')).toBeVisible();
 	await expect(designPane.locator('.ash-design-guide-row')).toHaveCount(1);
 	await expect(designPane.locator('.ash-interaction-properties')).toHaveCount(1);
-	await expect(header.getByRole('button', { name: 'Artifact menu', exact: true })).toBeVisible();
+	await expect(header.getByRole('button', { name: 'More Actions', exact: true })).toBeVisible();
 	await expect(sidePanel).toHaveAttribute('aria-pressed', 'true');
 	await commands.runCommand('workbench.action.document.new');
 	await expect(editor.locator('.stanza-arkdown-prose:visible')).toBeVisible();
@@ -6991,13 +6995,13 @@ test('Artifact titlebar opens Properties for export, maximizes and toggles the e
 	const view = header.getByRole('button', { name: '视图', exact: true });
 	await expect(view).toBeVisible();
 	await expect(header.getByRole('button', { name: '添加幻灯片', exact: true })).toBeVisible();
-	const title = header.getByRole('button', { name: '作品菜单' });
+	const title = header.getByRole('button', { name: '更多操作' });
 	await expect(header.getByRole('button', { name: '显示画布属性' })).toBeVisible();
 	const icon = activeTab.locator('[data-ash-icon-id="slides-large"]');
 	await expect(icon).toBeVisible();
 	await expect(icon).not.toHaveCSS('color', await activeTab.evaluate(node => getComputedStyle(node).color));
 	await expect(header.locator('.ash-artifact-title')).toBeHidden();
-	await expect(title.locator('[data-ash-icon-id="artifacts"]')).toBeVisible();
+	await expect(title.locator('[data-ash-icon-id="ellipsis"]')).toBeVisible();
 	await expect(title.locator('.ash-dropdown-menu-indicator')).toBeHidden();
 	await title.press('Shift+F10');
 	const actions = page.getByRole('menu').getByRole('menuitem');
@@ -7068,7 +7072,7 @@ test('Saved artifact title actions keep the same document across link, pin, rena
 	await page.setViewportSize({ width: 1840, height: 900 });
 	const header = page.locator('.ash-artifact-editor-header:visible');
 	const activeTab = page.locator('[data-part="titlebar"]').getByRole('tab', { selected: true });
-	const menu = header.getByRole('button', { name: 'Artifact menu' });
+	const menu = header.getByRole('button', { name: 'More Actions' });
 	const sidebar = page.locator('.ash-sessions-activity-content');
 	const home = sidebar.getByRole('button', { name: 'Your library', exact: true });
 	const chooseAction = async (name: string) => {
@@ -7240,7 +7244,7 @@ for (const kind of ['design', 'slides', 'whiteboard', 'docs', 'sheet', 'data', '
 		if (canvasKind) await expect(action('Share')).toHaveCount(0);
 		else await expect(action('Share')).toBeVisible();
 		for (const name of ['Publish', 'Publish update', 'Manage website']) await expect(action(name)).toHaveCount(0);
-		await action('Artifact menu').click();
+		await action('More Actions').click();
 		await expect(page.getByRole('menuitem', { name: 'Copy link', exact: true })).toHaveCount(0);
 		await expect(page.getByRole('menuitem', { name: 'Export', exact: true })).toHaveCount(0);
 		if (canvasKind) await expect(page.getByRole('menuitem', { name: 'Share', exact: true })).toHaveCount(0);
@@ -7357,7 +7361,7 @@ test('Standalone Design keeps export in Properties and offers sharing on its lib
 	const dialog = page.getByRole('dialog', { name: 'Share', exact: true });
 	const create = dialog.getByRole('button', { name: 'Create and copy link' });
 	await expect(share).toHaveCount(0);
-	await header.getByRole('button', { name: 'Artifact menu', exact: true }).click();
+	await header.getByRole('button', { name: 'More Actions', exact: true }).click();
 	await expect(page.getByRole('menuitem', { name: 'Export', exact: true })).toHaveCount(0);
 	await page.keyboard.press('Escape');
 	const section = await openArtifactExport(page);
@@ -7528,7 +7532,7 @@ test('Deleting a shared design requires confirmation and removes its public webs
 	await card.click();
 	for (const choice of ['Cancel', 'Stop sharing and delete']) {
 		if (choice === 'Cancel') {
-			await header.getByRole('button', { name: 'Artifact menu' }).click();
+			await header.getByRole('button', { name: 'More Actions' }).click();
 		} else {
 			await library.click();
 			await card.click({ button: 'right' });

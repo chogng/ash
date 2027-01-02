@@ -612,7 +612,7 @@ test('Artifacts restores Sheet edits and Data dashboard notes after reopening', 
 	const draftBody = (kind: string) => page.locator(`[data-artifact-mode="${kind}"]:visible`);
 	const activeTab = () => page.locator('[data-part="titlebar"]').getByRole('tab', { selected: true });
 	const toolbar = () => page.locator('.ash-artifact-editor-header:visible');
-	const artifactMenu = () => toolbar().getByRole('button', { name: 'Artifact menu', exact: true });
+	const artifactMenu = () => toolbar().getByRole('button', { name: 'More Actions', exact: true });
 	const pin = () => page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Budget sheet', exact: true });
 	for (const [kind, value] of drafts) {
 		await openArtifacts();
