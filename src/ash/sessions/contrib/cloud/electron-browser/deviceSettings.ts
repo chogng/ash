@@ -8,7 +8,7 @@ import type { CloudDeviceState, CloudJob, CloudOutcome, CloudPeer, DeviceClient 
 import { ICloudHostService } from '../../../../platform/cloud/common/cloudHost.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import type { ManagementFormField, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
-import { ICloudService } from '../browser/cloud.js';
+import { ICloudService } from '../../../services/cloud/browser/cloud.js';
 import { commandArguments, deviceLabel } from './deviceActions.js';
 
 function outcome(value: CloudOutcome | null): string {

@@ -7,7 +7,7 @@ import { InstantiationType, registerSingleton } from '../../../../platform/insta
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { registerSettingsSection } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
 import { registerCloudActions } from './cloudActions.js';
-import { ICloudService } from './cloud.js';
+import { ICloudService } from '../../../services/cloud/browser/cloud.js';
 import { CloudService } from './cloudService.js';
 import { CloudSettings } from './cloudSettings.js';
 

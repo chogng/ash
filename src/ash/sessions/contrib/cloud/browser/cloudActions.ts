@@ -15,7 +15,8 @@ import { IProgressService, ProgressLocation } from '../../../../platform/progres
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { saveResourceAs } from '../../../../workbench/browser/download.js';
 import { OpenSettingsCommandId } from '../../../../workbench/contrib/preferences/common/preferences.js';
-import { cloudCommands, type ICloudManagement, ICloudService, type ICloudSite } from './cloud.js';
+import { type ICloudManagement, ICloudService, type ICloudSite } from '../../../services/cloud/browser/cloud.js';
+import { cloudCommands } from './cloud.js';
 import { checkUploadSize, collectSiteFiles, siteName } from './cloudUploads.js';
 
 class CloudActions {

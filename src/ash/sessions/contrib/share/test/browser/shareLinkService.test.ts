@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { URI } from '../../../../../base/common/uri.js';
+import { CloudService } from '../../../cloud/browser/cloudService.js';
+import { BrowserCloudHostService } from '../../../../../platform/cloud/browser/browserCloudHostService.js';
 import { CloudServerSettingId } from '../../../../../platform/cloud/common/cloud.js';
 import { TestConfigurationService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
 import { ShareLinkService } from '../../browser/shareLinkService.js';
@@ -14,8 +16,8 @@ const item: IShareSource = {
 suite('Share link service', () => {
 	test('deduplicates a resource per window and releases it when the dialog fails', async () => {
 		using configuration = new TestConfigurationService();
-		using first = new ShareLinkService(configuration);
-		using second = new ShareLinkService(configuration);
+		using first = new ShareLinkService(new CloudService(configuration, new BrowserCloudHostService()));
+		using second = new ShareLinkService(new CloudService(configuration, new BrowserCloudHostService()));
 		const key = item.resource.toString();
 		await assert.rejects(first.withShareSource(item, async request => {
 			assert.deepEqual(request, { resourceUri: item.resource });
@@ -37,7 +39,7 @@ suite('Share link service', () => {
 
 	test('releases the preview and blocks late writes after the provider returns', async () => {
 		using configuration = new TestConfigurationService({ source: JSON.stringify({ [CloudServerSettingId]: 'https://one.example.test' }) });
-		using service = new ShareLinkService(configuration);
+		using service = new ShareLinkService(new CloudService(configuration, new BrowserCloudHostService()));
 		let session: IShareSession | undefined;
 		await service.withShareSource(item, async request => { session = service.getShareSession(request); });
 		assert.ok(session);
@@ -51,7 +53,7 @@ suite('Share link service', () => {
 
 	test('invalidates a pending share when the server changes', async () => {
 		using configuration = new TestConfigurationService({ source: JSON.stringify({ [CloudServerSettingId]: 'https://one.example.test' }) });
-		using service = new ShareLinkService(configuration);
+		using service = new ShareLinkService(new CloudService(configuration, new BrowserCloudHostService()));
 		await service.withShareSource({ ...item, immutable: true }, async request => {
 			const links = service.getShareSession(request)!;
 			assert.equal(links.configured, true);

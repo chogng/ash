@@ -150,6 +150,9 @@ const { ArtifactPinService, IArtifactPinService } = await import('../../contrib/
 const { BrowserAuxiliaryWindowService, IAuxiliaryWindowService } = await import('../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js');
 const { IEditorPart } = await import('../../../workbench/browser/parts/editor/editorPart.js');
 await import('../../contrib/library/browser/library.contribution.js');
+const { ICloudService } = await import('../../services/cloud/browser/cloud.js');
+const { CloudService } = await import('../../contrib/cloud/browser/cloudService.js');
+const { BrowserCloudHostService } = await import('../../../platform/cloud/browser/browserCloudHostService.js');
 const { IShareLinkService } = await import('../../contrib/share/browser/share.js');
 const { ShareLinkService } = await import('../../contrib/share/browser/shareLinkService.js');
 await import('../../contrib/artifact/browser/artifact.contribution.js');
@@ -184,6 +187,7 @@ services.registerInstance(ICommandService, commandService);
 services.registerInstance(IContextKeyService, contextKeys);
 services.registerSingleton(IWorkingCopyService, () => services.createInstance(BrowserWorkingCopyService));
 services.registerInstance(IConfigurationService, configuration);
+services.registerSingleton(ICloudService, () => new CloudService(services.get(IConfigurationService), new BrowserCloudHostService()));
 services.registerSingleton(IShareLinkService, () => services.createInstance(ShareLinkService));
 services.registerInstance(IThemeService, theme);
 services.registerInstance(IWorkspaceContextService, new TestWorkspaceService({ id: 'design-test', folders: [] }));

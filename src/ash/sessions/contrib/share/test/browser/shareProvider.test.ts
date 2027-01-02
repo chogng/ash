@@ -13,6 +13,9 @@ import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../../../w
 import { ShareService } from '../../../../../workbench/contrib/share/browser/shareService.js';
 import { type IShareableItem, IShareService } from '../../../../../workbench/contrib/share/common/share.js';
 import { TestConfigurationService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
+import { BrowserCloudHostService } from '../../../../../platform/cloud/browser/browserCloudHostService.js';
+import { ICloudService } from '../../../../services/cloud/browser/cloud.js';
+import { CloudService } from '../../../cloud/browser/cloudService.js';
 import { IShareLinkService, type IShareSource, shareCommand } from '../../browser/share.js';
 import { ShareLinkService } from '../../browser/shareLinkService.js';
 import '../../browser/share.contribution.js';
@@ -34,6 +37,7 @@ test('Sessions Share offers the built-in provider alongside other providers with
 			return choose ? items[1] : undefined;
 		},
 	} as unknown as IQuickInputService);
+	services.registerSingleton(ICloudService, () => new CloudService(services.get(IConfigurationService), new BrowserCloudHostService()));
 	services.registerSingleton(IShareLinkService, () => services.createInstance(ShareLinkService));
 	services.registerSingleton(IShareService, () => services.createInstance(ShareService));
 	using host = WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['sessions.contrib.share']);

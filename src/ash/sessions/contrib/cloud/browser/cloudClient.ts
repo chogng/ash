@@ -3,7 +3,7 @@ import { isUUID } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { parseCloudServerOrigin } from '../../../../platform/cloud/common/cloud.js';
 import { shareModeHeader, shareProtocolHeader } from '../../../../platform/share/common/shareProtocol.js';
-import type { ICloudFile, ICloudManagement, ICloudSite } from './cloud.js';
+import type { ICloudFile, ICloudManagement, ICloudSite } from '../../../services/cloud/browser/cloud.js';
 import { siteName } from './cloudUploads.js';
 
 export function unavailable(): Error {

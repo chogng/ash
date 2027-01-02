@@ -9,7 +9,8 @@ import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import type { ManagementFormField, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
-import { cloudCommands, ICloudService } from './cloud.js';
+import { ICloudService } from '../../../services/cloud/browser/cloud.js';
+import { cloudCommands } from './cloud.js';
 import { scanPairingInvite } from './cloudPairingScanner.js';
 
 export class CloudSettings extends Disposable implements ManagementFormModel {

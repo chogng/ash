@@ -2,7 +2,7 @@ import { localize } from '../../../../nls.js';
 import { CloudServerSettingId, cloudToken, parseCloudServerOrigin } from '../../../../platform/cloud/common/cloud.js';
 import { ICloudHostService } from '../../../../platform/cloud/common/cloudHost.js';
 import { ConfigurationTarget, IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import type { ICloudManagement, ICloudService } from './cloud.js';
+import type { ICloudManagement, ICloudService } from '../../../services/cloud/browser/cloud.js';
 import { CloudClient, unavailable, verifyCloudAdmin, verifyCloudServer } from './cloudClient.js';
 
 export class CloudService implements ICloudService {

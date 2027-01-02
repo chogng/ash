@@ -2,8 +2,8 @@ import { Disposable } from '../../../../base/common/lifecycle.js';
 import { observableValue, type IObservable } from '../../../../base/common/observable.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
-import { CloudServerSettingId, parseCloudServerOrigin, privateChatOrigin } from '../../../../platform/cloud/common/cloud.js';
-import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { privateChatOrigin } from '../../../../platform/cloud/common/cloud.js';
+import { ICloudService } from '../../../services/cloud/browser/cloud.js';
 import { shareCreationWindow, shareDefaultDays, shareMaxBytes, shareMaxPages } from '../../../../platform/share/common/shareProtocol.js';
 import type { IShareableItem } from '../../../../workbench/contrib/share/common/share.js';
 import type { ISavedShare, IShareSource, IShareLink, ISharePayload, IShareSession, IShareLinkService } from './share.js';
@@ -43,10 +43,10 @@ export class ShareLinkService extends Disposable implements IShareLinkService {
 	private readonly pending = observableValue<ReadonlySet<string>>(this, new Set());
 	readonly sharingResources: IObservable<ReadonlySet<string>> = this.pending;
 
-	constructor(@IConfigurationService private readonly configuration: IConfigurationService) { super(); }
+	constructor(@ICloudService private readonly cloud: ICloudService) { super(); }
 
 	private get server(): string | undefined {
-		return parseCloudServerOrigin(this.configuration.getValue(CloudServerSettingId));
+		return this.cloud.origin;
 	}
 
 	getShareSession(item: IShareableItem): IShareSession | undefined {
