@@ -45,6 +45,7 @@
 	--ash-sessions-page-max-width: 820px;
 	--ash-sessions-catalog-max-width: 960px;
 	--ash-sessions-catalog-gutter: var(--ash-spacing-size200);
+	--ash-sessions-footer-inset: var(--ash-spacing-size80);
 	position: relative;
 	display: flex;
 	width: 100%;
@@ -94,6 +95,16 @@ html[data-window-material]
 
 .ash-sessions-window .ash-sessions-chat-input-card {
 	--stanza-suggest-top-inset: var(--ash-sessions-titlebar-height, 0px);
+}
+
+.ash-sessions-workbench-layout:not(.ash-mobile-layout)
+	:is(.ash-compact-chat-view > .ash-chat, .ash-native-chat)
+	> .ash-chat-input-part.has-conversation {
+	padding-bottom: 0;
+
+	> .ash-chat-input-footer {
+		padding-block: var(--ash-sessions-footer-inset);
+	}
 }
 
 .ash-sessions-titlebar-frame {

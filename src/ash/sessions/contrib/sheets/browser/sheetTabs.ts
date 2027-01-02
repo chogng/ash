@@ -41,7 +41,13 @@ export class SheetTabs extends Disposable {
 		};
 		const options = localize({ bundle: 'ash.artifacts', key: 'addSheetOptions' }, 'Add sheet options');
 		const dropdown: IAction = { id: 'sheet.addOptions', label: options, tooltip: options, enabled: true, run() { } };
-		this.dropdown = artifactDropdownProvider(menus, sheetMenuOptions);
+		this.dropdown = artifactDropdownProvider({
+			showContextMenu: delegate => {
+				// Keep each menu aligned with its trigger, but measure its gap from the top of the footer.
+				const inset = footer.clientTop + (footer.clientHeight - this.tabs.element.offsetHeight) / 2;
+				menus.showContextMenu({ ...delegate, gap: inset + (delegate.gap ?? 0) });
+			},
+		}, sheetMenuOptions);
 		const toolbar = this._register(new WorkbenchToolBar(footer, this.dropdown, {
 			ariaLabel: label,
 			actionViewItemProvider: (action, viewOptions) => new DropdownWithPrimaryActionViewItem(

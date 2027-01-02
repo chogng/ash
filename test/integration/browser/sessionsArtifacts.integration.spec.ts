@@ -5467,6 +5467,47 @@ test('Sheet charts render every menu type and use the selected range', { tag: '@
 	await expect(frame.getByRole('img')).toBeVisible();
 });
 
+test('Sheets aligns its footer with the sidebar and Chat in split view', async ({ page }) => {
+	await page.goto('/sessions.html?artifacts&artifactExamples&multiHost&sessionMode=chat&reviewTurn&themeReply=Ready');
+	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+	const sidebar = page.locator('[data-part="sidebar"]');
+	await sidebar.getByRole('button', { name: 'Task from Host A', exact: true }).click();
+	await sidebar.getByRole('button', { name: 'Your library', exact: true }).click();
+	const card = page.locator('.ash-library-home .ash-artifacts-card.sheet');
+	await expect(card).toBeVisible();
+	await page.evaluate(() => window.ashSessionsIntegration.bindChatSheet(true));
+	await card.click();
+	await page.getByRole('button', { name: 'Restore split view', exact: true }).click();
+
+	const accounts = sidebar.locator('.ash-sessions-sidebar-footer');
+	const composer = page.locator('[data-part="sessions"] .ash-chat-input-part:visible');
+	const chat = composer.locator('.ash-chat-input-footer');
+	const sheets = page.locator('.ash-sheet-footer:visible');
+	const add = sheets.getByRole('button', { name: 'Add sheet', exact: true });
+	const controls = [
+		accounts.getByRole('button', { name: 'Accounts', exact: true }),
+		chat.locator('.ash-chat-input-model-action'), add, sheets.getByRole('tab', { name: 'Sheet1' }),
+	];
+	await expect(chat).toHaveCSS('border-top-width', '0px');
+	for (const [width, height] of [[1455, 880], [1080, 760]]) {
+		await page.setViewportSize({ width, height });
+		await expect.poll(async () => {
+			const box = (await sheets.boundingBox())!;
+			return [box.x + box.width, box.y + box.height];
+		}).toEqual([width, height]);
+		for (const bar of [accounts, chat, sheets]) {
+			expect(await bar.evaluate(element => [element.getBoundingClientRect().bottom, element.clientHeight])).toEqual([height, 44]);
+		}
+		const input = (await composer.locator('.ash-sessions-chat-input-card').boundingBox())!;
+		expect(height - input.y - input.height).toBe(44);
+		for (const control of controls) {
+			const box = (await control.boundingBox())!;
+			expect([height - box.y - box.height, box.height]).toEqual([8, 28]);
+		}
+		expect((await add.boundingBox())!.x - (await sheets.boundingBox())!.x).toBe(8);
+	}
+});
+
 test('Sheets footer separates the add and tab menu triggers and keeps keyboard navigation', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.locator('.ash-artifacts-card.sheet').click();

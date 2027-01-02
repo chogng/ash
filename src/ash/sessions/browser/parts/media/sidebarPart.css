@@ -68,7 +68,7 @@
 
 .ash-sessions-sidebar-footer {
 	flex: 0 0 auto;
-	padding: var(--ash-spacing-size80) var(--ash-sessions-sidebar-row-inset);
+	padding: var(--ash-sessions-footer-inset);
 	border-top: var(--ash-strokeThickness) solid var(--ash-sessions-divider);
 }
 

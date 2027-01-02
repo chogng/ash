@@ -884,12 +884,11 @@
 
 .ash-sheet-footer {
 	box-sizing: border-box;
-	min-height: 36px;
 	min-width: 0;
 	display: flex;
 	align-items: center;
-	gap: var(--ash-spacing-size40);
-	padding-inline: var(--ash-spacing-size100);
+	gap: var(--ash-sessions-footer-inset);
+	padding: var(--ash-sessions-footer-inset);
 	background: var(--ash-sheet-chrome);
 	--ash-split-action-dropdown-width: var(--ash-spacing-size160);
 	border-top: var(--ash-strokeThickness) solid var(--ash-sheet-line);
@@ -897,12 +896,11 @@
 
 .ash-sheet-footer > .ash-toolbar {
 	flex: none;
-	margin-inline-end: var(--ash-spacing-size20);
 }
 
 .ash-sheet-footer .ash-tab-list {
 	--ash-tab-height: var(--ash-toolbar-actionSize);
-	--ash-tabList-contentInset: var(--ash-spacing-size20);
+	--ash-tabList-contentInset: 0px;
 	--ash-actionBar-gap: var(--ash-spacing-size40);
 	--ash-tab-list-item-radius: var(--ash-button-border-radius);
 	container-type: inline-size;
@@ -936,8 +934,6 @@
 
 @container (width < 430px) {
 	.ash-sheet-footer {
-		gap: var(--ash-spacing-size20);
-		padding-inline: var(--ash-spacing-size40);
 		overflow-x: auto;
 	}
 

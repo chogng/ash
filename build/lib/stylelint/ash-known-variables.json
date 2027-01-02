@@ -712,6 +712,7 @@
 		"--ash-sessions-control-height",
 		"--ash-sessions-description-on-gray",
 		"--ash-sessions-files-icon-gap",
+		"--ash-sessions-footer-inset",
 		"--ash-sessions-inline-action-size",
 		"--ash-sessions-inverse-zoom-factor",
 		"--ash-sessions-page-highlight-description",
