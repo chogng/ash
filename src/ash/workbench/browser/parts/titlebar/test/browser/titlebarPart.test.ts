@@ -86,7 +86,7 @@ const { LabelService } = await import('../../../../../services/label/common/labe
 const { ILocalizationService: LocalizationServiceId } = await import('../../../../../services/localization/common/localizationService.js');
 const { IConfigurationService } = await import('../../../../../../platform/configuration/common/configuration.js');
 const { InMemoryConfigurationService } = await import('../../../../../../platform/configuration/common/inMemoryConfigurationService.js');
-const { IContextKeyService } = await import('../../../../../../platform/contextkey/common/contextkey.js');
+const { IContextKeyService, ContextKeyExpr } = await import('../../../../../../platform/contextkey/common/contextkey.js');
 const { DebugTitleContribution } = await import('../../../../../contrib/debug/browser/debugTitle.js');
 const { IDebugService } = await import('../../../../../contrib/debug/common/debug.js');
 const { IHostService } = await import('../../../../../services/host/browser/host.js');
@@ -530,11 +530,12 @@ test('browser titlebar hosts the application menu in an ActionBar', () => {
 	const menuService = new MenuService(commandService, contextKeyService);
 	const fileMenu = new MenuId('test.titlebar.file');
 	const emptyEditMenu = new MenuId('test.titlebar.edit');
+	let titleReads = 0;
 	disposables.add(MenuRegistry.appendMenuItem(fileMenu, {
-		command: { id: 'test.titlebar.newFile', title: 'New File' },
+		command: { id: 'test.titlebar.newFile', get title() { titleReads++; return 'New File'; }, precondition: ContextKeyExpr.has('canCreateFile') },
 	}));
 	disposables.add(MenuRegistry.appendMenuItem(MenuId.MenubarMainMenu, {
-		title: 'File',
+		title: '&File',
 		submenu: fileMenu,
 		group: 'navigation',
 		order: 1,
@@ -592,6 +593,12 @@ test('browser titlebar hosts the application menu in an ActionBar', () => {
 	assert.ok(sidebarButton.querySelector('.ash-icon'));
 	assert.equal(sidebarButton.closest('.ash-action-view-item')?.classList.contains('icon'), true);
 	assert.equal(menubar.domNode.querySelectorAll('button').length, 2);
+	assert.equal(titleReads, 0, 'A closed application menu does not resolve command labels');
+	const transient = MenuRegistry.appendMenuItem(emptyEditMenu, {
+		command: { id: 'test.titlebar.edit.transient', title: 'Transient' },
+	});
+	transient.dispose();
+	assert.equal(titleReads, 0, 'Changes to a closed submenu do not rebuild other categories');
 
 	button.focus();
 	button.dispatchEvent(new browserEnvironment.window.KeyboardEvent('keydown', {
@@ -624,6 +631,21 @@ test('browser titlebar hosts the application menu in an ActionBar', () => {
 	}));
 	assert.deepEqual([...ownerDocument.querySelectorAll('.ash-context-view-menu:not([hidden]) > .ash-menu > .ash-action-view-item > button')].map(button => button.textContent), ['File']);
 	assert.equal(updatedButton.getAttribute('aria-expanded'), 'true');
+	assert.ok(titleReads > 0);
+	updatedButton.click();
+	const previousReads = titleReads;
+	const openFile = () => ownerDocument.dispatchEvent(new browserEnvironment.window.KeyboardEvent('keydown', {
+		key: 'f', altKey: true, bubbles: true, cancelable: true,
+	}));
+	const newFile = () => ownerDocument.querySelector<HTMLButtonElement>('[data-action-id="test.titlebar.newFile"] button')!;
+	openFile();
+	assert.equal(newFile().disabled, true);
+	assert.equal(titleReads, previousReads, 'A mnemonic reuses the unchanged menu snapshot');
+	updatedButton.click();
+	contextKeyService.setContext('canCreateFile', true);
+	assert.equal(titleReads, previousReads, 'An enablement change only invalidates the closed menu');
+	openFile();
+	assert.equal(newFile().disabled, false);
 	extraAction.dispose();
 	menubar.setTrailingActions([{ id: 'test.titlebar.back', label: 'Back', tooltip: 'Back', icon: Lxicon.arrowLeft, enabled: true, run() { } }]);
 	assert.deepEqual(

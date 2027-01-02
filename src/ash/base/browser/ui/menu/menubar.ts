@@ -240,10 +240,10 @@ export class MenuBar extends Disposable {
 		else this.openMenu(index, selectFirst);
 	}
 
-	private openMenu(index: number, selectFirst: boolean): void {
+	private openMenu(index: number, selectFirst: boolean, overflowActions?: IAction[]): void {
 		const button = index === MenuBar.OVERFLOW_INDEX ? this.overflowButton : this.buttons.find(entry => entry.index === index)?.button;
 		if (!button) return;
-		const actions = index === MenuBar.OVERFLOW_INDEX ? this.getOverflowActions() : this.menus[index]?.actions ?? [];
+		const actions = index === MenuBar.OVERFLOW_INDEX ? overflowActions ?? this.getOverflowActions() : this.menus[index]?.actions ?? [];
 		if (actions.length === 0) return;
 		this.closeMenu(false);
 		button.focus();
@@ -328,11 +328,13 @@ export class MenuBar extends Disposable {
 		if (event.isComposing || event.defaultPrevented) { this.altOnly = false; return; }
 		this.element.classList.toggle('show-mnemonics', this.options.alwaysOnMnemonics === true || event.altKey);
 		if (this.options.enableMnemonics && event.altKey && !event.ctrlKey && !event.metaKey && event.key.length === 1) {
-			const index = this.menus.findIndex(menu => this.mnemonic(menu.label) === event.key.toLocaleLowerCase());
+			// Compact hosts can supply their categories lazily. Match and open the same snapshot.
+			const compact = this.options.compactMode ? this.getOverflowActions() : undefined;
+			const index = (compact ?? this.menus).findIndex(menu => this.mnemonic(menu.label) === event.key.toLocaleLowerCase());
 			if (index >= 0) {
-				if (this.options.compactMode || this.overflowIndices.includes(index)) {
-					this.openMenu(MenuBar.OVERFLOW_INDEX, true);
-					this.activeMenu?.trigger(this.overflowIndices.indexOf(index));
+				if (compact || this.overflowIndices.includes(index)) {
+					this.openMenu(MenuBar.OVERFLOW_INDEX, true, compact);
+					this.activeMenu?.trigger(compact ? index : this.overflowIndices.indexOf(index));
 				} else this.openMenu(index, true);
 				event.preventDefault(); event.stopPropagation();
 				return;

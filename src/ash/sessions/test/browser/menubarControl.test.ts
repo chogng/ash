@@ -61,7 +61,10 @@ test('Sessions and Workbench menus keep product commands separate while sharing 
 	const categoryLabels = (): (string | null)[] => [...browser.window.document.querySelectorAll('.ash-context-view-menu:not([hidden]) > .ash-menu > .ash-action-view-item > button')].map(button => button.textContent);
 	const openFile = (control: BrowserMenubarControl): void => {
 		control.domNode.querySelector<HTMLButtonElement>('[data-action-id="ash.applicationMenu"] button')!.click();
-		browser.window.document.querySelector<HTMLButtonElement>('[data-action-id="menubar.0"] button')!.click();
+		const file = [...browser.window.document.querySelectorAll<HTMLButtonElement>('.ash-context-view-menu:not([hidden]) > .ash-menu > .ash-action-view-item > button')]
+			.find(button => button.textContent === 'File');
+		assert.ok(file);
+		file.click();
 	};
 	const execute = async (id: string): Promise<void> => {
 		const completed = new Promise<void>(resolve => { didRun = resolve; });
@@ -99,6 +102,7 @@ test('Sessions and Workbench menus keep product commands separate while sharing 
 		menuButton().click();
 		using helpCommand = MenuRegistry.appendMenuItem(MenuId.MenubarHelpMenu, { command: { id: 'test.sessions.menubar.command', title: 'Help command' } });
 		assert.equal(menuButton().getAttribute('aria-expanded'), 'false');
+		assert.equal(browser.window.document.activeElement, menuButton());
 		menuButton().click();
 		assert.deepEqual(categoryLabels(), ['File', 'Help']);
 		menubar.setTrailingActions([{ id: 'test.sessions.menubar.toggle', label: 'Toggle', tooltip: 'Toggle', enabled: true, checked: true, run() { } }]);

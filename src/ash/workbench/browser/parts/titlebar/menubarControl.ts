@@ -1,12 +1,11 @@
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles, defaultKeybindingLabelStyles, defaultMenuStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import './media/menubarControl.css';
-import { getActiveElement } from '../../../../base/browser/dom.js';
 import { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
-import { MenuBar, type IMenuBarOptions, type MenuBarMenu } from '../../../../base/browser/ui/menu/menubar.js';
+import { MenuBar, type IMenuBarOptions } from '../../../../base/browser/ui/menu/menubar.js';
 import { HorizontalDirection, VerticalDirection } from '../../../../base/browser/ui/menu/menu.js';
 import { ActionRunner, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
-import { Disposable, MutableDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { getWindowIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -30,37 +29,37 @@ interface MenubarOptions {
 
 /** Adapts the Base MenuBar to the containing toolbar's action and Tab lifecycle. */
 class ApplicationMenuActionViewItem extends ActionViewItem {
-	private readonly menubar = this._register(new MutableDisposable<MenuBar>());
 	private container: HTMLElement | undefined;
-	private structure: string | undefined;
 	private tabbable = true;
 
-	constructor(action: IAction, private readonly options: IMenuBarOptions, private readonly readMenus: () => MenuBarMenu[]) {
+	constructor(action: IAction, private readonly options: IMenuBarOptions, private readonly menu: IMenu) {
 		super(action);
+		this._register(menu);
 	}
 
 	override render(container: HTMLElement): void {
 		this.container = container;
-		this.refresh();
-	}
-
-	refresh(): void {
-		if (!this.container) return;
-		const menus = this.readMenus();
-		const structure = JSON.stringify(menus.map(menu => menu.label));
-		const hadFocus = this.container.contains(getActiveElement(this.container.ownerDocument)) || this.button?.getAttribute('aria-expanded') === 'true';
-		this.close();
-		if (!this.menubar.value || structure !== this.structure) {
-			this.menubar.clear();
-			const menubar = this.menubar.value = new MenuBar(this.container, this.options, defaultMenuStyles);
-			menubar.push(menus);
-			this.structure = structure;
-		} else {
-			for (const menu of menus) this.menubar.value.updateMenu(menu);
-		}
-		if (this.button?.getAttribute('aria-label') !== this.action.label) this.menubar.value?.update({ ariaLabel: this.action.label });
+		let categories: SubmenuAction[] | undefined;
+		let ariaLabel = this.action.label;
+		const menubar = this._register(new MenuBar(container, {
+			...this.options,
+			ariaLabel,
+			getCompactMenuActions: () => categories ??= this.menu.getActions()
+				.flatMap(([, actions]) => actions.filter(action => action instanceof SubmenuAction)),
+		}, defaultMenuStyles));
+		this._register(this.menu.onDidChange(event => {
+			// Resolve the latest command tree only when the compact menu is requested.
+			if (categories) {
+				categories = undefined;
+				this.close();
+			}
+			if (event.isStructuralChange && ariaLabel !== this.action.label) {
+				ariaLabel = this.action.label;
+				menubar.update({ ariaLabel });
+				this.setTabbable(this.tabbable);
+			}
+		}));
 		this.setTabbable(this.tabbable);
-		if (hadFocus) this.focus();
 	}
 
 	open(): void { this.button?.click(); }
@@ -80,7 +79,6 @@ class ApplicationMenuActionViewItem extends ActionViewItem {
 
 /** Workbench contributions supply one menu tree; Base MenuBar owns its interaction. */
 export class BrowserMenubarControl extends Disposable implements IMenubarControl {
-	private readonly menu: IMenu;
 	private readonly toolbar: MenuWorkbenchToolBar;
 	private readonly presentation: 'application-menu' | 'actions-only';
 	private readonly applicationMenuAction: IAction;
@@ -101,7 +99,6 @@ export class BrowserMenubarControl extends Disposable implements IMenubarControl
 	) {
 		super();
 		const applicationMenuLabel = () => localize(localizationService, { bundle: 'ash.regions', key: 'applicationMenu' }, 'Application menu');
-		this.menu = this._register(menuService.createMenu(options.applicationMenuId ?? MenuId.MenubarMainMenu, contextKeyService, { emitEventsForSubmenuChanges: true }));
 		const runner = this._register(new ActionRunner());
 		this._register(runner.onDidRun(event => {
 			if (!this.isDisposed && event.error !== undefined) notifications.error(toErrorMessage(event.error));
@@ -124,16 +121,14 @@ export class BrowserMenubarControl extends Disposable implements IMenubarControl
 			actionViewItemProvider: candidate => {
 				if (candidate !== action) return undefined;
 				const item = new ApplicationMenuActionViewItem(action, {
-					ariaLabel: applicationMenuLabel(), buttonStyles: defaultButtonStyles,
+					buttonStyles: defaultButtonStyles,
 					keybindingLabelStyles: defaultKeybindingLabelStyles,
 					contextViewContainer: contextViewService?.container,
 					iconPlacement: contextViewService?.menuIconPlacement,
 					enableMnemonics: true, actionRunner: runner,
 					getKeybinding: candidate => keybindingService.lookupKeybinding(candidate.id),
 					compactMode: { horizontal: HorizontalDirection.Right, vertical: VerticalDirection.Below },
-				}, () => this.menu.getActions().flatMap(([, actions]) => actions)
-					.filter((candidate): candidate is SubmenuAction => candidate instanceof SubmenuAction)
-					.map(candidate => ({ label: candidate.label, actions: [...candidate.actions] })));
+				}, menuService.createMenu(options.applicationMenuId ?? MenuId.MenubarMainMenu, contextKeyService, { emitEventsForSubmenuChanges: true }));
 				this.menuItem = item;
 				return item;
 			},
@@ -141,7 +136,6 @@ export class BrowserMenubarControl extends Disposable implements IMenubarControl
 		this.domNode = this.toolbar.element;
 		this.domNode.classList.add('ash-titlebar-left-actions');
 		this._register(this.toolbar.onDidChangeMenuItems(() => this.menuItem?.close()));
-		this._register(this.menu.onDidChange(() => this.menuItem?.refresh()));
 	}
 
 	setApplicationMenuHidden(hidden: boolean): void {
