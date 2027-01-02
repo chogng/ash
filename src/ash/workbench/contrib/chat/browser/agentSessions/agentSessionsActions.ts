@@ -1,3 +1,4 @@
+import { SessionsListUndoService } from '../../../sessions/browser/sessionsListUndoService.js';
 import { ISessionsListModelService } from '../../../sessions/browser/sessionsListModelService.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { IProgressService, ProgressLocation } from '../../../../../platform/progress/common/progress.js';
@@ -6,7 +7,7 @@ import { IDialogService, type IConfirmationDialogOptions, type IConfirmationDial
 import { IProfileStorageService, type RetainedDirectory } from '../../../../../platform/storage/common/profileStorageService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../sessions/common/agentHostSessionsProvider.js';
 import { parseSessionIdentity } from '../../../../services/sessions/common/session.js';
-import { INotificationService, Severity } from '../../../../../platform/notification/common/notification.js';
+import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import { IAgentSessionActionsService, getAgentSessionId, ISessionArtifactActions, type ISessionArtifactChoice } from './agentSessionsService.js';
@@ -185,34 +186,11 @@ function prepareChatResize(accessor: ServicesAccessor): (view: IChatViewPane, or
 export const RestoreAgentSessionActionId = 'agentSession.restore';
 
 function notifyArchived(list: ISessionsListModelService | undefined, notifications: INotificationService, undos: (() => Promise<void>)[], wording: ChatSessionArchiveActionWording): void {
-	if (!undos.length) return;
 	const message = (count: number) => wording === ChatSessionArchiveActionWording.MarkAsDone
 		? localize('chatSession.doneCount', 'Marked done: {0}', count)
 		: localize('chatSession.archivedCount', 'Archived: {0}', count);
-	if (list?.undoService.show(wording, undos, message)) return;
-	let restoring = false;
-	const notice = notifications.notify({
-		severity: Severity.Info,
-		message: message(undos.length),
-		actions: {
-			primary: [{
-				id: 'agentSession.undoArchive', label: localize('chatSession.undoArchive', 'Undo'), tooltip: '', enabled: true, keepOpen: true,
-				run: async () => {
-					if (restoring) return;
-					restoring = true;
-					try {
-						while (undos.length) {
-							await undos[undos.length - 1]!();
-							undos.pop();
-						}
-						notice.close();
-					} finally {
-						restoring = false;
-					}
-				},
-			}]
-		},
-	});
+	const undo = list?.undoService ?? new SessionsListUndoService();
+	undo.show(notifications, wording, undos, message);
 }
 
 export function registerAgentSessionActions(): void {

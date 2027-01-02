@@ -1,56 +1,59 @@
-import { toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { Event } from '../../../../base/common/event.js';
+import { localize } from '../../../../nls.js';
+import type { ChatSessionArchiveActionWording } from '../../../../platform/chat/common/sessionArchiveActions.js';
+import { type INotificationHandle, type INotificationService, Severity } from '../../../../platform/notification/common/notification.js';
 
 type Undo = () => void | Promise<void>;
-
-interface IPresenter {
-	visible(): boolean;
-	show(message: string, undo: Undo, closed: () => void): IDisposable;
-}
+type UndoKind = 'filters' | 'group' | ChatSessionArchiveActionWording;
 
 interface IBatch {
-	readonly presenter: IPresenter;
-	readonly kind: string;
+	readonly kind: UndoKind;
 	readonly changes: Undo[];
+	readonly handle: INotificationHandle;
 	running: boolean;
-	handle?: IDisposable;
 }
 
-/** Collects completed changes in the visible list. Each successful undo consumes one change. */
+/** Shares one undo notification across the window's session lists. */
 export class SessionsListUndoService {
-	private readonly presenters = new Set<IPresenter>();
 	private current?: IBatch;
 
-	registerPresenter(presenter: IPresenter): IDisposable {
-		this.presenters.add(presenter);
-		return toDisposable(() => {
-			this.presenters.delete(presenter);
-			if (this.current?.presenter === presenter) this.current.handle?.dispose();
+	show(notifications: INotificationService, kind: UndoKind, changes: readonly Undo[], message: (count: number) => string): void {
+		if (!changes.length) return;
+		const previous = this.current;
+		// A toast that has moved into history must not silently join a later batch.
+		const pending = previous?.kind === kind && previous.handle.visible && !previous.running
+			? [...previous.changes, ...changes] : [...changes];
+		previous?.handle.close();
+		const batch: IBatch = {
+			kind, changes: pending, running: false,
+			handle: notifications.notify({
+				severity: Severity.Info,
+				message: message(pending.length),
+				actions: {
+					primary: [{
+						id: 'sessions.list.undo', label: localize('sessions.list.undo', 'Undo'), tooltip: '', enabled: true, keepOpen: true,
+						run: () => this.undo(batch),
+					}],
+				},
+			}),
+		};
+		this.current = batch;
+		Event.once(batch.handle.onDidClose)(() => {
+			if (this.current === batch) this.current = undefined;
 		});
 	}
 
-	show(kind: string, changes: readonly Undo[], message: (count: number) => string): boolean {
-		const presenter = [...this.presenters].reverse().find(candidate => candidate.visible());
-		if (!presenter || !changes.length) return false;
-		const previous = this.current;
-		const pending = previous?.presenter === presenter && previous.kind === kind && !previous.running
-			? [...previous.changes, ...changes] : [...changes];
-		previous?.handle?.dispose();
-		const batch: IBatch = { presenter, kind, changes: pending, running: false };
-		this.current = batch;
-		batch.handle = presenter.show(message(pending.length), async () => {
-			if (batch.running || this.current !== batch) return;
-			batch.running = true;
-			try {
-				while (pending.length) {
-					await pending[pending.length - 1]!();
-					pending.pop();
-				}
-			} finally {
-				batch.running = false;
+	private async undo(batch: IBatch): Promise<void> {
+		if (batch.running || this.current !== batch) return;
+		batch.running = true;
+		try {
+			while (batch.changes.length) {
+				await batch.changes[batch.changes.length - 1]!();
+				batch.changes.pop();
 			}
-		}, () => {
-			if (this.current === batch) this.current = undefined;
-		});
-		return true;
+			if (this.current === batch) batch.handle.close();
+		} finally {
+			batch.running = false;
+		}
 	}
 }

@@ -34,7 +34,8 @@ import { MenuId, MenuRegistry } from '../../../../../platform/actions/common/act
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { ISessionDraftsService, SessionDraftsService } from '../../../../../workbench/contrib/sessions/browser/sessionDraftsService.js';
-import { INotificationService } from '../../../../../platform/notification/common/notification.js';
+import { INotificationService, Severity } from '../../../../../platform/notification/common/notification.js';
+import { NotificationService } from '../../../../../workbench/services/notification/common/notificationService.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { createDisconnectedRendererApi } from '../../../../../workbench/browser/rendererApi.js';
 import { IDialogService, type IConfirmationDialogResult, type IInputDialogOptions } from '../../../../../platform/dialogs/common/dialogs.js';
@@ -138,8 +139,11 @@ async function fixture(wording: 'archive' | 'done', archived = false, catalog?: 
 	const quickInput = resources.add(new TestQuickInputService({ container: layout.mainContainer, layoutService: layout, instantiationService: services }));
 	services.registerInstance(IQuickInputService, quickInput);
 	const errors: string[] = [];
-	const notices: import('../../../../../platform/notification/common/notification.js').INotification[] = [];
-	services.registerInstance(INotificationService, { notify(notice: typeof notices[number]) { notices.push(notice); return { close() { } }; }, error(message: string) { errors.push(message); } } as unknown as INotificationService);
+	const notifications = resources.add(new NotificationService(storage));
+	services.registerInstance(INotificationService, notifications);
+	resources.add(notifications.model.onDidAdd(item => {
+		if (item.severity === Severity.Error) errors.push(item.message);
+	}));
 	services.registerSingleton(ISessionSectionOrderService, () => services.createInstance(SessionSectionOrderService));
 	services.registerSingleton(ISessionGroupsService, () => services.createInstance(SessionGroupsService));
 	const commands = resources.add(new CommandService(services));
@@ -148,7 +152,7 @@ async function fixture(wording: 'archive' | 'done', archived = false, catalog?: 
 	services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));
 	services.registerSingleton(IAgentSessionActionsService, () => catalog
 		? services.createInstance(SessionActionsService, catalog) : services.createInstance(actionsDescriptor));
-	return Object.assign(resources, { provider, sessions, services, commands, quickInput, opened, configuration, storage, notices, errors, document: dom.window.document });
+	return Object.assign(resources, { provider, sessions, services, commands, quickInput, opened, configuration, storage, notifications, errors, document: dom.window.document });
 }
 
 test('bulk deletion previews only local folders and forwards the artifact checkbox', async () => {
@@ -391,8 +395,11 @@ test('Archive All continues after a provider failure and reports the localized r
 			{ sessionId: 'first', status: 'active' },
 			{ sessionId: 'second', status: 'archived' },
 		]);
-		assert.equal(current.notices.at(-1)?.message, '已归档 1 个会话');
-		await current.notices.at(-1)!.actions!.primary![0]!.run();
+		const notice = current.notifications.model.getNotifications().at(-1)!;
+		assert.equal(notice.message, '已归档 1 个会话');
+		assert.equal(notice.actions!.primary![0]!.label, '撤销');
+		await notice.actions!.primary![0]!.run();
+		assert.equal(current.notifications.model.get(notice.id), undefined);
 		assert.deepEqual(provider.restored, ['second']);
 		assert.deepEqual(groups.getGroups()[0]!.sessionIds, ['second']);
 	} finally {

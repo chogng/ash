@@ -208,7 +208,6 @@
     "chatSession.archiveAll": "全部归档",
     "chatSession.archivedCount": "已归档 {0} 个会话",
     "chatSession.doneCount": "已将 {0} 个会话标记为完成",
-    "chatSession.undoArchive": "撤销",
     "chatSession.unarchive": "取消归档",
     "chatSession.unarchiveAll": "全部取消归档",
     "chatSession.markAsDone": "标记为完成",

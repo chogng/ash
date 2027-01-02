@@ -1605,8 +1605,6 @@
     "sessions.storage.disableSuggestion": "不再显示",
     "sessions.list.workspace.none": "无工作区",
     "sessions.list.environment.all": "所有环境",
-    "sessions.list.undoLabel": "撤销：{0}",
-    "sessions.list.undoAvailable": "{0} 可在会话列表中撤销，通知将在 10 秒后关闭。",
     "sessions.list.undo": "撤销",
     "sessions.list.deleteGroup": "删除分组",
     "sessions.list.groupDeleted": "已删除分组“{0}”。",

@@ -4,8 +4,9 @@ import { scheduledMessages, manageScheduledMessage, SessionScheduledRequestsCard
 import type { IAutomationDescriptor } from '../../../workbench/services/automation/common/automation.js';
 import type { IAutomationService } from '../../../workbench/services/automation/common/automationService.js';
 import { IAutomationRunner } from '../../../workbench/contrib/chat/common/automations/automationRunner.js';
-import { mock } from 'node:test';
-import { SessionsListNotification } from '../../../workbench/contrib/sessions/browser/views/sessionsListNotification.js';
+import { TestNotificationService } from '../../../workbench/services/notification/test/common/testNotificationService.js';
+import { NotificationActionRunner } from '../../../workbench/browser/parts/notifications/notificationsCommands.js';
+import { runPrimaryNotificationAction } from '../../../workbench/browser/parts/notifications/notificationsActions.js';
 import type { SessionListElementKind } from '../../../workbench/contrib/sessions/browser/views/sessionsListCommon.js';
 import { SessionNotificationRenderer, SessionsTreeDelegate } from '../../../workbench/contrib/sessions/browser/views/sessionsListRenderers.js';
 import { SessionsListStateStorage } from '../../../workbench/contrib/sessions/browser/views/sessionsListStateStorage.js';
@@ -2447,6 +2448,7 @@ test('The sidebar filters durable automation metadata and preserves the active s
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	using domLifetime = toDisposable(() => dom.window.close());
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'list', flushInterval: 0 });
+	using notifications = new NotificationService(storage);
 	using selectionChanged = new Emitter<void>();
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
@@ -2509,7 +2511,7 @@ test('The sidebar filters durable automation metadata and preserves the active s
 	const makeList = (mode: ConstructorParameters<typeof SessionsList>[2]) => new TestSessionsList(dom.window.document.body, 'Sessions', mode, {
 		...management, get sessions() { return catalog.map(session => copySession(session, { windowMode: mode === 'chat' ? 'chat' : 'code' })); },
 	}, view,
-		github, emptyGroups, storage, projects, listCommands, context, listCustomViews, listMenus, listNotifications,
+		github, emptyGroups, storage, projects, listCommands, context, listCustomViews, listMenus, notifications,
 		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, menuContexts, undefined, scopes);
 	const rows = (list: SessionsList) => Array.from(list.domNode.querySelectorAll<HTMLElement>('[data-row-order-id]'), row => row.dataset.rowOrderId);
 	const submenuAction = (list: SessionsList, submenu: string, id: string): IAction => {
@@ -2585,11 +2587,12 @@ test('The sidebar filters durable automation metadata and preserves the active s
 	await menu!.getActions().find(action => action.id === 'sessionsViewPane.resetFilters')!.run();
 	menu!.onHide?.(true);
 	assert.deepEqual(rows(code), ['manual', 'run']);
-	const undo = code.domNode.querySelector<HTMLButtonElement>('.ash-sessions-list-notification button')!;
-	undo.focus();
-	undo.click();
-	await Promise.resolve();
-	assert.equal(code.domNode.querySelector('.ash-sessions-list-notification'), null);
+	const notice = notifications.model.getNotifications()[0]!;
+	assert.equal(notice.message, '已重置会话列表筛选器。');
+	const undo = notice.actions!.primary![0]!;
+	assert.equal(undo.label, '撤销');
+	await undo.run();
+	assert.deepEqual(notifications.model.getNotifications(), []);
 	assert.deepEqual(rows(code), ['manual']);
 	await submenuAction(code, 'sessions.list.environment', 'sessions.list.environment.all').run();
 	assert.deepEqual(rows(code), ['manual', 'run', remoteId]);
@@ -2651,63 +2654,43 @@ test('The sidebar filters durable automation metadata and preserves the active s
 	assert.equal(parent(), 'recent');
 });
 
-test('list Undo counts only visible time outside hover and keyboard focus', () => {
-	const dom = new JSDOM('<!doctype html><body></body>', { pretendToBeVisual: true });
-	using lifetime = toDisposable(() => dom.window.close());
-	mock.timers.enable({ apis: ['Date', 'setTimeout'] });
-	using timers = toDisposable(() => mock.timers.reset());
-	const { body } = dom.window.document;
-	using aria = setARIAContainer(body);
-	using services = new InstantiationService();
-	registerListNotificationServices(services, listNotifications);
-	using notice = new SessionsListNotification(body, 'Filters reset', () => { }, services, () => { });
-	const region = body.querySelector<HTMLElement>('.ash-sessions-list-notification')!;
-	mock.timers.tick(4000);
-	region.dispatchEvent(new dom.window.MouseEvent('mouseenter'));
-	mock.timers.tick(12000);
-	const button = region.querySelector('button')!;
-	button.focus();
-	region.dispatchEvent(new dom.window.MouseEvent('mouseleave'));
-	mock.timers.tick(12000);
-	assert.ok(region.isConnected);
-	button.blur();
-	mock.timers.tick(5999);
-	assert.ok(region.isConnected);
-	mock.timers.tick(1);
-	assert.ok(!region.isConnected);
+test('list Undo remains available in history without merging a later group deletion', async () => {
+	using notifications = new TestNotificationService();
+	const undo = new SessionsListUndoService();
+	const calls: number[] = [];
+	undo.show(notifications, 'group', [() => { calls.push(1); }], String);
+	const first = notifications.model.getNotifications()[0]!;
+	first.updateVisibility(true);
+	first.updateVisibility(false);
+	assert.equal(notifications.model.get(first.id)?.actions?.primary?.[0]?.label, 'Undo');
+	undo.show(notifications, 'group', [() => { calls.push(2); }], String);
+	const [next] = notifications.model.getNotifications();
+	assert.equal(next!.message, '1');
+	await first.actions!.primary![0]!.run();
+	await next!.actions!.primary![0]!.run();
+	assert.deepEqual(calls, [2]);
+	assert.deepEqual(notifications.model.getNotifications(), []);
 });
 
 test('list Undo prevents duplicate requests and remains available after failure', async () => {
-	const dom = new JSDOM('<!doctype html><body><button>Sessions</button></body>', { pretendToBeVisual: true, url: 'https://ash.test' });
-	using lifetime = toDisposable(() => dom.window.close());
-	const { body } = dom.window.document;
-	using aria = setARIAContainer(body);
-	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'undo', flushInterval: 0 });
-	using notifications = new NotificationService(storage);
-	using services = new InstantiationService();
-	registerListNotificationServices(services, notifications);
-	const row = body.querySelector('button')!;
+	using notifications = new TestNotificationService();
+	using runner = new NotificationActionRunner(notifications);
 	const pending = new DeferredPromise<void>();
 	let attempts = 0;
-	using notice = new SessionsListNotification(body, 'Filters reset', () => {
+	new SessionsListUndoService().show(notifications, 'filters', [() => {
 		if (++attempts === 1) return pending.p;
-	}, services, () => row.focus());
-	const undo = body.querySelector<HTMLButtonElement>('.view-notification .message-action-button')!;
-	undo.focus();
-	undo.click();
-	assert.equal(undo.getAttribute('aria-disabled'), 'true');
-	undo.click();
+	}], () => 'Filters reset');
+	const item = notifications.model.getNotifications()[0]!;
+	const invoke = () => runPrimaryNotificationAction(item.actions!.primary![0]!, runner, () => notifications.model.remove(item.id));
+	const first = invoke();
+	await invoke();
 	assert.equal(attempts, 1);
 	await pending.error(new Error('Could not undo'));
-	await new Promise<void>(resolve => setImmediate(resolve));
-	assert.equal(notifications.model.getNotifications()[0]?.message, 'Could not undo');
-	assert.equal(undo.hasAttribute('aria-disabled'), false);
-	assert.equal(dom.window.document.activeElement, undo);
-	undo.click();
-	await new Promise<void>(resolve => setImmediate(resolve));
+	await first;
+	assert.deepEqual(notifications.model.getNotifications().map(entry => entry.message), ['Filters reset', 'Could not undo']);
+	await invoke();
 	assert.equal(attempts, 2);
-	assert.equal(undo.isConnected, false);
-	assert.equal(dom.window.document.activeElement, row);
+	assert.equal(notifications.model.get(item.id), undefined);
 });
 
 test('A notice keeps keyboard focus across other modes and returns it to the list on Escape', () => {
@@ -2779,43 +2762,40 @@ test('Obsolete shared preferences are removed without changing per-mode settings
 	assert.deepEqual(reopened.getSort('code'), { field: 'updated', direction: 'descending' });
 });
 
-test('list Undo merges batches, retries only remaining changes and forgets dismissed operations', async () => {
+test('list Undo merges visible changes, retries only remaining changes and forgets dismissed operations', async () => {
+	using notifications = new TestNotificationService();
 	const undo = new SessionsListUndoService();
-	let invoke!: () => void | Promise<void>;
-	let dismiss!: () => void;
-	let visible = true;
-	const labels: string[] = [];
-	using presenter = undo.registerPresenter({
-		visible: () => visible,
-		show: (message, run, closed) => {
-			labels.push(message);
-			invoke = run;
-			dismiss = closed;
-			return toDisposable(closed);
-		},
-	});
 	const calls: number[] = [];
 	let fail = true;
 	const change = (id: number) => async () => {
 		calls.push(id);
 		if (fail && id === 2) throw new Error('retry');
 	};
-	undo.show('archive', [change(1)], String);
-	undo.show('archive', [change(2), change(3)], String);
+	const show = (kind: 'group' | 'filters', ...ids: number[]) => {
+		undo.show(notifications, kind, ids.map(change), String);
+		const items = notifications.model.getNotifications();
+		assert.equal(items.length, 1);
+		const item = items[0]!;
+		item.updateVisibility(true);
+		return item;
+	};
+	assert.equal(show('group', 1).message, '1');
+	const merged = show('group', 2, 3);
+	assert.equal(merged.message, '3');
+	const invoke = () => merged.actions!.primary![0]!.run();
 	await assert.rejects(async () => invoke(), /retry/);
 	fail = false;
 	await invoke();
 	assert.deepEqual(calls, [3, 2, 2, 1]);
-	dismiss();
-	undo.show('archive', [change(4)], String);
-	undo.show('delete', [change(5)], String);
-	dismiss();
-	undo.show('delete', [change(6)], String);
-	await invoke();
+	assert.deepEqual(notifications.model.getNotifications(), []);
+	show('filters', 4);
+	const dismissed = show('group', 5);
+	assert.equal(dismissed.message, '1');
+	notifications.model.remove(dismissed.id);
+	const last = show('group', 6);
+	assert.equal(last.message, '1');
+	await last.actions!.primary![0]!.run();
 	assert.deepEqual(calls, [3, 2, 2, 1, 6]);
-	assert.deepEqual(labels, ['1', '3', '1', '1', '1']);
-	visible = false;
-	assert.equal(undo.show('archive', [change(7)], String), false);
 });
 
 test('scheduled cards isolate provider threads, retire one-time delivery before sending and reject stale actions', async () => {

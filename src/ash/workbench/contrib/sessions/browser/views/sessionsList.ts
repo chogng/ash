@@ -1,6 +1,5 @@
 import { IAutomationService } from '../../../../services/automation/common/automationService.js';
 import { scheduledMessages, SessionScheduledRequestsCard } from './sessionScheduledRequestsCard.js';
-import { SessionsListNotification } from './sessionsListNotification.js';
 import { SessionsListRenderedRows } from './sessionsListRenderedRows.js';
 import { SessionsListStateStorage } from './sessionsListStateStorage.js';
 import type { IPendingSessionSection } from './pendingSessions.js';
@@ -138,7 +137,6 @@ export class SessionsList extends DomWidget {
 	private migratingCodeFolderProjects = false;
 	private projectsFailed = false;
 	private projectsLoading = false;
-	private readonly undoNotice = this._register(new MutableDisposable<SessionsListNotification>());
 	private readonly projectLoadNotice = this._register(new MutableDisposable());
 	private readonly catalog: SessionsCatalogListInput | undefined;
 	private readonly createProjectForConversation: ((creator: NonNullable<SessionListProjectOrganization['creator']>, restoreFocus: () => void) => void) | undefined;
@@ -320,10 +318,6 @@ export class SessionsList extends DomWidget {
 		this.listToolbar.setActions([this.filterAction]);
 		this.listToolbar.element.classList.add('ash-sessions-list-more');
 		this._register(addDisposableListener(this.listToolbar.element, 'click', event => event.stopPropagation()));
-		this._register(listModel.undoService.registerPresenter({
-			visible: () => this.domNode.isConnected && this.domNode.getClientRects().length > 0,
-			show: (message, undo, closed) => this.undoNotice.value = new SessionsListNotification(this.domNode, message, undo, this.instantiation, () => this.focus(), closed),
-		}));
 		this._register(listModel.registerTree(mode, {
 			read: () => this.tree.readTree(),
 			revealSession: sessionId => {
@@ -843,10 +837,8 @@ export class SessionsList extends DomWidget {
 	}
 
 	private showUndo(kind: 'filters' | 'group', message: string, undo: () => void | Promise<void>): void {
-		if (!this.listModel.undoService.show(kind, [undo], count => kind === 'group' && count > 1
-			? localize('sessions.list.groupsDeleted', 'Deleted {0} groups.', count) : message)) {
-			this.undoNotice.value = new SessionsListNotification(this.domNode, message, undo, this.instantiation, () => this.focus());
-		}
+		this.listModel.undoService.show(this.notifications, kind, [undo], count => kind === 'group' && count > 1
+			? localize('sessions.list.groupsDeleted', 'Deleted {0} groups.', count) : message);
 	}
 
 	private getLocalProjectActions(id: string, title: string, project: ProjectSummary, row: SessionHeaderTemplate, anchor: ContextMenuAnchor): IAction[] {

@@ -1,9 +1,0 @@
-.ash-sessions-list-notification {
-	flex: none;
-	margin-inline: var(--ash-sessions-sidebar-row-inset);
-	padding-inline: var(--ash-spacing-size80);
-	border: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, var(--ash-border));
-	border-radius: var(--ash-cornerRadius-medium);
-	font-size: var(--ash-fontSize-label1);
-}

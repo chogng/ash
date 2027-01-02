@@ -340,14 +340,14 @@ suite('Sessions list toolbar', () => {
 		await more.press('Enter');
 		await page.getByRole('menuitem', { name: 'Reset Filters', exact: true }).click();
 		await expect(hostB).toBeVisible();
-		const notice = list.locator('.ash-sessions-list-notification');
+		const notice = page.locator('.ash-notification-host .ash-notification').filter({ hasText: 'Session list filters reset.' });
 		await expect(notice).toBeVisible();
-		await notice.getByRole('button', { name: /^Undo/ }).press('Enter');
+		await notice.getByRole('button', { name: 'Undo', exact: true }).press('Enter');
 		await expect(hostB).toHaveCount(0);
 		await expect(notice).toHaveCount(0);
 		await more.press('Enter');
 		await page.getByRole('menuitem', { name: 'Reset Filters', exact: true }).click();
-		await notice.getByRole('button', { name: 'Dismiss' }).press('Escape');
+		await notice.getByRole('button', { name: 'Remove notification' }).press('Escape');
 		await expect(notice).toHaveCount(0);
 		await expect(hostB).toBeVisible();
 	});

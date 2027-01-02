@@ -5,6 +5,7 @@ import type { } from '../../../../../../../test/fixtures/browser/sessions.page.j
 import { checkSessionsErrors, openSessionsPage } from '../../../../test/browser/sessionsBrowserTest.js';
 import { paintPixel } from '../../../../../../../test/automation/design.js';
 import { expectInlineInput } from '../../../../../../../test/automation/inlineEdit.js';
+import { QuickAccess } from '../../../../../../../test/automation/quickaccess.js';
 import { sessionIdentity, threadIdentity } from '../../../../../workbench/services/sessions/common/session.js';
 
 suite('Sessions list rendering', () => {
@@ -379,6 +380,39 @@ suite('Sessions list actions and previews', () => {
 			await expect(preview).toHaveCount(0);
 		}
 		expect(await warmedHosts()).toEqual(['Host A', 'Host B']);
+	});
+
+	test('Code restores a deleted session group and its membership from the notification center', async () => {
+		const { page } = browserTests;
+		await openSessionsPage(page, 'multiHost&locale=en');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const sidebar = page.locator('.ash-sessions-list:visible');
+		const task = sidebar.getByRole('button', { name: 'Task from Host A', exact: true });
+		const menu = (name: string) => page.getByRole('menuitem', { name, exact: true });
+		await task.press('Shift+F10');
+		await menu('Move to group').press('ArrowRight');
+		await menu('New group…').click();
+		const input = page.getByRole('textbox', { name: 'Group name' });
+		await input.fill('Review');
+		await input.press('Enter');
+		const group = sidebar.locator('.ash-sessions-list-section-toggle').filter({ hasText: 'Review' });
+		await group.press('Shift+F10');
+		await menu('Delete Group').click();
+		await expect(group).toHaveCount(0);
+		const message = 'Deleted group Review.';
+		const toast = page.locator('.ash-notification-host .ash-notification').filter({ hasText: message });
+		await expect(toast).toBeVisible();
+		await expect(sidebar).not.toContainText(message);
+		await toast.getByRole('button', { name: 'Undo' }).press('Escape');
+		await expect(toast).toHaveCount(0);
+		await new QuickAccess(page).runCommand('notifications.showList');
+		const entry = page.locator('.ash-notifications-row').filter({ hasText: message });
+		await entry.getByRole('button', { name: 'Undo' }).press('Enter');
+		await expect(entry).toHaveCount(0);
+		await expect(group).toBeVisible();
+		await task.press('Shift+F10');
+		await menu('Move to group').press('ArrowRight');
+		await expect(page.getByRole('menuitemradio', { name: 'Review', exact: true })).toBeChecked();
 	});
 
 	test('Code renames group headings in place and updates nested menu paths', async () => {
