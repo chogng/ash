@@ -21,7 +21,7 @@ const defaults = Intl.DateTimeFormat().resolvedOptions();
 /** Undo retains the edited rectangle, its original extent and only the
  * relevant metadata. No snapshot holds live row arrays or style maps. */
 export interface SheetCellSnapshot {
-	readonly kind: 'values' | 'formats' | 'comments' | 'date';
+	readonly kind: 'values' | 'formats' | 'comments' | 'valuesAndFormats';
 	readonly metadata?: string;
 	readonly sheet: number;
 	readonly active: number;
@@ -488,17 +488,21 @@ export class WorkbookModel {
 		this.cellsChanged([{ row, column }]);
 	}
 
-	public setDate(at: CellAddress, value: string): void {
+	public setFormattedCell(at: CellAddress, value: string, format: 'date' | 'wrap'): void {
 		const sheet = this.sheet;
 		if (cellProtected(sheet, at) || !fitsSheet(sheet, at.row, at.column)) return;
 		const key = cellName(at);
 		const changes: CellAddress[] = [];
 		setTableCells(sheet.rows, at.row, at.column, [[value]], changes);
-		sheet.formats = { ...sheet.formats };
-		sheet.formats[key] &= ~CellFormat.Percent;
-		if (!sheet.formats[key]) delete sheet.formats[key];
-		sheet.numberFormats = { ...sheet.numberFormats, [key]: { kind: 'date' } };
-		this.calculations.get(sheet)?.updateFormats(sheet.numberFormats);
+		const flags = sheet.formats[key] ?? 0;
+		if (format === 'wrap') {
+			if (!(flags & CellFormat.Wrap)) sheet.formats = { ...sheet.formats, [key]: (flags & ~CellFormat.Wrapping) | CellFormat.Wrap };
+		} else {
+			sheet.formats = { ...sheet.formats, [key]: flags & ~CellFormat.Percent };
+			if (!sheet.formats[key]) delete sheet.formats[key];
+			sheet.numberFormats = { ...sheet.numberFormats, [key]: { kind: 'date' } };
+			this.calculations.get(sheet)?.updateFormats(sheet.numberFormats);
+		}
 		this.cellsChanged(changes);
 	}
 
@@ -509,7 +513,7 @@ export class WorkbookModel {
 			numberFormats: copyRange(range, numberFormats), borderStyles: copyRange(range, borderStyles),
 		});
 		const height = rows.length, width = rows[0].length;
-		const bottom = kind === 'values' || kind === 'date' ? Math.min(height, range.bottom + 1) : 0;
+		const bottom = kind === 'values' || kind === 'valuesAndFormats' ? Math.min(height, range.bottom + 1) : 0;
 		const right = Math.min(width, range.right + 1);
 		const values = new Array<string>(Math.max(0, bottom - range.top) * Math.max(0, right - range.left));
 		// Include the retained references in the editor's history budget.
@@ -544,7 +548,7 @@ export class WorkbookModel {
 				if (!sheet.numberFormats) delete sheet.numberFormats;
 				this.calculations.get(sheet)?.updateFormats(sheet.numberFormats);
 			}
-			if (snapshot.kind !== 'date') {
+			if (snapshot.kind !== 'valuesAndFormats') {
 				this.book.activeSheet = snapshot.active;
 				this.changed('commit', scope);
 				return;

@@ -11,7 +11,7 @@ import { canCalculate } from '../common/sheetFunctionRuntime.js';
 import { formulaHelp, functionGroups, functionsLabel, suggestFunctions, type SheetFunction, type FormulaGuide } from '../common/sheetFunctions.js';
 import { rangeLabel, type CellAddress, cellRange } from '../common/sheetCells.js';
 
-import './sheetFormulaBar.css';
+import './media/sheetFormulaBar.css';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import type { SheetEditorWidget } from './sheetEditorWidget.js';
@@ -20,7 +20,6 @@ import { numberLabels } from './sheetLabels.js';
 import { observeElementSize } from '../../../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../../../base/browser/scheduler.js';
 
-type Editor = HTMLInputElement | HTMLTextAreaElement;
 type SheetSuggestion = (Omit<SheetFunction, 'parameters'> & { readonly heading?: string; })
 	| { readonly name: string; readonly detail: string; readonly insertText: string; };
 const allFunctions: SheetSuggestion[] = functionGroups.flatMap(({ label, items }) =>
@@ -41,7 +40,7 @@ let guideId = 0;
 /** The address and formula inputs keep their drafts and selection across toolbar updates. */
 export class SheetFormulaBar extends Disposable {
 	readonly element: HTMLElement;
-	private readonly formula: InputBox;
+	private readonly formula: InputBox<true>;
 	readonly names: SheetNamedRanges;
 	private readonly functionButton: Button;
 	private readonly functionMenu: HTMLElement;
@@ -54,7 +53,7 @@ export class SheetFormulaBar extends Disposable {
 	private readonly popup: ContextView;
 	private readonly hint: HTMLElement;
 	private readonly mirror: HTMLElement;
-	private activeInput?: Editor;
+	private activeInput?: HTMLTextAreaElement;
 	private pointed?: Pointed;
 	private writing = false;
 	private caret = -1;
@@ -73,7 +72,7 @@ export class SheetFormulaBar extends Disposable {
 		this.names = this._register(new SheetNamedRanges(bar, menus, editor));
 
 		this.formula = this._register(new InputBox(bar, {
-			presentation: 'inline', inputBoxStyles: defaultInputBoxStyles,
+			presentation: 'inline', flexibleHeight: true, inputBoxStyles: defaultInputBoxStyles,
 			ariaLabel: localize({ bundle: 'ash.artifacts', key: 'formulaBar' }, 'Formula bar'),
 			placeholder: localize({ bundle: 'ash.artifacts', key: 'formulaPlaceholder' }, 'Type a value or start a formula with ='),
 		}));
@@ -134,7 +133,7 @@ export class SheetFormulaBar extends Disposable {
 		this._register(addDisposableListener(this.input, 'focus', () => this.updateReferences(this.input)));
 	}
 
-	get input(): HTMLInputElement { return this.formula.inputElement; }
+	get input(): HTMLTextAreaElement { return this.formula.inputElement; }
 
 	private set functionsEnabled(value: boolean) {
 		this.functionButton.enabled = value;
@@ -156,7 +155,7 @@ export class SheetFormulaBar extends Disposable {
 		this.suggest(input, '', true);
 	}
 
-	private suggest(input: Editor, prefix: string | undefined, explicit = false): void {
+	private suggest(input: HTMLTextAreaElement, prefix: string | undefined, explicit = false): void {
 		if (this.suggestions.input && input !== this.suggestions.input) this.hideSuggestions();
 		if (!explicit) this.previousFormula = undefined;
 		const end = input.selectionStart ?? input.value.length;
@@ -175,7 +174,7 @@ export class SheetFormulaBar extends Disposable {
 		this.showSuggestions(input, items, 'formula', end - (prefix?.length ?? 0), Math.max(0, exact));
 	}
 
-	private suggestInsert(input: Editor): void {
+	private suggestInsert(input: HTMLTextAreaElement): void {
 		const { numbers, sheet } = this.editor.source;
 		const now = new Date().toISOString();
 		const items: SheetSuggestion[] = [];
@@ -189,7 +188,7 @@ export class SheetFormulaBar extends Disposable {
 		this.showSuggestions(input, items, 'insert', 0, 0);
 	}
 
-	private showSuggestions(input: Editor, items: SheetSuggestion[], kind: 'formula' | 'insert', start: number, index: number): void {
+	private showSuggestions(input: HTMLTextAreaElement, items: SheetSuggestion[], kind: 'formula' | 'insert', start: number, index: number): void {
 		if (!items.length || input.readOnly) { this.hideSuggestions(); return; }
 		this.suggestionStart = start;
 		this.suggestions.layout(Math.min(388, getWindow(input).innerHeight * 0.5, items.length * 28 + (items === allFunctions ? 24 : 0)));
@@ -276,7 +275,7 @@ export class SheetFormulaBar extends Disposable {
 		this.names.hide();
 	}
 
-	updateReferences(input: Editor, typed = false): void {
+	updateReferences(input: HTMLTextAreaElement, typed = false): void {
 		if (input.readOnly || input.value.length > 4097 || input.ownerDocument.activeElement !== input) {
 			this.clearReferences();
 			return;
@@ -347,7 +346,7 @@ export class SheetFormulaBar extends Disposable {
 		if (this.popup.visible) this.popup.layout();
 	}
 
-	private showGuide(input: Editor, guide: FormulaGuide): void {
+	private showGuide(input: HTMLTextAreaElement, guide: FormulaGuide): void {
 		const { item, active, parameters } = guide;
 		this.hint.replaceChildren(item.name + '(');
 		for (const [i, label] of parameters.entries()) {

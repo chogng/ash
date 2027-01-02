@@ -39,7 +39,7 @@ export interface InputBoxOptions<Flexible extends boolean = false> {
 	readonly inputBoxStyles?: IInputBoxStyles;
 	readonly flexibleHeight?: Flexible;
 	readonly flexibleMaxHeight?: number;
-	/** Form textareas use native scrolling or grow with their content. Omit for the managed flexible scrollbar. */
+	/** Use native scrolling or grow with the content. Inline textareas default to a single visible row. */
 	readonly multiline?: Flexible extends true ? { readonly sizing: 'fixed' | 'auto'; readonly variant?: 'default' | 'instructions'; } : never;
 	readonly placeholder?: string;
 	/** Tooltip for the editable area. Actions retain their own tooltips. */
@@ -56,7 +56,7 @@ export interface InputBoxOptions<Flexible extends boolean = false> {
 	/** Decorative icon inside a single-line input. */
 	readonly leadingIcon?: Flexible extends true ? never : Icon;
 	/** Inline actions share a hover background with the field while keeping separate targets. */
-	readonly presentation?: Flexible extends true ? Exclude<InputBoxPresentation, 'inline' | 'inline-action'> : InputBoxPresentation;
+	readonly presentation?: Flexible extends true ? Exclude<InputBoxPresentation, 'inline-action'> : InputBoxPresentation;
 	readonly readOnly?: boolean;
 	readonly enabled?: boolean;
 	/** Select the entire value when focus enters; subsequent clicks retain native caret placement. Defaults to false. */
@@ -183,11 +183,11 @@ export class InputBox<Flexible extends boolean = false> extends Disposable {
 		this.message.className = 'ash-input-box-message';
 		setRole(this.message, 'alert');
 		this.message.hidden = true;
-		if (options.flexibleHeight && options.multiline) {
+		if (options.flexibleHeight && (options.multiline || inline)) {
 			this.element.classList.add('ash-input-box-multiline');
-			this.element.classList.toggle('ash-input-box-auto', options.multiline.sizing === 'auto');
-			this.element.classList.toggle('ash-input-box-instructions', options.multiline.variant === 'instructions');
-			this.inputElement.setAttribute('rows', '3');
+			this.element.classList.toggle('ash-input-box-auto', options.multiline?.sizing === 'auto');
+			this.element.classList.toggle('ash-input-box-instructions', options.multiline?.variant === 'instructions');
+			this.inputElement.setAttribute('rows', inline ? '1' : '3');
 			this.element.append(this.inputElement, this.message);
 		} else if (options.flexibleHeight) {
 			this.element.classList.add('ash-input-box-flexible');

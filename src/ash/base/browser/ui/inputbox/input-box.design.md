@@ -32,7 +32,9 @@ An [input box](inputbox.ts) edits text. Its visual boundary tells users whether 
 
 ## Usage
 
-Use `inline` for a single line of text that edits in place. It inherits the host's typography and keeps the surface transparent. The caret and selection indicate editing. High contrast and forced colors add a focus outline. Keep the label and input aligned by sharing the host's text inset.
+Use `inline` for text that edits in place. It inherits the host's typography and keeps the surface transparent. The caret and selection indicate editing. High contrast and forced colors add a focus outline. Keep the label and input aligned by sharing the host's text inset.
+
+For a compact field that must preserve line breaks, such as the Sheets formula bar, set `flexibleHeight: true` with `inline`. The textarea shows one row by default. Set `multiline.sizing` to `auto` when the host has space to grow.
 
 Use `inline-action` when the field and its actions should highlight together on hover or while an action menu is open. Each action keeps its own target and tooltip. Set `tooltip` for the text area and `hoverAnchorPosition` to position all the tips in the group.
 

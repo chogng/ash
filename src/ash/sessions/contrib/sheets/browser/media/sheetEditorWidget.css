@@ -64,18 +64,6 @@
 	font-size: var(--ash-fontSize-body1);
 }
 
-.ash-sheet-cell textarea {
-	box-sizing: border-box;
-	min-width: 0;
-	padding: 0 var(--ash-spacing-size80);
-	color: inherit;
-	border: 0;
-	/* The active cell draws the focus border around the full cell, even for short edits. */
-	outline: none;
-	background: transparent;
-	font: inherit;
-}
-
 .ash-sheet-bar:not(.viewing) .ash-sheet-view-controls,
 .ash-sheets-editor.viewing :is(.ash-sheet-tools, .ash-sheet-dynamic),
 .ash-sheets-editor.viewing .ash-sheet-footer > .ash-toolbar {
@@ -272,20 +260,13 @@
 	pointer-events: none;
 	user-select: none;
 	box-sizing: border-box;
-	padding-inline: var(--ash-input-box-text-inset, var(--ash-spacing-size80));
 	font: inherit;
 	text-align: inherit;
-	line-height: var(--ash-toolbar-actionSize);
 	white-space: pre;
 	overflow: hidden;
 }
 
 .ash-sheet-cell .ash-sheet-formula-mirror {
-	line-height: inherit;
-	padding-block: var(--ash-spacing-size20);
-}
-
-.ash-sheet-cell.wrap .ash-sheet-formula-mirror {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
@@ -296,7 +277,7 @@
 	border-radius: var(--ash-cornerRadius-small);
 }
 
-.ash-sheet-bar input.formula-colored,
+.ash-sheet-bar textarea.formula-colored,
 .ash-sheet-cell.editing textarea.formula-colored {
 	caret-color: var(--ash-foreground);
 	-webkit-text-fill-color: transparent;
@@ -366,6 +347,7 @@
 .ash-sheet-cell {
 	position: absolute;
 	top: 0;
+	width: var(--ash-sheet-column);
 }
 
 .ash-sheet-number,
@@ -452,15 +434,17 @@
 	line-height: 1.35;
 }
 
-.ash-sheet-text {
+/* Keep the label, editable text and highlighted formula on the same line grid. */
+.ash-sheet-cell > :is(.ash-sheet-text, textarea, .ash-sheet-formula-mirror) {
 	box-sizing: border-box;
+	padding: var(--ash-spacing-size40) var(--ash-spacing-size80);
+}
+
+.ash-sheet-text {
 	grid-area: 1 / 1;
 	z-index: 1;
 	width: max-content;
 	max-width: 100%;
-	min-height: 1lh;
-	margin-block: var(--ash-spacing-size20);
-	padding-inline: var(--ash-spacing-size80);
 	white-space: pre;
 	overflow: hidden;
 	pointer-events: none;
@@ -468,17 +452,22 @@
 }
 
 .ash-sheet-cell.fixed-height .ash-sheet-text {
-	min-height: 0;
-	max-height: calc(100% - 2 * var(--ash-spacing-size20));
+	max-height: 100%;
 }
 
 .ash-sheet-cell textarea {
 	position: absolute;
 	inset: 0;
 	width: 100%;
+	min-width: 0;
 	height: 100%;
 	overflow: hidden;
 	resize: none;
+	border: 0;
+	/* The active cell draws the focus border around the full cell, even for short edits. */
+	outline: none;
+	background: transparent;
+	font: inherit;
 	text-align: inherit;
 	white-space: pre;
 	color: transparent;
@@ -498,8 +487,7 @@
 	gap: var(--ash-spacing-size20);
 	width: 100%;
 	height: auto;
-	margin: 0;
-	padding-inline: var(--ash-spacing-size40);
+	padding: var(--ash-spacing-size20) var(--ash-spacing-size40);
 	font-size: var(--ash-fontSize-label2);
 	white-space: nowrap;
 }
@@ -544,6 +532,12 @@
 	overflow-wrap: anywhere;
 }
 
+/* Measure an empty formatted cell or the final empty line of a wrapped value. */
+.ash-sheet-text:empty::after,
+.ash-sheet-cell.wrap .ash-sheet-text:not(.ash-sheet-dropdown)::after {
+	content: "\200b";
+}
+
 .ash-sheet-cell.align-top {
 	align-items: start;
 }
@@ -558,7 +552,33 @@
 }
 
 .ash-sheet-cell.editing:not(.show-placeholder) .ash-sheet-text {
+	position: absolute;
 	visibility: hidden;
+}
+
+/* A formula bar draft must leave adjacent cells available for picking references. */
+.ash-sheet-grid .ash-sheet-cell.editing:focus-within:not(.show-placeholder) {
+	z-index: 3;
+	grid-template: auto / auto;
+	height: auto;
+	min-height: min(var(--ash-sheet-row), var(--ash-sheet-edit-height));
+	max-width: var(--ash-sheet-edit-width);
+	background-color: var(--ash-sheet-surface);
+	transform: translateY(min(0px, var(--ash-sheet-edit-below) - 100%));
+
+	&:not(.wrap) {
+		width: max-content;
+		min-width: min(var(--ash-sheet-column), var(--ash-sheet-edit-width));
+	}
+
+	textarea {
+		max-height: calc(
+			var(--ash-sheet-edit-height) - var(--ash-strokeThickness)
+		);
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		overflow-y: auto;
+	}
 }
 
 .ash-sheet-cell.show-placeholder {
@@ -588,7 +608,6 @@
 	cursor: text;
 	color: inherit;
 	caret-color: auto;
-	padding-block: var(--ash-spacing-size20);
 }
 
 .ash-sheet-cell.bold {

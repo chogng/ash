@@ -9,12 +9,12 @@
 
 .ash-input-box-inline {
 	--ash-input-box-inline-height: var(--ash-toolbar-actionSize, 28px);
+	--ash-multiline-min-height: var(--ash-input-box-inline-height);
 }
 
-.ash-input-box-inline > input {
+.ash-input-box-inline > :is(input, textarea) {
 	display: block;
 	min-width: 0;
-	height: var(--ash-input-box-inline-height);
 	padding: 0 var(--ash-input-box-text-inset, 0px);
 	border: 0;
 	outline: none;
@@ -22,6 +22,14 @@
 	color: inherit;
 	user-select: text;
 	-webkit-app-region: no-drag;
+}
+
+.ash-input-box-inline > input {
+	height: var(--ash-input-box-inline-height);
+}
+
+.ash-input-box-inline > textarea {
+	line-height: var(--ash-input-box-inline-height);
 }
 
 .ash-input-box-inline-action {
@@ -46,13 +54,13 @@
 
 :where([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
 	.ash-input-box-inline
-	> input:focus {
+	> :is(input, textarea):focus {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: -1px;
 }
 
 @media (forced-colors: active) {
-	.ash-input-box-inline > input:focus {
+	.ash-input-box-inline > :is(input, textarea):focus {
 		outline: var(--ash-strokeThickness) solid Highlight;
 		outline-offset: -1px;
 	}
@@ -170,7 +178,7 @@
 	pointer-events: none;
 }
 
-.ash-input-box-inline > input::placeholder,
+.ash-input-box-inline > :is(input, textarea)::placeholder,
 .ash-input-box-field input::placeholder,
 .ash-input-box-field textarea::placeholder {
 	color: var(--ash-input-placeholderForeground);

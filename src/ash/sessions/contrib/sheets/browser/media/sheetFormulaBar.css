@@ -191,6 +191,17 @@
 	min-width: 0;
 }
 
+.ash-sheet-formula > textarea {
+	white-space: pre;
+	overflow-x: hidden;
+	scrollbar-width: none;
+}
+
+.ash-sheet-formula > .ash-sheet-formula-mirror {
+	padding-inline: var(--ash-input-box-text-inset);
+	line-height: var(--ash-input-box-inline-height);
+}
+
 @container (width < 160px) {
 	.ash-sheet-formula-bar > .ash-input-box {
 		--ash-input-box-text-inset: var(--ash-spacing-size40);

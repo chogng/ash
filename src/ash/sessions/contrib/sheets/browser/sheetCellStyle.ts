@@ -36,6 +36,11 @@ function automaticInk(fill: string): string {
 	return `contrast-color(color-mix(in srgb, rgb(${r} ${g} ${b}) ${a * 100}%, var(--ash-sheet-surface)))`;
 }
 
+/** The measured label includes its padding. Allow one pixel above and below for grid lines. */
+export function measureSheetCellHeight(label: HTMLElement): number {
+	return label.scrollHeight + 2;
+}
+
 /** Grid and printed cells share formatting, including the far borders of merged ranges. */
 export function styleSheetCell(cell: HTMLElement, sheet: Worksheet, key: string, flags: number, align: string,
 	merge: SheetRange | undefined, conditional: ReturnType<SheetRules['style']>): number {

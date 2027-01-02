@@ -1,4 +1,4 @@
-import './sheetPrintPreview.css';
+import './media/sheetPrintPreview.css';
 import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
 import { observeElementSize } from '../../../../base/browser/observer.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
@@ -14,7 +14,7 @@ import { CellFormat, cellFontSize, defaultFontSize } from '../common/sheetFormat
 import { sheetPrintLayout } from '../common/sheetPrintLayout.js';
 import type { WorkbookModel } from '../common/workbookModel.js';
 import { columnWidth, rowHeight } from '../common/worksheet.js';
-import { styleSheetCell } from './sheetCellStyle.js';
+import { measureSheetCellHeight, styleSheetCell } from './sheetCellStyle.js';
 import { plotChart } from './sheetChartPlot.js';
 import { chartErrors, chartLabels, closePrintPreviewLabel, printPreviewLabel } from './sheetLabels.js';
 
@@ -31,7 +31,7 @@ function measureRows(host: HTMLElement, { book, order }: SheetPrintSource): Map<
 	const pending: { top: number; bottom: number; text: HTMLElement; }[] = [];
 	const measure = () => {
 		for (const { top, bottom, text } of pending) {
-			let height = text.scrollHeight + 6;
+			let height = measureSheetCellHeight(text);
 			for (let i = top; i < bottom; i++) height -= sheet.heights?.[i] ?? heights.get(i) ?? rowHeight.default;
 			if (height > (heights.get(bottom) ?? rowHeight.default)) heights.set(bottom, height);
 		}

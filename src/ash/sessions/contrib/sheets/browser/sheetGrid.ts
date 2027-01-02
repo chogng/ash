@@ -21,7 +21,7 @@ import { SheetRules } from '../common/sheetConditions.js';
 import { chartSize, type ChartType, type SheetChart, chartData } from '../common/sheetCharts.js';
 import { SheetChartView } from './sheetChartView.js';
 import { type SheetDropdown, dropdownValues } from '../common/sheetDropdowns.js';
-import { styleSheetCell } from './sheetCellStyle.js';
+import { measureSheetCellHeight, styleSheetCell } from './sheetCellStyle.js';
 import { CellFormat, defaultFontSize, type SheetNumbers } from '../common/sheetFormats.js';
 import { cellProtected, isProtected, columnWidth, rowHeight, type Worksheet } from '../common/worksheet.js';
 import { getColumnName } from '../../../common/delimitedText.js';
@@ -33,6 +33,11 @@ const minRows = 1000;
 const minColumns = 26;
 const rowHeaderIds = new IdGenerator('ash-sheet-row-');
 const cellPlaceholder = localize({ bundle: 'ash.artifacts', key: 'sheetCellPlaceholder' }, '@ to insert, = for a formula');
+
+// Reserve space for the header and floating toolbar when revealing or editing a cell.
+function availableHeight(clientHeight: number): number {
+	return clientHeight - rowHeight.default - Math.min(72, clientHeight / 3);
+}
 
 export function cellAddress(target: EventTarget | null): CellAddress | undefined {
 	if (!isHTMLElement(target) || target.dataset.row === undefined) return undefined;
@@ -433,7 +438,7 @@ export class SheetGrid extends Disposable {
 			const height = this.layout.offset(this.frozenRows);
 			const position = this.grid.reveal(this.list.geometry, {
 				left: scrollLeft + width, top: scrollTop + height, width: clientWidth - gutter - width,
-				height: clientHeight - height - rowHeight.default - Math.min(72, clientHeight / 3),
+				height: availableHeight(clientHeight) - height,
 			}, reveal.row, reveal.column, merge?.bottom, merge?.right);
 			if (reveal.row >= this.frozenRows && position.top !== scrollTop + height) this.element.scrollTop = position.top - height;
 			if (reveal.column >= this.frozenColumns && position.left !== scrollLeft + width) this.element.scrollLeft = position.left - width;
@@ -688,7 +693,7 @@ export class SheetGrid extends Disposable {
 				const x = this.columnLayout.columnOffset(c);
 				const cellWidth = merge ? this.columnLayout.columnOffset(merge.right + 1) - x : this.columnLayout.columnWidth(c);
 				cell.style.left = (gutter + x) + 'px';
-				cell.style.width = cellWidth + 'px';
+				cell.style.setProperty('--ash-sheet-column', cellWidth + 'px');
 				if (merge) {
 					cell.setAttribute('aria-rowspan', String(merge.bottom - r + 1));
 					cell.setAttribute('aria-colspan', String(merge.right - c + 1));
@@ -707,6 +712,15 @@ export class SheetGrid extends Disposable {
 				} else if (this.handle.parentElement === cell) this.handle.remove();
 				cell.classList.toggle('editing', editing);
 				const placeholder = editing && !value && !locked && !dropdown;
+				if (editing && !placeholder) {
+					// Native field sizing measures the draft. Only the viewport limits its overlay.
+					const right = clientWidth - gutter + (c < this.frozenColumns ? 0 : scrollLeft);
+					const bottom = availableHeight(clientHeight);
+					const y = this.layout.offset(r) - (r < this.frozenRows ? 0 : scrollTop);
+					cell.style.setProperty('--ash-sheet-edit-width', Math.min(right, this.grid.width) - x + 'px');
+					cell.style.setProperty('--ash-sheet-edit-height', bottom - (r < this.frozenRows ? 0 : height) + 'px');
+					cell.style.setProperty('--ash-sheet-edit-below', bottom - y + 'px');
+				}
 				if (placeholder || input.ariaPlaceholder) {
 					cell.classList.toggle('show-placeholder', placeholder);
 					input.ariaPlaceholder = placeholder ? cellPlaceholder : null;
@@ -755,7 +769,7 @@ export class SheetGrid extends Disposable {
 		for (const cell of unusedPins) this.pins.deleteAndDispose(cell);
 		// Batch measurements after all text and column widths have been written.
 		for (const { row, bottom, column, text } of measured) {
-			this.layout.measure(row, bottom, column, text.scrollHeight + 6);
+			this.layout.measure(row, bottom, column, measureSheetCellHeight(text));
 		}
 		limitOverflow(labels, gaps);
 		const anchor = this.list.geometry.indexAt(scrollTop);
@@ -831,7 +845,7 @@ export class SheetGrid extends Disposable {
 		return strip;
 	}
 
-	/** The editor stays inside its cell. Spilled text never captures a neighbouring click. */
+	/** Display labels can spill without taking clicks from neighbouring cells. */
 	private renderText(input: HTMLTextAreaElement, value: string, flags: number, align: string): HTMLElement | undefined {
 		let text = input.previousElementSibling as HTMLElement | null;
 		if (!value && !(flags & CellFormat.FontSize)) {

@@ -266,6 +266,7 @@ test('Cell protection covers rectangular writes and can be lifted for part of a 
 	book.restore(structuredClone(saved));
 	const version = book.version.get();
 	book.setCell(1, 1, 'blocked');
+	book.setFormattedCell({ row: 1, column: 1 }, 'blocked\nedit', 'wrap');
 	book.setCells(0, 0, [['1', '2'], ['3', '4']]);
 	book.setLink({ row: 1, column: 1 }, 'https://example.com/');
 	book.merge(parseSheetRange('A1:B2')!, 'all');
@@ -316,6 +317,19 @@ test('Links preserve formulas, follow cells and round-trip with frozen panes', (
 	assert.deepEqual(book.content, book.rows);
 });
 
+test('A line break replaces only the wrapping mode in a single model change', () => {
+	const book = new WorkbookModel('wrap', 'sheet', [['first']], undefined, () => { });
+	const style = CellFormat.Bold | CellFormat.Right;
+	book.setFormats({ A1: style | CellFormat.Clip }, undefined, undefined, { A1: { kind: 'text' } });
+	const version = book.version.get();
+	book.setFormattedCell({ row: 0, column: 0 }, 'first\nsecond', 'wrap');
+	assert.equal(book.version.get(), version + 1);
+	assert.equal(book.rows[0][0], 'first\nsecond');
+	assert.equal(book.sheet.formats.A1, style | CellFormat.Wrap);
+	assert.deepEqual(book.sheet.numberFormats?.A1, { kind: 'text' });
+	assert.ok(isWorkbook(book.content));
+});
+
 test('Local history restores dates, formatting and comments without retaining unrelated rows', () => {
 	const rows = Array.from({ length: 4096 }, () => ['=1+1', 'original']);
 	const book = new WorkbookModel('metadata', 'sheet', rows, undefined, () => { });
@@ -323,9 +337,9 @@ test('Local history restores dates, formatting and comments without retaining un
 	book.prepareSave()!.committed!();
 	const range = parseSheetRange('A1')!;
 	assert.equal(book.calculation.display(0, 0), '=1+1');
-	const date = book.captureCells(range, 0, 'date');
-	book.setDate({ row: 0, column: 0 }, '45000');
-	const redo = book.captureCells(range, 0, 'date');
+	const date = book.captureCells(range, 0, 'valuesAndFormats');
+	book.setFormattedCell({ row: 0, column: 0 }, '45000', 'date');
+	const redo = book.captureCells(range, 0, 'valuesAndFormats');
 	assert.deepEqual(date.values, ['=1+1']);
 	book.restoreCells(date);
 	assert.equal(book.rows, rows);

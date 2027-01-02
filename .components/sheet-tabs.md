@@ -45,7 +45,7 @@ Each mounted tab retains its split button and both triggers. Selecting another w
 - `src/ash/base/browser/ui/tablist/tabList.ts` reconciles tabs by ID and manages keyboard navigation.
 - `src/ash/base/browser/ui/tablist/tabActionViewItem.ts` keeps the button and control mounted for the lifetime of the tab.
 - `src/ash/platform/actions/browser/dropdownWithPrimaryActionViewItem.ts` implements the shared split button.
-- `src/ash/sessions/contrib/sheets/browser/sheetEditorWidget.css` hides disabled menu triggers and preserves tab width during rename.
+- `src/ash/sessions/contrib/sheets/browser/media/sheetEditorWidget.css` hides disabled menu triggers and preserves tab width during rename.
 - `src/ash/base/browser/ui/dropdown/dropdown.css` paints the separate primary and dropdown surfaces.
 
 ## Development Guidelines

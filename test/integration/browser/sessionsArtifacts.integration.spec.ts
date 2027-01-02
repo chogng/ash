@@ -4965,11 +4965,16 @@ for (const chinese of [false, true]) {
 		await expect(merged).toHaveAttribute('aria-rowspan', '2');
 		await expect(cell('B3')).toHaveCount(0);
 		await expect(cell('A2')).toHaveValue(chinese ? '视觉设计' : 'Visuals');
-		const textTop = async () => (await merged.locator('.ash-sheet-text').boundingBox())!.y - (await merged.boundingBox())!.y;
+		const textTop = (selector = '.ash-sheet-text') => merged.locator(selector).evaluate(text =>
+			text.getBoundingClientRect().top + parseFloat(getComputedStyle(text).paddingTop) - text.parentElement!.getBoundingClientRect().top);
 		expect(await textTop()).toBeCloseTo(18.5, 0);
 		await align.click();
 		await choice(chinese ? '底端对齐' : 'Bottom').click();
-		expect(await textTop()).toBeCloseTo(35, 0);
+		const bottom = await textTop();
+		expect(bottom).toBeCloseTo(33, 0);
+		await cell('A2').press('F2');
+		expect(await textTop('textarea')).toBeCloseTo(bottom, 0);
+		await cell('A2').press('Escape');
 		await cell('A2').press('ArrowRight');
 		await expect(cell('C2')).toBeFocused();
 		await cell('C2').press('ArrowLeft');
@@ -4979,7 +4984,7 @@ for (const chinese of [false, true]) {
 		await home.click();
 		await card.click();
 		await expect(merged).toHaveAttribute('aria-colspan', '2');
-		expect(await textTop()).toBeCloseTo(35, 0);
+		expect(await textTop()).toBeCloseTo(bottom, 0);
 		await cell('A2').click();
 		await openMerge();
 		await item(chinese ? '横向' : 'Horizontally').click();
@@ -5005,7 +5010,7 @@ for (const chinese of [false, true]) {
 		await align.click();
 		await choice(chinese ? '自动' : 'Automatic').click();
 		await expect(cell('A2')).toHaveCSS('text-align', 'start');
-		expect(await textTop()).toBeCloseTo(35, 0);
+		expect(await textTop()).toBeCloseTo(bottom, 0);
 	});
 
 	test(`Sheet text size and wrapping follow the cell in ${chinese ? 'Chinese' : 'English'}`, { tag: chinese ? ['@artifact-examples', '@zh-CN'] : '@artifact-examples' }, async ({ page }, testInfo) => {

@@ -1,13 +1,14 @@
 import { appendArtifactToChatDraft, ArtifactChatInput, artifactSelection } from '../../artifact/browser/artifactChatInput.js';
 import { cellRange, type MergeMode, type SheetRange, rangeLabel, cellName, fitsSheet, parseAddress, selectionText, type CellAddress } from '../common/sheetCells.js';
 import { sheetDraft } from './sheetDraft.js';
-import './sheetEditorWidget.css';
+import './media/sheetEditorWidget.css';
 import type { IAction } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { isAncestorOfActiveElement } from '../../../../base/browser/focus.js';
-import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, h, stopEvent } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
-import { matchesResolvedChord } from '../../../../base/common/keybindings.js';
+import { Keybinding, logicalKey, matchesResolvedChord, resolveKeybinding } from '../../../../base/common/keybindings.js';
+import { getKeybindingLabel, KeybindingLabelStyle } from '../../../../base/common/keybindingLabels.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun, observableValue } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
@@ -57,6 +58,7 @@ import { closePrintPreviewLabel, printPreviewLabel } from './sheetLabels.js';
 import type { SheetPrintPreview } from './sheetPrintPreview.js';
 
 const origin = { row: 0, column: 0 };
+const lineBreak = resolveKeybinding(Keybinding.single(logicalKey('Enter', { primaryKey: true })));
 
 export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget {
 	readonly shareSource;
@@ -465,7 +467,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			// Links can be removed by a blank paste. Dynamic inputs also change
 			// metadata outside the rectangle. Keep full snapshots for those edits.
 			const { sheet } = this.source;
-			const local = kind === 'comments' || !sheet.dynamic && (kind !== 'values' || !sheet.links);
+			const local = kind === 'comments' || !sheet.dynamic && (kind === 'formats' || !sheet.links);
 			this.undoStack.push(cells && local ? this.source.captureCells(cells, this.source.activeSheet, kind) : JSON.stringify(this.source.content));
 			// Bound retained snapshots for larger imported sheets.
 			let retained = 0;
@@ -562,7 +564,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			else if (dropdownAt(this.source.sheet.dropdowns, this.active)) this.runGridCommand('sheet.dropdown');
 		}));
 		this._register(addDisposableListener(grid, 'dblclick', event => {
-			if (event.target === this.grid.activeInput) this.beginEdit();
+			if (!this.editing && event.target === this.grid.activeInput) this.beginEdit();
 		}));
 		this._register(addDisposableListener(grid, 'focusout', () => {
 			if (this.editing) {
@@ -572,14 +574,19 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		}));
 		for (const element of [grid, this.formulaBar.input]) {
 			this._register(addDisposableListener(element, 'input', event => {
-				if (this.selectionProtected || event.target !== this.formulaBar.input && event.target !== this.grid.activeInput) return;
-				const input = event.target as HTMLInputElement | HTMLTextAreaElement;
+				const input = element === grid ? this.grid.activeInput : this.formulaBar.input;
+				if (!input || event.target !== input || this.selectionProtected) return;
 				const value = input.value;
 				this.selectedLine = undefined;
 				this.end = this.active;
-				this.editing = event.target !== this.formulaBar.input;
-				this.changeWorkbook(() => this.source.setCell(this.active.row, this.active.column, value), true, this.range);
-				if ((event as InputEvent).isComposing) this.formulaBar.clearReferences();
+				this.editing = element === grid;
+				const inputEvent = event as InputEvent;
+				// A line break can change wrapping after typing has already started. Undo both together.
+				this.changeWorkbook(() => {
+					if (inputEvent.inputType === 'insertLineBreak') this.source.setFormattedCell(this.active, value, 'wrap');
+					else this.source.setCell(this.active.row, this.active.column, value);
+				}, true, cellRange(this.active), 'valuesAndFormats');
+				if (inputEvent.isComposing) this.formulaBar.clearReferences();
 				else this.formulaBar.updateReferences(input, true);
 			}));
 			this._register(addDisposableListener(element, 'keydown', event => {
@@ -695,6 +702,21 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 
 	private keyDown(event: KeyboardEvent): void {
 		if (event.isComposing || this.formulaBar.keyDown(event, this.active)) return;
+		if (matchesResolvedChord(lineBreak.chords[0], event)) {
+			const input = this.editing ? this.grid.activeInput : this.formulaBar.input;
+			if (!input || event.target !== input || input.readOnly) return;
+			stopEvent(event);
+			input.setRangeText('\n', input.selectionStart, input.selectionEnd, 'end');
+			input.dispatchEvent(new (getWindow(input).InputEvent)('input', { bubbles: true, inputType: 'insertLineBreak' }));
+			// setRangeText moves the caret without revealing the new line.
+			if (input === this.formulaBar.input) {
+				input.scrollLeft = 0;
+				input.scrollTop = (input.value.slice(0, input.selectionStart).split('\n').length - 1) * input.clientHeight;
+			} else if (input.selectionStart === input.value.length) {
+				input.scrollTop = input.scrollHeight;
+			}
+			return;
+		}
 		if (!this.editing && event.target === this.grid.activeInput && matchesResolvedChord(commentKey.chords[0], event) && this.canComment) {
 			stopEvent(event);
 			if (!event.repeat) this.runGridCommand('sheet.comment');
@@ -870,7 +892,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		if ('pattern' in result) this.setNumberFormat({ kind: 'custom', pattern: result.pattern });
 		else if ('date' in result) {
 			// Picking a date explicitly edits the active cell. Save the value and its style in one undo step.
-			this.changeWorkbook(() => this.source.setDate(this.active, result.date), false, cellRange(this.active), 'date');
+			this.changeWorkbook(() => this.source.setFormattedCell(this.active, result.date, 'date'), false, cellRange(this.active), 'valuesAndFormats');
 		} else if (result.locale !== this.source.locale || result.timeZone !== this.source.timeZone) {
 			this.change(() => this.source.setNumberSettings(result));
 		}
@@ -1094,7 +1116,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 	getAccessibilityHelp(): string {
 		if (this.printPreview?.isOpen) return localize({ bundle: 'ash.artifacts', key: 'sheetPrintHelp' }, 'Use Left and Right to change pages. Press Escape to return to the worksheet.');
 		if (this.filterViews.active) return localize({ bundle: 'ash.artifacts', key: 'filterViewHelp' }, 'This view is read-only. Use the arrow keys to move and Shift with the arrow keys to select visible cells. Press Escape to return to the worksheet.');
-		return localize({ bundle: 'ash.artifacts', key: 'sheetHelp' }, 'Use the arrow keys, Enter and Tab to move between cells. Shift with an arrow extends the selection. Shift+Tab in the first column moves to the formula bar. Type to replace a cell or press F2 to edit it. Escape cancels typing. Type @ at the start of a cell to insert the current date, time or a named range. In Go to cell, enter an address, range or name and press Enter. Press Down Arrow to open Named ranges. Formulas start with = and can use A1 references and names on this sheet. Choose Functions to browse by category, or type a function or range name and use the arrow keys and Enter to insert it. The current argument is highlighted. Click a cell or drag across a range to insert a reference. Leave space for functions that return multiple cells. Paste tab-separated rows to fill a range. Drag the fill handle or use Ctrl or Command with D to fill down or R to fill right. Use the arrow beside Underline to toggle underline or strikethrough, or to clear formatting without changing cell contents. Text color and Fill color apply to the selection. Choose Automatic or No fill to reset each color. In Borders, choose a color and line style, then select the edges to draw. Show gridlines controls the current sheet without affecting borders. Conditional formatting highlights cells or draws color scales and data bars based on values. Use Show rules to edit, reorder or remove rules. The first matching rule wins. Choose Chart to plot a range. Use the arrow keys on the chart title to move it or on the resize handle to resize it. Press Enter to edit or Delete to remove the chart. Number format changes how selected values are displayed. Search by name, currency code or format pattern. Pick a date replaces the active cell value. Use Dropdown to add a list to the selection. Space or Alt+Down opens the options. In Edit options, Alt+Up or Alt+Down moves an option. Removing a dropdown keeps its values. Use Align to set horizontal and vertical alignment, font size and text wrapping. Its Merge submenu combines cells across a selection, by row, or by column. Unmerge restores the hidden values. Drag the bottom edge of a row number to set the row height, or use the Up and Down arrow keys on the row separator. Double-click the separator to restore automatic height. Right-click a cell, row number or column heading, or press Shift+F10 for selection actions. Use Ctrl or Command with Alt+M to comment on the active cell. Hold Ctrl or Command and click to open a link. Sorting and filtering open a read-only view. Press Escape to return to the sheet. Use Ctrl or Command with Z to undo and Shift+Z to redo. In More Actions, insert a row above or below the selection, insert a column to the left or right, or delete the active row or column. Use Add sheet or Shift+F11 to create a blank sheet. The arrow next to Add sheet imports Excel or CSV, creates a dynamic sheet or restores hidden sheets. On a dynamic sheet, adjust numeric inputs with the arrow keys on a slider. Choose the result to inspect its formula or reset inputs to restore their original values. Select a worksheet tab to switch sheets. Double-click the tab or choose Rename Sheet from its menu to edit the name in place. Press Enter to save or Escape to cancel. Right-click a tab or press Shift+F10 to duplicate, protect, hide, rename, color or delete the sheet. Protected sheets are read-only until unprotected. Export CSV in Properties exports the current sheet. Changes save automatically.') +
+		return localize({ bundle: 'ash.artifacts', key: 'sheetHelp' }, 'Use the arrow keys, Enter and Tab to move between cells. Shift with an arrow extends the selection. Shift+Tab in the first column moves to the formula bar. Type to replace a cell. Double-click or press F2 to edit its contents. Enter finishes the edit and moves down. Shift+Enter moves up. Press {0} to insert a line break and turn on text wrapping. Escape cancels typing. Type @ at the start of a cell to insert the current date, time or a named range. In Go to cell, enter an address, range or name and press Enter. Press Down Arrow to open Named ranges. Formulas start with = and can use A1 references and names on this sheet. Choose Functions to browse by category, or type a function or range name and use the arrow keys and Enter to insert it. The current argument is highlighted. Click a cell or drag across a range to insert a reference. Leave space for functions that return multiple cells. Paste tab-separated rows to fill a range. Drag the fill handle or use Ctrl or Command with D to fill down or R to fill right. Use the arrow beside Underline to toggle underline or strikethrough, or to clear formatting without changing cell contents. Text color and Fill color apply to the selection. Choose Automatic or No fill to reset each color. In Borders, choose a color and line style, then select the edges to draw. Show gridlines controls the current sheet without affecting borders. Conditional formatting highlights cells or draws color scales and data bars based on values. Use Show rules to edit, reorder or remove rules. The first matching rule wins. Choose Chart to plot a range. Use the arrow keys on the chart title to move it or on the resize handle to resize it. Press Enter to edit or Delete to remove the chart. Number format changes how selected values are displayed. Search by name, currency code or format pattern. Pick a date replaces the active cell value. Use Dropdown to add a list to the selection. Space or Alt+Down opens the options. In Edit options, Alt+Up or Alt+Down moves an option. Removing a dropdown keeps its values. Use Align to set horizontal and vertical alignment, font size and text wrapping. Its Merge submenu combines cells across a selection, by row, or by column. Unmerge restores the hidden values. Drag the bottom edge of a row number to set the row height, or use the Up and Down arrow keys on the row separator. Double-click the separator to restore automatic height. Right-click a cell, row number or column heading, or press Shift+F10 for selection actions. Use Ctrl or Command with Alt+M to comment on the active cell. Hold Ctrl or Command and click to open a link. Sorting and filtering open a read-only view. Press Escape to return to the sheet. Use Ctrl or Command with Z to undo and Shift+Z to redo. In More Actions, insert a row above or below the selection, insert a column to the left or right, or delete the active row or column. Use Add sheet or Shift+F11 to create a blank sheet. The arrow next to Add sheet imports Excel or CSV, creates a dynamic sheet or restores hidden sheets. On a dynamic sheet, adjust numeric inputs with the arrow keys on a slider. Choose the result to inspect its formula or reset inputs to restore their original values. Select a worksheet tab to switch sheets. Double-click the tab or choose Rename Sheet from its menu to edit the name in place. Press Enter to save or Escape to cancel. Right-click a tab or press Shift+F10 to duplicate, protect, hide, rename, color or delete the sheet. Protected sheets are read-only until unprotected. Export CSV in Properties exports the current sheet. Changes save automatically.', getKeybindingLabel(lineBreak, KeybindingLabelStyle.Aria)) +
 			'\n' + localize('sessions.artifacts.links.sheetHelp', 'In the grid, use <keybinding:sheet.goToLocation> to go to a sheet, cell, range or name. Use <keybinding:sheet.copyLocationLink> to copy a link to the selection. Use <keybinding:sheet.link> to add or edit a link on one editable cell. Press Enter to choose a destination or Escape to cancel.');
 	}
 	getAccessibleContent(): string {

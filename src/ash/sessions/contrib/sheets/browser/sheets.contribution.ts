@@ -1,6 +1,6 @@
 import { draftActionRegistrar } from '../../artifact/browser/artifactDraftEditor.js';
 import { sheetDraft } from './sheetDraft.js';
-import './sheetPreview.css';
+import './media/sheetPreview.css';
 import { h } from '../../../../base/browser/dom.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
