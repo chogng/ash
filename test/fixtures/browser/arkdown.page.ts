@@ -5,7 +5,7 @@ import { FileService } from '../../../src/ash/platform/files/common/fileService.
 import { InMemoryFileSystemProvider } from '../../../src/ash/platform/files/common/inMemoryFilesystemProvider.js';
 import { DocsWorkingCopy } from '../../../src/ash/sessions/contrib/docs/browser/docsWorkingCopy.js';
 import { openDocsPreview } from '../../../src/ash/sessions/contrib/docs/browser/docsDocument.js';
-import '../../../src/ash/sessions/contrib/docs/browser/docsView.css';
+import '../../../src/ash/sessions/contrib/docs/browser/media/docsView.css';
 import { renderSharedDocument } from '../../../src/ash/sessions/contrib/docs/browser/docsShare.js';
 import { exportDocsDocument, getDocsExportFormats, importDocsText, importDocsDocx } from '../../../src/ash/sessions/contrib/docs/browser/docsImportExport.js';
 import './chatFixtureLocalization.js';
@@ -36,7 +36,7 @@ import { readArkdownImage, type ArkdownImageSource } from '../../../src/ash/work
 import { BrowserDialogHandler } from '../../../src/ash/workbench/browser/parts/dialogs/dialogHandler.js';
 import { DialogHandlerContribution } from '../../../src/ash/workbench/browser/parts/dialogs/dialog.web.contribution.js';
 import { DocsSelectionToolbar } from '../../../src/ash/sessions/contrib/docs/browser/docsSelectionToolbar.js';
-import '../../../src/ash/sessions/contrib/docs/browser/docsEditorPane.css';
+import '../../../src/ash/sessions/contrib/docs/browser/media/docsEditorPane.css';
 
 const services = createTestEditorServices();
 services.registerInstance(IChatSessionNavigationService, {

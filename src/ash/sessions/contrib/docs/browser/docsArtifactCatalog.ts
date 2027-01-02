@@ -30,7 +30,7 @@ import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPa
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { registerArtifactCatalogSource, type ArtifactCard } from '../../artifact/browser/artifactCatalog.js';
-import './docsPreview.css';
+import './media/docsPreview.css';
 
 export function isRetainedDocsInput(input: IResourceEditorInput, generated: IArtifactCatalogService, docs: IDocsService): boolean {
 	const { resource } = input;

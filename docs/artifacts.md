@@ -3,10 +3,11 @@
 [Using the library](https://chogng.github.io/ash-docs/docs/creator/artifacts.html) covers moving files, restoring
 versions and keeping artifacts when a session is archived or deleted.
 The [artifact contribution](../src/ash/sessions/contrib/artifact/README.md)
-owns the editors and tool bindings. A workspace determines where a task runs.
+connects the editors to the Library and binds tools to conversations.
+A workspace determines where a task runs.
 The profile determines which library and catalog it can access.
-The [Ash Canvas engine](canvas-engine.md) compares Rust transactions with
-the current editor while working copies retain storage and recovery.
+The [Ash Canvas engine](canvas-engine.md) supplies native and WASM transactions.
+Working copies manage storage and recovery.
 
 ## Publication and discovery
 
@@ -16,8 +17,9 @@ the current editor while working copies retain storage and recovery.
   source identity, registers the file and acknowledges the pending record.
   Creation is exclusive. A retry preserves subsequent edits. Failure of one
   document must leave other deliveries recoverable.
-- [DocsService](../src/ash/sessions/contrib/docs/browser/docsService.ts) imports
-  Markdown from other sources. A receipt survives until registration succeeds.
+- [DocsService](../src/ash/sessions/contrib/docs/browser/docsService.ts) publishes
+  Markdown from other sources as DOCX. [Explicit file imports](../src/ash/sessions/contrib/docs/README.md#which-file-changes)
+  create independent drafts. A publication receipt survives until registration succeeds.
   Invalid receipts are reported independently. Listing a catalog must never
   create a document.
 - The [catalog](../crates/artifact-catalog) stores identity, provenance and
@@ -44,15 +46,18 @@ directly selects a root on restart without copying data.
 Catalog identity and the client ID (`artifact-catalog/client-id`) stay with
 the profile. The following paths are relative to the artifact root.
 
-| Path                                                      | Owner or contents                                                 |
-| --------------------------------------------------------- | ----------------------------------------------------------------- |
-| `documents/<source digest>.docx` and `documents/imports/` | Published replies and pending registration receipts               |
-| `docs/<id>/`                                              | New and imported documents                                        |
-| `tables/<id>.json`                                        | Sheets and data artifacts                                         |
-| `history/<resource digest>/`                              | Revisions keyed by logical resource                               |
-| `<kind>/<id>/` or `<id>/`                                 | Managed or standalone canvas directory, including versioned media |
+| Path                                                              | Owner or contents                                                 |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `documents/<source digest>.docx` and `documents/imports/`         | Published replies and pending registration receipts               |
+| `docs/<id>/`                                                      | New and imported documents                                        |
+| `sheets/<id>.json` and optional `sheets/<id>.<snapshot>.snapshot` | Workbook header and immutable rows for journaled workbooks        |
+| `data/<id>.json`                                                  | Dashboard, sources and queries                                    |
+| `history/<resource digest>/`                                      | Revisions keyed by logical resource                               |
+| `<kind>/<id>/` or `<id>/`                                         | Managed or standalone canvas directory, including versioned media |
 
-The final directory name is the work ID. [Editable Ash files](design/export.md#editable-ash-files)
+[Draft paths](../src/ash/sessions/contrib/artifact/common/artifactStorage.ts) map each managed ID to its editor's directory.
+The [draft service](../src/ash/sessions/contrib/artifact/browser/artifactDraftService.ts) publishes the workbook header after any new row snapshot.
+For canvas packages, the final directory name is the work ID. [Editable Ash files](design/export.md#editable-ash-files)
 are portable ZIP snapshots. Each import gets its own directory and saved revision.
 
 ## Retention and recovery

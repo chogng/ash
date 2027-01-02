@@ -85,6 +85,9 @@ Windows 使用 `scripts/.venv/Scripts/python.exe` 和生成器 `.exe`。Node 测
 
 `examples/inspect.rs` 从 stdin 读取 `{"source":"# Arkdown","transactions":[]}`，输出最终 `snapshot`、`html` 和 `changes`。它是实际使用原生核心的验证宿主，不注册额外的产品 CLI 命令。
 
-## 实现来源
+## Implementation sources
 
-以 Claude 中可观察到的文档能力和公开标准作为行为参考，使用开源依赖自主实现；源码和构建不包含 Claude 的 JS/WASM 产物。依赖版本继承 Ash workspace，项目许可证继承仓库。Claude 依赖取证见 [Docs 文档](../../src/ash/sessions/contrib/docs/README.md#clarkdown-的-rust-依赖证据)。
+Arkdown uses the Ash workspace dependencies and license. The
+[editor comparison](../../docs/research/markdown-editors.md#rust-dependency-evidence)
+records the behavior and dependency versions observed in Claude Desktop.
+Ash builds its own Rust implementation without bundling Claude's JavaScript or WASM.

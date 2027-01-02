@@ -2,6 +2,8 @@
 
 A link belongs to a selection in one editor. A destination belongs to the current document or to an external address. These have separate registration points so a new destination becomes available on every supported surface.
 
+**Copy link** on a selection copies its stored destination. **Copy link to selection** creates a location in the current workspace. To publish a snapshot for someone else, use [Share](../../../../../docs/design/sharing.md#link-or-share). See the [artifact guide](README.md#export-and-sharing) for the editor and card entry points.
+
 ## Registration
 
 | Responsibility                                                                                                      | Owner                                                           |
@@ -94,4 +96,4 @@ Only a selected card can own a link. Its heading button and Ctrl/Cmd+click use `
 1. Register a provider from the owning `*.contribution.ts` with a stable ID, order, label and optional availability predicate. Supply bounded lists through `provide`. For coordinates or a large index, supply `resolve` for stored fragments and `search` for matches. Respect the cancellation token. Results retain provider order even when searches finish out of order.
 2. Reuse a host command prefix. Add a new command group only when the selection has different edit or permission rules.
 3. Define storage validation, undo, copy and deletion behavior. Map the destination to a published target explicitly.
-4. Cover [model edits](../canvasEditor/test/common/canvasModel.test.ts), [preview and sharing](../../test/browser/canvasEditorWidget.test.ts), [picker interaction](../canvasEditor/test/browser/canvasObjectToolbar.test.ts), [heading identity](../docs/test/browser/arkdownLinks.test.ts) [worksheet references](../sheets/test/common/workbookModel.test.ts), [card edits](../data/test/common/dataModel.test.ts), [published HTML](../../test/browser/artifactShare.test.ts) and [workbench focus](../../../../../test/integration/browser/sessionsArtifacts.integration.spec.ts) as applicable.
+4. Cover [model edits](../canvasEditor/test/common/canvasModel.test.ts), [preview and sharing](../../test/browser/canvasEditorWidget.test.ts), [picker interaction](../canvasEditor/test/browser/canvasObjectToolbar.test.ts), [heading identity](../docs/test/browser/arkdownLinks.test.ts), [worksheet references](../sheets/test/common/workbookModel.test.ts), [card edits](../data/test/common/dataModel.test.ts), [published HTML](../../test/browser/artifactShare.test.ts) and [workbench focus](../../../../../test/integration/browser/sessionsArtifacts.integration.spec.ts) as applicable.

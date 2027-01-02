@@ -155,7 +155,7 @@ Make 可以把已有设计作为生成输入；付费用户还可以把运行预
 
 ### Choosing a workflow for Ash
 
-以下是依据上述差异给出的使用建议，Ash Artifacts 的目标与当前实现分别见 [Artifacts 设计方案](../../src/ash/sessions/contrib/artifact/DESIGN.md)和 [Artifacts 当前能力](../../src/ash/sessions/contrib/artifact/README.md)。
+以下是依据上述差异给出的使用建议，Ash Artifacts 的目标与当前实现分别见 [Artifacts 设计方案](../design/artifact-workspaces.md)和 [Artifacts 当前能力](../../src/ash/sessions/contrib/artifact/README.md)。
 
 | 任务              | 更合适的方式                                                 | 原因                                             |
 | ----------------- | ------------------------------------------------------------ | ------------------------------------------------ |
@@ -165,7 +165,7 @@ Make 可以把已有设计作为生成输入；付费用户还可以把运行预
 
 ## 对 Ash Design 的产品建议
 
-Ash Artifacts 的目标与当前能力分别由 [Artifacts 设计方案](../../src/ash/sessions/contrib/artifact/DESIGN.md)和 [Artifacts README](../../src/ash/sessions/contrib/artifact/README.md)维护。本节讨论 Dev Mode 对长期产品设计的启发，不把 Figma 的功能或以下建议写成 Ash 已有能力。
+Ash Artifacts 的目标与当前能力分别由 [Artifacts 设计方案](../design/artifact-workspaces.md)和 [Artifacts README](../../src/ash/sessions/contrib/artifact/README.md)维护。本节讨论 Dev Mode 对长期产品设计的启发，不把 Figma 的功能或以下建议写成 Ash 已有能力。
 
 ### 编辑和开发检查读取同一份设计
 

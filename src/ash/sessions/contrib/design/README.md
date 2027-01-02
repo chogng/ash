@@ -1,8 +1,14 @@
 # Design
 
-[Design](browser/design.contribution.ts) registers the workspace, properties pane, interaction editor and restore command. [DesignWorkspace](browser/designWorkspace.ts) hosts the shared [Canvas Editor](../artifact/README.md#ownership-and-maintenance).
+[Design](browser/design.contribution.ts) registers the workspace, properties pane, interaction editor and restore command. [DesignWorkspace](browser/designWorkspace.ts) hosts the shared [Canvas Editor](../canvasEditor/README.md).
 
 An empty design shows [DesignEmptyView](browser/designEmptyView.ts). Choosing a size adds one editable frame to the current canvas. Deleting the last object or undoing its creation brings the choices back unless the canvas still has comments or a custom background.
+
+The **Frame presets** menu inserts another frame on a populated canvas. **Create size variants** creates three editable copies of a selected top-level frame at 1080 × 1080, 1080 × 1920 and 1200 × 628. Each copy preserves the artwork's proportions and centers it in the new frame. One undo removes the batch. Locked frames, components and instances are ineligible.
+
+The [canvas guide](../canvas/README.md) covers layout, component inheritance, variables, vector paths and rendering. Design's [Motion tool](../motion/browser/motion.contribution.ts) edits position, rotation and opacity keyframes on selected objects. The [film editor](../motion/README.md) owns scenes, the storyboard and film output.
+
+## Prototype playback
 
 [InteractionEditor](browser/interactionEditor.ts) edits connections and starts previews. The [play button](browser/artboardPlayButton.ts) also works with properties collapsed. [InteractionCommands](common/interactionCommands.ts) updates the document. [InteractionPlayback](common/interactionPlayback.ts) owns navigation, overlays, scroll offsets and variables for the lifetime of a preview.
 
@@ -11,6 +17,12 @@ An empty design shows [DesignEmptyView](browser/designEmptyView.ts). Choosing a 
 Try [Window Garden](../../../../../examples/design-prototypes/WindowGarden.ash) using **Your library → New → Import Ash file…**. Play **Sweet basil**, choose **Add to cart** to open an overlay, then **Keep browsing** to dismiss it or **Confirm pickup** to navigate to another artboard. The example uses local interactions only. Select a button layer in the editor and expand **Interactions** to inspect its trigger, action and destination.
 
 **[Ask Ash](../canvasEditor/browser/controller/canvasAskActions.ts)** prepares a chat draft with the selected layers or text range. A managed Design keeps its editable canvas in the conversation.
+
+Interaction rules and flow starts belong to the document. A navigation target is a top-level artboard. **Change to** targets another variant in the same component set. Instances inherit rules and can override them. Removing a target clears its connections in the same edit. Undo restores both.
+
+Each preview evaluates actions in order and takes the first matching branch. Expressions refer to typed variables by ID. Preview values and modes stay local to playback. Fixed layers stay above scrolling siblings. Sticky layers stop at the top within their parent bounds. Navigation can reset the destination's nested scroll offsets. Restart clears the preview state. [Interaction tests](test/common/interactions.test.ts) cover the model and [workspace tests](test/browser/designWorkspace.test.ts) cover the editor.
+
+**Export website** writes `site.html` with navigation and an SVG for each visible top-level frame. Retired `ash-artifacts:/sites` resources keep their autosave identity when opened in Design. See [canvas output](../../../../../docs/design/export.md#static-canvas-exports) for format limits.
 
 ## Agent-authored prototypes
 
