@@ -294,6 +294,7 @@ type WindowSessionEntry =
 
 const agentsWindowKey = 'agents';
 // Replaced at packaging time. Workspace and renderer settings cannot redirect this endpoint.
+declare const __ASH_CLOUD_DIRECTORY_ORIGIN__: string | undefined;
 declare const __ASH_CLOUD_MOBILE_ORIGIN__: string | undefined;
 
 const agentWindowRetentionMs = 120_000;
@@ -763,7 +764,10 @@ export class AshApplication extends Disposable {
 		}));
 		const encryption = new EncryptionMainService(safeStorage);
 		this.appServices.registerInstance(IEncryptionMainService, encryption);
-		const cloud = this.appServices.createInstance(CloudMainService, !!launch.useInMemorySecretStorage);
+		const directory = this.environmentMainService.isBuilt
+			? typeof __ASH_CLOUD_DIRECTORY_ORIGIN__ === 'string' ? __ASH_CLOUD_DIRECTORY_ORIGIN__ : undefined
+			: process.env.ASH_CLOUD_DIRECTORY_ORIGIN;
+		const cloud = this.appServices.createInstance(CloudMainService, !!launch.useInMemorySecretStorage, directory);
 		const deviceHelper = new CloudDeviceProcess(() => {
 			if (!this.environmentMainService.isBuilt && process.env.ASH_CLOUD_DEVICE_BIN) return process.env.ASH_CLOUD_DEVICE_BIN;
 			return join(dirname(remoteHostExecutablePath(packageLocation)), process.platform === 'win32' ? 'ash-cloud-device.exe' : 'ash-cloud-device');

@@ -38,7 +38,7 @@ function canRetry(handle: IShareHandle): boolean {
 export class ShareLinkService extends Disposable implements IShareLinkService {
 	declare readonly _serviceBrand: undefined;
 	private readonly storage = this._register(new ShareStorage());
-	private readonly client = new ShareClient(() => this.server);
+	private readonly client = new ShareClient(() => this.server, (origin, id) => this.cloud.shareToken(origin, id));
 	private readonly sessions = new WeakMap<IShareableItem, IShareSession>();
 	private readonly pending = observableValue<ReadonlySet<string>>(this, new Set());
 	readonly sharingResources: IObservable<ReadonlySet<string>> = this.pending;
@@ -58,15 +58,17 @@ export class ShareLinkService extends Disposable implements IShareLinkService {
 		const { resource, privateOrigin } = item;
 		const key = resource.toString();
 		if (this.pending.get().has(key) || item.isCurrent?.() === false) return;
-		const server = this.server;
+		const server = await this.cloud.resolveOrigin();
+		const owner = this.cloud.accountId;
+		if (this.isDisposed || this.pending.get().has(key) || item.isCurrent?.() === false) return;
 		// Only the built-in provider can resolve this request to a preview or transcript.
 		const request: IShareableItem = { resourceUri: resource };
-		const isCurrent = () => !this.isDisposed && this.sessions.has(request) && this.server === server && item.isCurrent?.() !== false;
+		const isCurrent = () => !this.isDisposed && this.sessions.has(request) && this.server === server && owner === this.cloud.accountId && item.isCurrent?.() !== false;
 		const session: IShareSession = {
 			source: item,
 			configured: !!server,
 			isCurrent,
-			getShareLink: () => this.getShareLink(resource, privateOrigin),
+			getShareLink: () => this.getShareLink(resource, privateOrigin, !!owner),
 			createLink: seconds => this.createLink(session, seconds === shareDefaultDays * 86400 ? undefined : seconds),
 			update: item.immutable || privateOrigin ? undefined : async link => {
 				if (!isCurrent()) return;
@@ -92,10 +94,12 @@ export class ShareLinkService extends Disposable implements IShareLinkService {
 		if (session && !session.isCurrent()) throw conflict();
 		const server = this.server;
 		if (!server || privateOrigin && privateOrigin !== privateChatOrigin(server)) throw unavailable();
+		const owner = this.cloud.accountId;
+		if (owner && privateOrigin) throw unavailable();
 		return this.storage.run(server, resource, privateOrigin, entry => {
-			if (this.server !== server || session && !session.isCurrent()) throw conflict();
+			if (owner !== this.cloud.accountId || this.server !== server || session && !session.isCurrent()) throw conflict();
 			return operation(entry);
-		});
+		}, owner);
 	}
 
 	private async read(entry: IShareEntry, refresh = false): Promise<IShareLink | undefined> {
@@ -113,6 +117,7 @@ export class ShareLinkService extends Disposable implements IShareLinkService {
 	}
 
 	async getShareLink(resource: URI, privateOrigin?: string, refresh = false): Promise<IShareLink | undefined> {
+		// Background status checks must not block local editing on a network request.
 		if (!this.server) return undefined;
 		return this.run(resource, privateOrigin, entry => this.read(entry, refresh));
 	}
@@ -124,7 +129,7 @@ export class ShareLinkService extends Disposable implements IShareLinkService {
 		const { resource, privateOrigin } = item;
 		// Resolve and create under one lock. Copying a link must never overwrite an existing snapshot.
 		return this.run(resource, privateOrigin, async entry => {
-			const existing = await this.read(entry);
+			const existing = await this.read(entry, !!entry.handle?.accountId);
 			if (existing) return existing;
 			const origin = privateOrigin ?? server;
 			if (privateOrigin) await this.client.checkPrivateListener(origin);
@@ -133,7 +138,7 @@ export class ShareLinkService extends Disposable implements IShareLinkService {
 			if (!body || !session.isCurrent()) return undefined;
 			let handle = entry.handle;
 			if (!handle || handle.state || !canRetry(handle)) {
-				handle = await createShareHandle(resource, item.title, origin, !!privateOrigin);
+				handle = await createShareHandle(resource, item.title, origin, !!privateOrigin, this.cloud.accountId);
 				await entry.save(handle);
 			}
 			if (!session.isCurrent()) return undefined;
@@ -166,7 +171,7 @@ export class ShareLinkService extends Disposable implements IShareLinkService {
 
 	async listShares(scheme: string): Promise<ISavedShare[]> {
 		const server = this.server;
-		return server ? this.storage.list(server, scheme) : [];
+		return server ? this.storage.list(server, scheme, this.cloud.accountId) : [];
 	}
 
 	stopSharing(resource: URI, current: IShareLink, privateOrigin?: string): Promise<void> {

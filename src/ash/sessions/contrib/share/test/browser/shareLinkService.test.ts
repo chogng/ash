@@ -14,6 +14,25 @@ const item: IShareSource = {
 };
 
 suite('Share link service', () => {
+	test('a pending account share cannot be published after changing users on the same host', async () => {
+		using configuration = new TestConfigurationService({ source: JSON.stringify({ [CloudServerSettingId]: 'auto' }) });
+		let accountId = 'alice';
+		const host = Object.assign(new BrowserCloudHostService(), {
+			personal: async () => ({ accountId, email: accountId + '@example.test', origin: 'https://cloud.example.test', token: 'b'.repeat(64) }),
+		});
+		const cloud = new CloudService(configuration, host);
+		using service = new ShareLinkService(cloud);
+		await service.withShareSource(item, async request => {
+			const session = service.getShareSession(request)!;
+			assert.equal(session.isCurrent(), true);
+			accountId = 'bob';
+			await cloud.resolveOrigin();
+			assert.equal(session.isCurrent(), false);
+			await assert.rejects(session.createLink(3600));
+		});
+	});
+
+
 	test('deduplicates a resource per window and releases it when the dialog fails', async () => {
 		using configuration = new TestConfigurationService();
 		using first = new ShareLinkService(new CloudService(configuration, new BrowserCloudHostService()));

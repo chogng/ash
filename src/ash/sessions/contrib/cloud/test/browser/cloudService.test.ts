@@ -3,9 +3,16 @@ import { mock } from 'node:test';
 import { suite, test } from 'mocha';
 import { BrowserCloudHostService } from '../../../../../platform/cloud/browser/browserCloudHostService.js';
 import { CloudServerSettingId } from '../../../../../platform/cloud/common/cloud.js';
+import type { AccountRequest } from '../../../../../platform/cloud/common/cloudHost.js';
+import type { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import type { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
+import type { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
+import type { IInputOptions, IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { TestConfigurationService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
+import '../../browser/cloud.contribution.js';
 import { CloudClient } from '../../browser/cloudClient.js';
 import { CloudService } from '../../browser/cloudService.js';
+import { CloudSettings } from '../../browser/cloudSettings.js';
 import { collectSiteFiles } from '../../browser/cloudUploads.js';
 
 const origin = 'https://one.example.test:8876';
@@ -78,5 +85,91 @@ suite('Cloud management', () => {
 		assert.deepEqual([...collectSiteFiles(files, true).keys()], ['index.html', 'assets/main.css']);
 		assert.throws(() => collectSiteFiles([files[0], files[0]], true));
 		assert.throws(() => collectSiteFiles([files[1]], true));
+	});
+});
+
+suite('Personal space', () => {
+	test('offers administrator sign-in and recovery without public registration', async () => {
+		using configuration = new TestConfigurationService();
+		const requests: AccountRequest[] = [];
+		const host = Object.assign(new BrowserCloudHostService(), {
+			accountDirectory: async () => origin,
+			account: async (request: AccountRequest) => {
+				requests.push(request);
+				if (request.kind === 'login' && !request.code) return { status: 428 };
+				return { status: 200, registrationOpen: false, mailReady: true };
+			},
+			personal: async () => undefined,
+		});
+		const prompts: IInputOptions[] = [];
+		const code = '00123456';
+		const notices: string[] = [];
+		const email = 'test@example.org';
+		const password = 'a test passphrase';
+		const input = { input: async (options: IInputOptions) => {
+			prompts.push(options);
+			if (options.placeHolder?.includes('8-digit')) return code;
+			return options.password ? password : email;
+		} } as IQuickInputService;
+		using model = new CloudSettings(new CloudService(configuration, host), configuration, {} as ICommandService, input, { info: async (message: string) => { notices.push(message); } } as IDialogService, {} as IInstantiationService);
+		assert.ok(!model.fields.some(field => field.id === 'register'));
+		const login = model.fields.find(field => field.id === 'login');
+		assert.ok(login?.kind === 'action');
+		await login.run();
+		assert.deepEqual(prompts.map(option => !!option.password), [false, true, true]);
+		assert.deepEqual(requests.at(-1), { kind: 'login', directory: origin, email, password, code });
+		const forgot = model.fields.find(field => field.id === 'forgot');
+		assert.ok(forgot?.kind === 'action');
+		await forgot.run();
+		assert.deepEqual(requests.slice(-2), [
+			{ kind: 'code', directory: origin, email, purpose: 'reset' },
+			{ kind: 'reset', directory: origin, email, password, code },
+		]);
+		assert.equal(notices.length, 1);
+	});
+
+
+	test('waits for login and rejects stale file pickers after account changes on the same server', async () => {
+		using configuration = new TestConfigurationService();
+		let user: string | undefined;
+		const login = { kind: 'login', directory: origin, email: 'a@example.test', password: 'a long test password' } as const;
+		const host = Object.assign(new BrowserCloudHostService(), {
+			account: async (input: AccountRequest) => {
+				if (input.kind === 'login') user = input.email;
+				if (input.kind === 'logout') user = undefined;
+				return { status: 200 };
+			},
+			personal: async () => user ? { origin, token, email: user, accountId: user } : undefined,
+		});
+		const cloud = new CloudService(configuration, host);
+		const network = mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+			assert.equal(url.origin, origin);
+			if (url.pathname === '/health') return new Response(null, { headers: { 'X-Ash-Cloud-Protocol': '1', 'X-Ash-Share-Protocol': '1' } });
+			assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer ' + token);
+			if (url.pathname === '/v1/info') return Response.json({ protocol: 1, personal: true, capabilities: ['share', 'files'] });
+			assert.equal(url.pathname, '/v1/files');
+			return Response.json([]);
+		});
+		try {
+			assert.equal(await cloud.resolveOrigin(), undefined);
+			assert.equal(await cloud.getManagement(), undefined);
+			await cloud.account(login);
+			assert.equal(await cloud.resolveOrigin(), origin);
+			assert.equal(cloud.email, login.email);
+			const client = await cloud.getManagement();
+			assert.ok(client);
+			assert.deepEqual(await client.listFiles(), []);
+			assert.equal(await cloud.shareToken(origin, login.email), token);
+			await assert.rejects(cloud.shareToken('https://replacement.example.test', login.email));
+			await cloud.account({ kind: 'logout', accountId: login.email });
+			assert.equal(await cloud.resolveOrigin(), undefined);
+			await assert.rejects(client.listFiles());
+			await cloud.account({ ...login, email: 'b@example.test' });
+			await assert.rejects(client.listFiles());
+			await assert.rejects(cloud.shareToken(origin, login.email));
+			await configuration.write(JSON.stringify({ [CloudServerSettingId]: 'https://self.example.test' }));
+			assert.equal(await cloud.resolveOrigin(), 'https://self.example.test');
+			await assert.rejects(client.listFiles());
+		} finally { network.mock.restore(); }
 	});
 });

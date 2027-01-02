@@ -4,7 +4,8 @@ import { getNLSLanguage, localize } from '../../../../nls.js';
 import {
 	chatShareMaxBytes, chatShareMaxMessages, chatShareMediaType, chatSharePageLabels, type ChatShareSnapshot,
 } from '../../../../platform/chat/common/chatShare.js';
-import { CloudPrivateChatSettingId, CloudServerSettingId, parseCloudServerOrigin, privateChatOrigin } from '../../../../platform/cloud/common/cloud.js';
+import { ICloudService } from '../../../services/cloud/browser/cloud.js';
+import { CloudPrivateChatSettingId, privateChatOrigin } from '../../../../platform/cloud/common/cloud.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -22,6 +23,7 @@ const encoder = new TextEncoder();
 /** Prepare the selected branch once so the shared snapshot matches the preview. */
 export class NativeChatShare extends Disposable {
 	constructor(
+		@ICloudService private readonly cloud: ICloudService,
 		@IShareLinkService private readonly shares: IShareLinkService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IChatService private readonly chat: IChatService,
@@ -33,8 +35,10 @@ export class NativeChatShare extends Disposable {
 	) { super(); }
 
 	async open(sessionId: string, threadId: string): Promise<void> {
-		const server = parseCloudServerOrigin(this.configuration.getValue(CloudServerSettingId));
+		const server = await this.cloud.resolveOrigin();
+		const accountId = this.cloud.accountId;
 		const restricted = this.configuration.getValue<boolean>(CloudPrivateChatSettingId);
+		if (restricted && this.cloud.personal && server) throw new Error(localize('sessions.cloud.privateUnavailable', 'Private chat links require a self-hosted server.'));
 		const privateOrigin = server && restricted ? privateChatOrigin(server) : undefined;
 		const resource = LocalChatSessionUri.forSession(sessionId, threadId);
 		const link = await this.shares.getShareLink(resource, privateOrigin, true);
@@ -50,7 +54,7 @@ export class NativeChatShare extends Disposable {
 				? localize('sessions.chat.privateSharePreviewDetail', 'Anyone with the link and access to the private network can open a read-only snapshot of “{0}” in Ash.', title)
 				: undefined,
 			isCurrent: () => !this.isDisposed && this.configuration.getValue<boolean>(CloudPrivateChatSettingId) === restricted
-				&& parseCloudServerOrigin(this.configuration.getValue(CloudServerSettingId)) === server,
+				&& this.cloud.origin === server && this.cloud.accountId === accountId,
 			canRender: () => !!snapshot,
 			render: async () => {
 				if (!snapshot || !connection) throw new Error(localize('sessions.chat.shareExpired', 'The share link is already unavailable.'));

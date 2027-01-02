@@ -2,7 +2,7 @@ import { isRecord } from '../../../../base/common/types.js';
 import { isUUID } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { parseCloudServerOrigin } from '../../../../platform/cloud/common/cloud.js';
-import { shareModeHeader, shareProtocolHeader } from '../../../../platform/share/common/shareProtocol.js';
+import { shareId, shareModeHeader, shareProtocolHeader } from '../../../../platform/share/common/shareProtocol.js';
 import type { ICloudFile, ICloudManagement, ICloudSite } from '../../../services/cloud/browser/cloud.js';
 import { siteName } from './cloudUploads.js';
 
@@ -43,10 +43,10 @@ export async function verifyCloudServer(origin: string): Promise<void> {
 		|| response.headers.get(shareModeHeader) === 'private') throw unavailable();
 }
 
-export async function verifyCloudAdmin(origin: string, token: string): Promise<void> {
+export async function verifyCloudAccess(origin: string, token: string, personal = false): Promise<void> {
 	const info: unknown = await (await request(origin, '/v1/info', token)).json();
 	if (!isRecord(info) || info.protocol !== 1 || !Array.isArray(info.capabilities)
-		|| !info.capabilities.includes('sites') || !info.capabilities.includes('files')) throw unavailable();
+		|| !info.capabilities.includes('files') || (personal ? info.personal !== true : !info.capabilities.includes('sites'))) throw unavailable();
 }
 
 function sitePath(name: string): string {
@@ -114,6 +114,19 @@ export class CloudClient implements ICloudManagement {
 
 	async deleteSite(name: string): Promise<void> {
 		await this.send(sitePath(name), 'DELETE');
+	}
+
+	async listShares(): Promise<{ id: string; title: string; url: string }[]> {
+		return (await readList(await this.send('/v1/shares'))).map(share => {
+			if (!isRecord(share) || typeof share.id !== 'string' || !shareId.test(share.id) || typeof share.title !== 'string'
+				|| share.url !== this.origin + '/s/' + share.id + '/') throw unavailable();
+			return { id: share.id, title: share.title, url: share.url };
+		});
+	}
+
+	async revokeShare(id: string): Promise<void> {
+		if (!shareId.test(id)) throw unavailable();
+		await this.send('/v1/shares/' + id, 'DELETE');
 	}
 
 	async listFiles(): Promise<ICloudFile[]> {

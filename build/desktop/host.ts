@@ -37,11 +37,11 @@ export async function copyHostOutput(source: string, destination: string, option
 	if (options?.bundle) await bundleMainOutput(await realpath(source), await realpath(destination));
 }
 
-export function cloudMobileOrigin(value: string | undefined): string | undefined {
+export function cloudServiceOrigin(value: string | undefined, setting = 'ASH_CLOUD_MOBILE_ORIGIN'): string | undefined {
 	if (!value) return undefined;
 	const url = new URL(value);
 	if (url.protocol !== 'https:' || url.origin !== value || url.port === '0' || url.hostname === '0.0.0.0' || url.hostname === '[::]') {
-		throw new Error('ASH_CLOUD_MOBILE_ORIGIN must be a dedicated HTTPS origin without a path');
+		throw new Error(setting + ' must be a dedicated HTTPS origin without a path');
 	}
 	return url.origin;
 }
@@ -61,7 +61,10 @@ async function bundleMainOutput(source: string, destination: string): Promise<vo
 		outbase: join(source, 'src'),
 		outdir: join(destination, 'src'),
 		platform: 'node',
-		define: { __ASH_CLOUD_MOBILE_ORIGIN__: JSON.stringify(cloudMobileOrigin(process.env.ASH_CLOUD_MOBILE_ORIGIN)) ?? 'undefined' },
+		define: {
+			__ASH_CLOUD_MOBILE_ORIGIN__: JSON.stringify(cloudServiceOrigin(process.env.ASH_CLOUD_MOBILE_ORIGIN)) ?? 'undefined',
+			__ASH_CLOUD_DIRECTORY_ORIGIN__: JSON.stringify(cloudServiceOrigin(process.env.ASH_CLOUD_DIRECTORY_ORIGIN, 'ASH_CLOUD_DIRECTORY_ORIGIN')) ?? 'undefined',
+		},
 		format: 'esm',
 		target: 'node24',
 		packages: 'external',

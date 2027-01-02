@@ -1,3 +1,4 @@
+import type { AccountRequest, AccountResult } from '../../../../platform/cloud/common/cloudHost.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 
 export const ICloudService = createServiceIdentifier<ICloudService>('cloudService');
@@ -5,13 +6,21 @@ export const ICloudService = createServiceIdentifier<ICloudService>('cloudServic
 export interface ICloudService {
 	readonly _serviceBrand: undefined;
 	readonly origin: string | undefined;
+	readonly personal: boolean;
+	readonly supportsPersonal: boolean;
+	resolveOrigin(): Promise<string | undefined>;
+	readonly accountId: string | undefined;
+	readonly email: string | undefined;
+	accountDirectory(): Promise<string | undefined>;
+	account(request: AccountRequest): Promise<AccountResult>;
+	shareToken(origin: string, accountId: string): Promise<string>;
 	readonly temporary: boolean;
 	readonly supportsPairing: boolean;
 	discover(): Promise<string[]>;
 	pair(origin: string, code: string): Promise<void>;
 	select(origin: string | undefined): Promise<void>;
 	authorize(origin: string, token: string): Promise<void>;
-	getManagement(): Promise<ICloudManagement | undefined>;
+	getManagement(refresh?: boolean): Promise<ICloudManagement | undefined>;
 }
 
 export interface ICloudSite {
@@ -37,6 +46,8 @@ export interface ICloudManagement {
 	rollbackSite(name: string, version: number): Promise<void>;
 	unpublishSite(name: string): Promise<void>;
 	deleteSite(name: string): Promise<void>;
+	listShares(): Promise<{ id: string; title: string; url: string }[]>;
+	revokeShare(id: string): Promise<void>;
 	listFiles(): Promise<ICloudFile[]>;
 	uploadFile(file: File): Promise<void>;
 	downloadFile(id: string): Promise<Blob>;

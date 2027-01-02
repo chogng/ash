@@ -37,7 +37,10 @@ async function readState(response: Response): Promise<IShareState> {
 }
 
 export class ShareClient {
-	constructor(private readonly getServer: () => string | undefined) { }
+	constructor(
+		private readonly getServer: () => string | undefined,
+		private readonly getAccountToken: (origin: string, accountId: string) => Promise<string>,
+	) { }
 
 	async checkPrivateListener(origin: string): Promise<void> {
 		const response = await request(new URL('/health', origin), true, {});
@@ -53,7 +56,8 @@ export class ShareClient {
 	}
 
 	private async send(handle: IShareHandle, method: 'GET' | 'PUT' | 'PATCH' | 'DELETE', body?: ISharePayload, seconds?: number): Promise<Response> {
-		const headers = new Headers({ Authorization: 'Bearer ' + await credential(handle, 'owner') });
+		const token = handle.accountId ? await this.getAccountToken(handle.origin, handle.accountId) : await credential(handle, 'owner');
+		const headers = new Headers({ Authorization: 'Bearer ' + token });
 		if (body) headers.set('Content-Type', body.contentType);
 		if ((method === 'PUT' || method === 'PATCH') && handle.state) headers.set('If-Match', handle.state.version);
 		const url = new URL('/v1/shares/' + handle.id, handle.origin);

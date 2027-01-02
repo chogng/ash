@@ -32,14 +32,15 @@ class CloudActions {
 		@IInstantiationService private readonly services: IInstantiationService,
 	) { }
 
-	async run(area: 'sites' | 'files'): Promise<void> {
+	async run(area: 'sites' | 'files' | 'links'): Promise<void> {
 		try {
 			const client = await this.cloud.getManagement();
-			if (!client) {
+			if (!client || area === 'sites' && this.cloud.personal || area === 'links' && !this.cloud.personal) {
 				await this.commands.executeCommand(OpenSettingsCommandId, { section: CloudSettingsSectionId });
 				return;
 			}
 			if (area === 'sites') await this.sites(client);
+			else if (area === 'links') await this.links(client);
 			else await this.files(client);
 		} catch (error) { this.notifications.error(toErrorMessage(error)); }
 	}
@@ -51,6 +52,28 @@ class CloudActions {
 	private async copy(link: string): Promise<void> {
 		await this.clipboard.writeText(link);
 		this.notifications.info(localize('sessions.cloud.copied', 'Link copied to the clipboard.'));
+	}
+
+	private async links(client: ICloudManagement): Promise<void> {
+		const shares = await client.listShares();
+		if (!shares.length) {
+			this.notifications.info(localize('sessions.cloud.noLinks', 'No active shared links in this account.'));
+			return;
+		}
+		const selection = await this.input.pick(shares.map(share => ({
+			label: share.title || share.id, description: share.url, share,
+		})), { title: localize('sessions.cloud.links', 'Shared links'), placeHolder: this.cloud.email });
+		if (!selection) return;
+		const { share } = selection;
+		const action = await this.input.pick([
+			{ id: 'copy', label: localize('sessions.share.copyLink', 'Copy link') },
+			{ id: 'revoke', label: localize('sessions.cloud.revokeShare', 'Revoke shared link') },
+		], { title: selection.label, placeHolder: share.url });
+		if (action?.id === 'copy') return this.copy(share.url);
+		if (action?.id === 'revoke' && await this.confirm(action.label, share.url, action.label)) {
+			await client.revokeShare(share.id);
+			this.notifications.info(localize('sessions.cloud.revoked', 'Shared link revoked.'));
+		}
 	}
 
 	private async sites(client: ICloudManagement): Promise<void> {
@@ -168,7 +191,7 @@ class CloudActions {
 				{ label: localize('sessions.share.day', '24 hours'), seconds: 86400 },
 				{ label: localize('sessions.share.week', '7 days'), seconds: 604800 },
 				{ label: localize('sessions.share.noExpiration', 'No expiration'), seconds: 0 },
-			], { title: localize('sessions.cloud.linkAccess', 'Anyone on this network with the link can download the file') });
+			], { title: this.cloud.personal ? localize('sessions.cloud.publicLink', 'Anyone with this link can download the file') : localize('sessions.cloud.linkAccess', 'Anyone on this network with the link can download the file') });
 			if (!duration) return;
 			await this.copy(await client.createFileLink(file.id, duration.seconds));
 		} else if (await this.confirm(action.label, file.name + ' · ' + origin, action.label)) {
@@ -181,12 +204,12 @@ class CloudActions {
 }
 
 export function registerCloudActions(): void {
-	for (const area of ['sites', 'files'] as const) {
+	for (const area of ['sites', 'files', 'links'] as const) {
 		registerAction2(class extends Action2 {
 			constructor() {
 				super({
 					id: cloudCommands[area], f1: true,
-					title: area === 'sites' ? localize2('sessions.cloud.sitesCommand', 'Ash Cloud: Manage Sites') : localize2('sessions.cloud.filesCommand', 'Ash Cloud: Manage Files'),
+					title: area === 'links' ? localize2('sessions.cloud.linksCommand', 'Ash Cloud: Manage Shared Links') : area === 'sites' ? localize2('sessions.cloud.sitesCommand', 'Ash Cloud: Manage Sites') : localize2('sessions.cloud.filesCommand', 'Ash Cloud: Manage Files'),
 				});
 			}
 			override run(accessor: ServicesAccessor) {

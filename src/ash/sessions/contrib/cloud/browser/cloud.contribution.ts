@@ -1,3 +1,5 @@
+import { Disposable } from '../../../../base/common/lifecycle.js';
+import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { localize } from '../../../../nls.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { CloudPrivateChatSettingId, CloudServerSettingId, CloudSettingsSectionId, parseCloudServerOrigin } from '../../../../platform/cloud/common/cloud.js';
@@ -13,14 +15,19 @@ import { CloudSettings } from './cloudSettings.js';
 
 registerSingleton(ICloudService, CloudService, InstantiationType.Delayed);
 registerCloudActions();
+registerWorkbenchContribution('sessions.contrib.personalCloud', WorkbenchPhase.AfterRestored, accessor => {
+	// A failed background connection must never block local work. Cloud actions retry on demand.
+	void accessor.get(ICloudService).resolveOrigin().catch(() => undefined);
+	return Disposable.None;
+});
 
 const registry = Registry.as<IConfigurationRegistry>(Extensions.Configuration);
 registry.registerConfiguration({
 	key: CloudServerSettingId,
-	defaultValue: '',
+	defaultValue: 'auto',
 	scope: ConfigurationScope.APPLICATION_MACHINE,
 	parse(value: unknown) {
-		if (value === '') return '';
+		if (value === '' || value === 'auto') return value;
 		const origin = parseCloudServerOrigin(value);
 		if (!origin) throw new TypeError(localize('sessions.share.invalidOrigin', 'Enter an HTTPS service origin or an HTTP loopback origin for local testing.'));
 		return origin;
@@ -29,7 +36,7 @@ registry.registerConfiguration({
 		valueType: 'text',
 		placeholder: 'https://…',
 		title: localize('sessions.cloud.server', 'Ash Cloud server'),
-		description: localize('sessions.cloud.serverDetail', 'Use one HTTPS address for Share, Sites and Files. Leave empty to disable publishing.'),
+		description: localize('sessions.cloud.serverDetail', 'Use auto to resume a signed-in account, enter a self-hosted address, or leave empty to disable publishing.'),
 	},
 });
 registry.registerConfiguration({
