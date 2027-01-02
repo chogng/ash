@@ -11,7 +11,7 @@ import { ViewPane, type IViewPaneOptions } from '../../../../workbench/browser/p
 import { AuxiliaryBarVisibleContext, FocusedViewContext } from '../../../../workbench/common/contextkeys.js';
 import { ViewContainerLocation } from '../../../../workbench/common/views.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { AgentWindowModeContext, SessionsEntryDetailsContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { AgentWindowModeContext, ArtifactKindContext, SessionsEntryDetailsContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { registerDockedViewTitle, SessionsViewRegistry } from '../../../common/views.js';
 import { chatCreationKinds, type ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import { artifactPropertiesContainerId } from '../common/artifactWorkspace.js';
@@ -60,12 +60,12 @@ export function registerArtifactProperties(pane: PropertiesViewPaneConstructor, 
 
 	const show = options?.show ?? localize2('sessions.artifacts.showProperties', 'Show Properties');
 	const hide = options?.hide ?? localize2('sessions.artifacts.hideProperties', 'Hide Properties');
-	MenuRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
+	MenuRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
 		command: {
 			id: toggleArtifactDetails, title: show, tooltip: show, icon: Lxicon.settings,
 			toggled: { condition: AuxiliaryBarVisibleContext.isEqualTo(true), title: hide, tooltip: hide },
 		},
-		when: ContextKeyExpr.and(artifactDetailsWhen, SessionsEntryDetailsContext.isEqualTo(id)), group: 'navigation', order: 100,
+		when: ContextKeyExpr.and(ArtifactKindContext.isEqualTo(kind), artifactDetailsWhen, SessionsEntryDetailsContext.isEqualTo(id)), group: 'navigation', order: 100,
 	});
 
 	AccessibleViewRegistry.register({

@@ -89,13 +89,13 @@ test.extend({ openWorkspace: false })('Code offers New Session from Pull Request
 });
 
 for (const locale of ['en', 'zh-CN']) {
-	test(`Sessions browser tabs support keyboard selection, reload and Main cleanup in ${locale}`, { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench, restartWorkbench }) => {
+	test(`Sessions browser tabs support keyboard selection, reload and Main cleanup in ${locale}`, { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench, application, restartWorkbench }) => {
 		if (locale === 'zh-CN') {
 			await workbench.quickaccess.runCommand('workbench.action.configureLocale');
 			const language = workbench.page.getByRole('dialog', { name: 'Select Display Language' }).getByRole('combobox');
 			await language.fill('简体中文');
 			await language.press('Enter');
-			({ workbench } = await restartWorkbench());
+			({ workbench, application } = await restartWorkbench());
 		}
 		const copy = locale === 'zh-CN'
 			? { code: '代码', browser: '浏览器', tabs: '浏览器标签页', newTab: '打开新的浏览器标签页', openAddress: '打开地址…', history: '历史记录' }
@@ -124,15 +124,28 @@ for (const locale of ['en', 'zh-CN']) {
 		}
 		await expect(browser.locator('.ash-browser-editor .ash-browser-toolbar:visible')).toHaveCount(0);
 		const blankPage = browser.locator('.ash-browser-welcome');
-		const historyButton = blankPage.getByRole('button', { name: copy.history, exact: true });
-		await blankPage.getByRole('button', { name: copy.openAddress, exact: true }).focus();
-		await page.keyboard.press('Tab');
-		await expect(historyButton).toBeFocused();
-		await page.keyboard.press('Enter');
-		const history = page.getByRole('dialog', { name: copy.history, exact: true });
-		await expect(history).toBeVisible();
-		await page.keyboard.press('Escape');
-		await expect(historyButton).toBeFocused();
+		await blankPage.getByRole('button', { name: copy.openAddress, exact: true }).press('Enter');
+		await expect(address).toBeFocused();
+		const more = toolbar.getByRole('button', { name: locale === 'zh-CN' ? '更多操作' : 'More Actions', exact: true });
+		if (!('windows' in application)) throw new Error('Browser tabs require Electron');
+		const menuReady = application.waitForEvent('window', {
+			predicate: candidate => candidate.evaluate(() => window.name.startsWith('ash-context-menu-')),
+		});
+		await more.press('Enter');
+		const menu = await menuReady;
+		const history = menu.getByRole('menuitem', { name: copy.history, exact: true });
+		const [{ session }] = await readPages();
+		if (session.scope === 'ephemeral' || session.scope === 'agent') {
+			await expect(history).toBeDisabled();
+			// Escape destroys the native menu window on keydown, before a keyup could arrive.
+			await menu.keyboard.down('Escape');
+		} else {
+			await history.click();
+			await expect(page.getByRole('dialog', { name: copy.history, exact: true })).toBeVisible();
+			await page.keyboard.press('Escape');
+		}
+		await expect.poll(() => menu.isClosed()).toBe(true);
+		await expect(more).toBeFocused();
 		await commands.runCommand('workbench.action.browser.quickOpen');
 		const picker = page.getByRole('dialog', { name: copy.tabs, exact: true });
 		const search = picker.getByRole('combobox');

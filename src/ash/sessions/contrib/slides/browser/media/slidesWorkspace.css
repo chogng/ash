@@ -2,7 +2,7 @@
 	display: none;
 }
 
-.ash-artifact-title-actions[data-toolbar-kind="slides"] {
+.ash-editor-toolbar-actions[data-toolbar-kind="slides"] {
 	container-type: inline-size;
 	flex: 1 1 0;
 	min-width: 0;

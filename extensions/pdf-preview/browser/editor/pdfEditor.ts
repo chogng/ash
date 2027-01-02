@@ -158,7 +158,9 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		const document = parent.ownerDocument;
 		this.element = h(document, 'section', { className: 'ash-sessions-pdf-preview' });
 		this._register(toDisposable(() => this.element.remove()));
-		const controls = h(document, 'div', { className: 'ash-editor-pane-toolbar ash-sessions-pdf-controls', attributes: { role: 'group', 'aria-label': localize('sessions.pdfPreview.controls', 'PDF controls') } });
+		const controls = this.createEditorHeader(this.element, { className: 'ash-sessions-pdf-controls' }).element;
+		controls.setAttribute('role', 'group');
+		controls.setAttribute('aria-label', localize('sessions.pdfPreview.controls', 'PDF controls'));
 		this._register(observeElementSize(controls, ({ width }) => controls.classList.toggle('narrow', width < 680)));
 		const navigationLabel = localize('sessions.pdfPreview.pageNavigation', 'PDF page navigation');
 		const content = this.documentContent = h(document, 'div', { className: 'ash-sessions-pdf-content' });
@@ -346,7 +348,6 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.element.append(content, this.progress);
 		parent.append(this.element);
 		super.create(this.element);
-		this.createEditorToolbar(controls, this.element, content);
 		this.bindEditorContextKey(this.contextKeys, pdfEditorFocus, true);
 		this.find = this._register(new PdfFind(this.element, {
 			model: () => this.model,

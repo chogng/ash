@@ -85,8 +85,7 @@ export class WhiteboardWorkspace extends CanvasWorkspace {
 	protected override bindToolbarContext(contextKeys: IContextKeyService): () => void {
 		const canConnect = CanConnectSelection.bindTo(contextKeys);
 		const canPreview = CanPreviewBoard.bindTo(contextKeys);
-		this.editorToolbarOptions = {
-			contextKeyService: contextKeys,
+		this.editorHeaderOptions = {
 			presentationMenu: {
 				commandId: whiteboardPresentationId, id: whiteboardPresentationId + '.modes',
 				label: localize('sessions.artifacts.whiteboard.previewMode', 'Choose preview mode'),

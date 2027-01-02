@@ -212,6 +212,8 @@ export class WorkbenchToolBar extends ToolBar {
 
 	private showContextMenu(event: MouseEvent | KeyboardEvent): void {
 		if (event.defaultPrevented || !isElement(event.target) || event.target.closest('.ash-toolbar') !== this.element) return;
+		// Keep the menu shortcut on More available for the active document's commands.
+		if (event.type === 'keydown' && event.target === this.getOverflowAnchor() && this.hasAdditionalSecondaryActions) return;
 		const target = event.target.closest<HTMLElement>('.ash-action-view-item');
 		const action = target && this.getItemAction(target);
 		if (!action || action.id === Separator.ID) return;
@@ -325,7 +327,7 @@ export class MenuWorkbenchToolBar extends WorkbenchToolBar {
 				const itemId = action instanceof SubmenuItemAction ? action.item.submenu : action.id;
 				const factory = actionViewItems.lookUp(menuId, itemId);
 				if (!factory) return options.actionViewItemProvider?.(action, itemOptions);
-				return factory(action, { ...itemOptions, actionContext: options.actionContext }, instantiationService, getWindowId(getWindow(container)) ?? 0);
+				return factory(action, itemOptions, instantiationService, getWindowId(getWindow(container)) ?? 0);
 			},
 		}, instantiationService);
 		this.leadingActions = options.leadingActions ?? [];
@@ -394,7 +396,7 @@ export class MenuWorkbenchToolBar extends WorkbenchToolBar {
 		);
 		const actions = Separator.join([...this.leadingActions, ...primary], this.additionalPrimary);
 		const menuActions = Separator.join(secondary, this.additionalSecondary);
-		const empty = actions.length === 0 && menuActions.length === 0 && this.menuTrailingActions.length === 0;
+		const empty = actions.length === 0 && menuActions.length === 0 && this.menuTrailingActions.length === 0 && !this.hasAdditionalSecondaryActions;
 		// Scoped menus can depend on a changed key while all their actions remain hidden.
 		if (empty && this.element.hidden && this.element.classList.contains('empty')) return false;
 		if (this.element.hidden !== empty) this.element.hidden = empty;

@@ -14,7 +14,7 @@ import type { ILanguageFeaturesService } from '../../../../editor/common/service
 import { OutlineModel } from '../../../../editor/contrib/documentSymbols/browser/outlineModel.js';
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
-import { HiddenItemStrategy, MenuWorkbenchToolBar, WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
+import { HiddenItemStrategy, WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { type IMenuService, MenuId } from '../../../../platform/actions/common/actions.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -35,6 +35,7 @@ import type { IEditorPaneDescriptor } from '../../editor.js';
 import { createEditorTypeActions } from './editorTypePicker.js';
 import { BreadcrumbsShowEditorTypeConfiguration } from './breadcrumbs.js';
 import { EditorPane } from './editorPane.js';
+import { EditorToolbar } from './editorToolbar.js';
 import type { IEditorGroupViewOptions } from './editor.js';
 
 export interface EditorHeaderActions {
@@ -61,13 +62,17 @@ export class EditorHeaderControl extends Disposable {
 	private readonly paneActionsListener = this._register(new MutableDisposable<IDisposable>());
 	readonly editorToolbarHost: HTMLElement | undefined;
 	private measuredRowHeight = 0;
-	private readonly toolbar: WorkbenchToolBar;
+	private readonly editorMenu: MenuId;
+	private readonly groupCommands?: EditorToolbar;
+	private activeCommands?: EditorToolbar;
+	private readonly fallback?: WorkbenchToolBar;
+	private readonly menuListener = this._register(new MutableDisposable<IDisposable>());
 	private editorTypes: readonly IEditorPaneDescriptor[] = [];
 	private selectEditorType: ((id: string) => Promise<unknown>) | undefined;
 	private showEditorType: boolean;
 	private readonly headerRow: HTMLElement | undefined;
-	private readonly layoutActions: HTMLElement | undefined;
-	private readonly editorActions: HTMLElement;
+	private readonly layoutActions: EditorToolbar | undefined;
+	private readonly hostEditorActionsWithTabs: boolean;
 
 	constructor(
 		private readonly titleContainer: HTMLElement,
@@ -91,33 +96,30 @@ export class EditorHeaderControl extends Disposable {
 			titleContainer.classList.add('ash-editor-title-with-group-header');
 		}
 		const actionRow = this.headerRow ?? tabsRow;
+		this.hostEditorActionsWithTabs = !!viewOptions.hostEditorActionsWithTabs;
+		this.editorMenu = viewOptions.menuIds?.editorActions ?? MenuId.EditorTitle;
+		const actionContext = group === undefined ? undefined : { groupId: group };
+		const menuOptions = {
+			contextMenuProvider: actions?.contextMenuProvider,
+			contextKeyService: actions?.contextKeyService,
+			ariaLabel: localize({ bundle: 'ash.regions', key: 'editorActions' }, 'Editor actions'),
+			menuOptions: actionContext && { arg: actionContext },
+		};
+		const fixedOptions = { ...menuOptions, fixed: true, configureKeybinding: false, hiddenItemStrategy: HiddenItemStrategy.NoHide };
 		if (actions) {
-			const trailing = h(titleContainer.ownerDocument, 'div', { className: 'ash-editor-tabs-trailing' });
-			actionRow.append(trailing);
-			const menuOptions = group === undefined ? undefined : { arg: { groupId: group } };
+			const trailing = this._register(instantiationService.createInstance(EditorToolbar, actionRow, {
+				...fixedOptions, className: 'ash-editor-tabs-trailing', highlightToggledItems: false,
+			}));
+			trailing.activate(MenuId.EditorTabsTrailing);
 			if (viewOptions.menuIds?.tabsBarAddTab) {
 				const menu = actions.menuService.createMenu(viewOptions.menuIds.tabsBarAddTab, actions.contextKeyService, { emitEventsForSubmenuChanges: true });
-				this.addTabElement = this._register(new EditorAddTabControl(tabStrip ?? trailing, menu, actions.contextMenuProvider, group)).element;
+				this.addTabElement = this._register(new EditorAddTabControl(tabStrip ?? trailing.element, menu, actions.contextMenuProvider, group)).element;
 			}
-			this._register(instantiationService.createInstance(MenuWorkbenchToolBar, trailing, MenuId.EditorTabsTrailing, {
-				contextMenuProvider: actions.contextMenuProvider,
-				ariaLabel: localize({ bundle: 'ash.regions', key: 'editorActions' }, 'Editor actions'),
-				contextKeyService: actions.contextKeyService,
-				menuOptions,
-			}));
-			this._register(toDisposable(() => trailing.remove()));
-		}
-		if (actions && viewOptions.menuIds?.headerPrimary && this.headerRow) {
-			const primary = h(titleContainer.ownerDocument, 'div', { className: 'ash-editor-header-primary' });
-			actionRow.append(primary);
-			this._register(instantiationService.createInstance(MenuWorkbenchToolBar, primary, viewOptions.menuIds.headerPrimary, {
-				contextMenuProvider: actions.contextMenuProvider,
-				highlightToggledItems: true,
-				actionContext: group === undefined ? undefined : { groupId: group },
-				ariaLabel: localize({ bundle: 'ash.regions', key: 'editorActions' }, 'Editor actions'),
-				contextKeyService: actions.contextKeyService,
-				menuOptions: group === undefined ? undefined : { arg: { groupId: group } },
-			}));
+			if (viewOptions.menuIds?.headerPrimary && this.headerRow) {
+				this._register(instantiationService.createInstance(EditorToolbar, actionRow, {
+					...fixedOptions, actionContext, className: 'ash-editor-header-primary',
+				})).activate(viewOptions.menuIds.headerPrimary);
+			}
 		}
 		if (this.headerRow && viewOptions.showEditorToolbar) {
 			const row = this.headerRow;
@@ -134,52 +136,28 @@ export class EditorHeaderControl extends Disposable {
 				notifyHeightChange.schedule();
 			}));
 		}
-		const actionsContainer = h(titleContainer.ownerDocument, 'div');
-		actionsContainer.className = 'ash-editor-title-actions';
-		actionRow.append(actionsContainer);
-		this.toolbar = this._register(actions
-			? instantiationService.createInstance(MenuWorkbenchToolBar,
-				actionsContainer,
-				viewOptions.menuIds?.editorActions ?? MenuId.EditorTitle,
-				{
-					contextMenuProvider: actions.contextMenuProvider,
-					hiddenItemStrategy: HiddenItemStrategy.RenderInSecondaryGroup,
-					configureKeybinding: true,
-					ariaLabel: localize({ bundle: 'ash.regions', key: 'editorActions' }, 'Editor actions'),
-					highlightToggledItems: true,
-					hoverAnchorPosition: AnchorPosition.Below,
-					actionContext: group === undefined ? undefined : { groupId: group },
-					contextKeyService: actions.contextKeyService,
-					menuOptions: group === undefined ? undefined : { arg: { groupId: group } },
-				},
-			)
-			: new WorkbenchToolBar(
-				actionsContainer,
-				emptyEditorToolbarContextMenuProvider,
-				{
-					ariaLabel: localize({ bundle: 'ash.regions', key: 'editorActions' }, 'Editor actions'),
-					highlightToggledItems: true,
-					hoverAnchorPosition: AnchorPosition.Below,
-				},
-			));
-		this._register(toDisposable(() => actionsContainer.remove()));
-		this.editorActions = actionsContainer;
-		if (viewOptions.hostEditorActionsWithTabs && this.toolbar instanceof MenuWorkbenchToolBar) {
-			this._register(this.toolbar.onDidChangeMenuItems(() => this.heightEmitter.fire()));
+		if (actions) {
+			this.groupCommands = this._register(instantiationService.createInstance(EditorToolbar, actionRow, {
+				...menuOptions, actionContext, fixed: !viewOptions.showEditorToolbar,
+			}));
+			this.setActiveCommands(this.groupCommands);
+		} else {
+			const element = h(titleContainer.ownerDocument, 'div', { className: 'ash-editor-toolbar-actions ash-editor-title-actions' });
+			actionRow.append(element);
+			this._register(toDisposable(() => element.remove()));
+			this.fallback = this._register(new WorkbenchToolBar(element, emptyEditorToolbarContextMenuProvider, {
+				ariaLabel: menuOptions.ariaLabel, highlightToggledItems: true, hoverAnchorPosition: AnchorPosition.Below,
+			}));
 		}
 		if (actions && viewOptions.menuIds?.headerLayout && this.headerRow) {
-			const layoutActions = this.layoutActions = h(titleContainer.ownerDocument, 'div', { className: 'ash-editor-header-layout' });
-			actionRow.append(layoutActions);
-			const toolbar = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, layoutActions, viewOptions.menuIds.headerLayout, {
-				contextMenuProvider: actions.contextMenuProvider,
+			const layout = this._register(instantiationService.createInstance(EditorToolbar, actionRow, {
+				...fixedOptions, className: 'ash-editor-header-layout', highlightToggledItems: false,
 				ariaLabel: localize({ bundle: 'ash.regions', key: 'editorLayoutActions' }, 'Editor layout actions'),
-				contextKeyService: actions.contextKeyService,
-				highlightToggledItems: false,
-				menuOptions: group === undefined ? undefined : { arg: { groupId: group } },
 			}));
-			this._register(toDisposable(() => layoutActions.remove()));
+			this.layoutActions = layout;
+			const layoutMenu = layout.activate(viewOptions.menuIds.headerLayout);
 			if (viewOptions.separateTabRow || viewOptions.hostEditorActionsWithTabs) {
-				this._register(toolbar.onDidChangeMenuItems(() => this.heightEmitter.fire()));
+				this._register(layoutMenu.onDidChangeMenuItems(() => this.heightEmitter.fire()));
 			}
 		}
 		this.breadcrumbs = this._register(instantiationService.createInstance(EditorBreadcrumbsControl, titleContainer, onSelectBreadcrumb, (element: SymbolElement) => this.selectSymbol(element)));
@@ -230,33 +208,27 @@ export class EditorHeaderControl extends Disposable {
 
 	/** Intrinsic toolbar widths exclude host-specific padding and separators. */
 	get layoutActionsWidth(): number {
-		return this.layoutActions?.firstElementChild?.getBoundingClientRect().width ?? 0;
+		return this.layoutActions?.element.firstElementChild?.getBoundingClientRect().width ?? 0;
 	}
 
 	get editorActionsWidth(): number {
-		return this.editorActions.firstElementChild?.getBoundingClientRect().width ?? 0;
+		return this.activeCommands?.element.firstElementChild?.getBoundingClientRect().width ?? 0;
+	}
+
+	private setActiveCommands(commands: EditorToolbar | undefined): void {
+		if (this.activeCommands === commands) return;
+		this.menuListener.clear();
+		this.activeCommands?.deactivate();
+		this.activeCommands = commands;
+		const toolbar = commands?.activate(this.editorMenu);
+		if (this.hostEditorActionsWithTabs && toolbar) {
+			this.menuListener.value = toolbar.onDidChangeMenuItems(() => this.heightEmitter.fire());
+		}
 	}
 
 	setActionsHost(host: HTMLElement | undefined, includeEditor: boolean): void {
-		const row = this.headerRow;
-		if (!row) return;
-		const editorTarget = includeEditor && host ? host : row;
-		const layout = this.layoutActions;
-		const moveEditor = this.editorActions.parentElement !== editorTarget;
-		const moveLayout = layout && layout.parentElement !== (host ?? row);
-		if (!moveEditor && !moveLayout) return;
-		const active = row.ownerDocument.activeElement as HTMLElement | null;
-		const restoreFocus = (moveEditor && this.editorActions.contains(active)) || (moveLayout && layout.contains(active));
-		if (moveEditor) {
-			if (layout?.parentElement === editorTarget) layout.before(this.editorActions);
-			else if (editorTarget === row && this.editorToolbarHost) this.editorToolbarHost.after(this.editorActions);
-			else editorTarget.append(this.editorActions);
-		}
-		if (moveLayout) {
-			if (host) host.append(layout);
-			else this.editorActions.after(layout);
-		}
-		if (restoreFocus) active?.focus({ preventScroll: true });
+		this.activeCommands?.setHost(includeEditor ? host : undefined, this.layoutActions?.element);
+		this.layoutActions?.setHost(host);
 	}
 
 	setEditorTypes(choices: readonly IEditorPaneDescriptor[], select: (id: string) => Promise<unknown>): void {
@@ -288,9 +260,12 @@ export class EditorHeaderControl extends Disposable {
 		if (changed) {
 			this.paneActionsListener.clear();
 			const updateActions = () => {
-				const primary = pane instanceof EditorPane ? pane.getActions() : [];
-				if (this.toolbar instanceof MenuWorkbenchToolBar) this.toolbar.setTrailingActions(primary);
-				else this.toolbar.setActions(primary, pane instanceof EditorPane ? pane.getSecondaryActions() : []);
+				const editor = pane instanceof EditorPane ? pane : undefined;
+				this.setActiveCommands(editor?.editorHeader?.commands ?? this.groupCommands);
+				const primary = editor?.getActions() ?? [];
+				const secondary = editor?.getSecondaryActions() ?? [];
+				if (this.activeCommands) this.activeCommands.actions?.setAdditionalActions([], secondary, primary);
+				else this.fallback?.setActions(primary, secondary);
 			};
 			updateActions();
 			if (pane instanceof EditorPane) this.paneActionsListener.value = pane.onTitleAreaUpdate(updateActions);

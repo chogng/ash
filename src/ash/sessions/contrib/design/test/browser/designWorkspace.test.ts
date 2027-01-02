@@ -457,7 +457,7 @@ suite('Design workspace', () => {
 		await openSessionsPage(page, 'multiHost');
 		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 		const canvas = page.getByRole('region', { name: 'Design canvas' });
-		const header = page.locator('.ash-artifact-title-actions[data-toolbar-kind="design"]');
+		const header = page.locator('.ash-editor-toolbar-actions[data-toolbar-kind="design"]');
 		const play = header.getByRole('button', { name: 'Play', exact: true });
 		const choose = header.getByRole('button', { name: 'Choose artboard to play', exact: true });
 		await expect(play).toBeDisabled();
@@ -494,7 +494,7 @@ suite('Design workspace', () => {
 		const { page } = browserTests;
 		await openSessionsPage(page, 'multiHost');
 		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
-		const header = page.locator('.ash-artifact-title-actions[data-toolbar-kind="design"]');
+		const header = page.locator('.ash-editor-toolbar-actions[data-toolbar-kind="design"]');
 		const play = header.getByRole('button', { name: 'Play', exact: true });
 		const more = header.getByRole('button', { name: 'More Actions', exact: true });
 		const popOut = page.getByRole('menuitem', { name: 'Open in new window', exact: true });
@@ -557,7 +557,7 @@ suite('Design workspace', () => {
 		const layers = document.artifacts[document.artifactOrder[0]].objects;
 		expect(layers[button].interactions).toMatchObject([{ id: visit, trigger: 'click', actions: [{ action: 'navigate', destination: details }] }]);
 		expect(await page.evaluate(id => window.ashSessionsIntegration.openCanvasArtifact(id), document.documentId)).toBe(true);
-		const play = page.locator('.ash-artifact-title-actions[data-toolbar-kind="design"]').getByRole('button', { name: 'Play', exact: true });
+		const play = page.locator('.ash-editor-toolbar-actions[data-toolbar-kind="design"]').getByRole('button', { name: 'Play', exact: true });
 		const preview = page.getByRole('region', { name: 'Play preview' });
 		const status = preview.getByRole('status');
 		await play.click();
@@ -612,7 +612,7 @@ suite('Design workspace', () => {
 		await page.evaluate(content => window.ashSessionsIntegration.chooseAshFile(content), Array.from(source));
 		await canvas.press('Shift+F10');
 		await page.getByRole('menuitem', { name: 'Open design' }).click();
-		const header = page.locator('.ash-artifact-title-actions[data-toolbar-kind="design"]');
+		const header = page.locator('.ash-editor-toolbar-actions[data-toolbar-kind="design"]');
 		const play = header.getByRole('button', { name: 'Play', exact: true });
 		await expect(play).toBeEnabled();
 		await play.press('ArrowDown');

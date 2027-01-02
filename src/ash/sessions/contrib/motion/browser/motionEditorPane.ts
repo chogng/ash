@@ -1,3 +1,4 @@
+import type { EditorPaneHeader } from '../../../../workbench/browser/parts/editor/editorToolbar.js';
 import '../../artifact/browser/artifactSurface.css';
 import { h, type IDimension } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
@@ -17,7 +18,7 @@ import { IEditorPartsService } from '../../../../workbench/browser/parts/editor/
 import type { IEditorPane, IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ArtifactAssetMount } from '../../artifact/browser/artifactAssets.js';
-import { ArtifactEditorToolbar } from '../../artifact/browser/artifactEditorToolbar.js';
+import { ArtifactEditorTitle } from '../../artifact/browser/artifactEditorTitle.js';
 import type { ArtifactExportSource } from '../../artifact/browser/artifactExport.js';
 import { ArtifactExportSection } from '../../artifact/browser/artifactExportSection.js';
 import { IArtifactPinService } from '../../artifact/browser/artifactPinService.js';
@@ -48,9 +49,9 @@ export class MotionEditorPane extends EditorPane {
 	private readonly inputResources = this._register(new MutableDisposable<DisposableStore>());
 	private readonly inputChanged = this._register(new Emitter<void>());
 	readonly onDidChangeInput = this.inputChanged.event;
-	private header!: HTMLElement;
+	private header!: EditorPaneHeader;
 	private root: HTMLElement | undefined;
-	private toolbar: ArtifactEditorToolbar | undefined;
+	private toolbar: ArtifactEditorTitle | undefined;
 	private assets: ArtifactAssetMount | undefined;
 	private editor: MotionEditor | undefined;
 	private document: CanvasWorkingCopy | undefined;
@@ -73,11 +74,8 @@ export class MotionEditorPane extends EditorPane {
 
 	override create(parent: HTMLElement): void {
 		super.create(parent);
-		this.header = h(parent.ownerDocument, 'header');
-		this.createEditorToolbar(this.header, parent);
+		this.header = this.createEditorHeader(parent, { kind: 'title' });
 	}
-
-	override getTitleControl(): HTMLElement | undefined { return this.toolbar?.domNode; }
 
 	override async setInput(input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
 		this.clearInput();
@@ -94,7 +92,7 @@ export class MotionEditorPane extends EditorPane {
 				throw new Error(localize('sessions.artifacts.linkUnavailable', 'This artifact is unavailable.'));
 			}
 			const document = this.document = reference.object;
-			const ownerDocument = this.header.ownerDocument;
+			const ownerDocument = this.header.element.ownerDocument;
 			const root = this.root = h(ownerDocument, 'section', {
 				className: 'ash-motion-workspace',
 				attributes: { 'data-artifact-mode': 'motion', role: 'region', 'aria-label': document.editorLabel },
@@ -106,16 +104,15 @@ export class MotionEditorPane extends EditorPane {
 			const scope = resources.add(this.contextKeys.createScoped(root));
 			ArtifactKindContext.bindTo(scope).set('motion');
 			scope.createKey('sessionsMotionFocused', true);
-			const headerScope = resources.add(this.contextKeys.createScoped(this.header));
+			const headerScope = resources.add(this.contextKeys.createScoped(this.header.element));
 			headerScope.createKey('sessionsMotionFocused', true);
 
 			const scopedInstantiation = resources.add(this.instantiation.createChild(new ServiceCollection([IContextKeyService, scope])));
 			const editor = this.editor = resources.add(scopedInstantiation.createInstance(MotionEditor, ownerDocument, document));
 			content.append(editor.domNode);
 
-			const toolbar = this.toolbar = resources.add(scopedInstantiation.createInstance(ArtifactEditorToolbar, ownerDocument, {
-				ariaLabel: localize('sessions.artifacts.workspaceActions', 'Workspace actions'),
-				workspace: editor, kind: 'motion', container: this.header, toolbarOptions: { contextKeyService: scope },
+			const toolbar = this.toolbar = resources.add(scopedInstantiation.createInstance(ArtifactEditorTitle, this.header, scope, {
+				workspace: editor, kind: 'motion',
 			}));
 			const identity = document.workspaceKey ? parseArtifactKey(document.workspaceKey) : undefined;
 			const editable = () => !!document.artifactKind && !document.isBusy;
@@ -174,10 +171,10 @@ export class MotionEditorPane extends EditorPane {
 			}));
 
 			panes.set(root, this);
-			panes.set(this.header, this);
+			panes.set(this.header.element, this);
 			resources.add(toDisposable(() => {
 				panes.delete(root);
-				panes.delete(this.header);
+				panes.delete(this.header.element);
 			}));
 
 			this.getContainer()!.append(root);

@@ -27,7 +27,7 @@ import { type IStorageService, StorageScope, StorageTarget } from '../../../../p
 import { IndexRail, type IndexRailItem } from '../../../../workbench/contrib/indexRail/browser/indexRail.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { artifactAssetsAction } from '../../artifact/browser/artifactAssets.js';
-import type { ArtifactEditorToolbarOptions } from '../../artifact/browser/artifactEditorToolbar.js';
+import type { ArtifactHeaderOptions } from '../../artifact/browser/artifactEditorTitle.js';
 import { artifactMenuPresentation } from '../../artifact/browser/artifactContextMenu.js';
 import { CanvasWorkspaceId } from '../../canvas/common/canvasKinds.js';
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
@@ -439,9 +439,8 @@ class SlideThumbnailList extends Disposable {
 	}
 }
 
-export function createSlidesEditorToolbarOptions(view: SlidesView, contextKeyService: IContextKeyService, menus: IContextMenuService): ArtifactEditorToolbarOptions {
+export function createSlidesHeaderOptions(view: SlidesView, menus: IContextMenuService): ArtifactHeaderOptions {
 	return {
-		contextKeyService,
 		moreActionsPlacement: { beforeActionId: 'sessions.artifacts.slides.present' },
 		actionViewItemProvider: (action, options) => {
 			if (action instanceof SubmenuItemAction && action.item.submenu === Menus.SlidesView) {

@@ -662,6 +662,28 @@ suite('Sessions native titlebar layout', () => {
 		}
 	});
 
+	test('Code keeps the Changes toolbar out of group drags with hosted and local tabs', async () => {
+		const { page } = browser;
+		const { editor, titlebar, files, groups, preview, drag } = await openToolTabs('windows', 1296);
+		const dragToolbar = async (group: Locator) => {
+			await drag(group.locator('.ash-editor-group-header'), 'right', groups.first());
+			try {
+				await expect(editor.locator('.ash-editor-drop-overlay')).toHaveCount(0);
+				await expect(preview).toBeHidden();
+			} finally {
+				await page.mouse.up();
+			}
+		};
+		await expect(titlebar.getByRole('tab')).toHaveCount(2);
+		await dragToolbar(groups);
+		await drag(files, 'left');
+		await page.mouse.up();
+		await expect(groups).toHaveCount(2);
+		await expect(editor.locator('.ash-editor-local-tabs:visible')).toHaveCount(2);
+		await dragToolbar(groups.last());
+		await expect(groups).toHaveCount(2);
+	});
+
 	test('Code splits Files to the left, gives each group its own tab row and restores both to a wide Windows titlebar', async () => {
 		const { page } = browser;
 		const { editor, titlebar, files, changes, groups, preview, drag } = await openToolTabs('windows', 1296);

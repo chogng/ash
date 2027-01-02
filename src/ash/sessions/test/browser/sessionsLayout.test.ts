@@ -335,6 +335,28 @@ suite('Sessions window layout', () => {
 		await expect(bar.locator('.ash-sessions-files-view')).toBeHidden();
 	});
 
+	test('Files keeps a single file tree command in overflow and restores the button when the header expands', async () => {
+		const { page } = browserTests;
+		await openSessionsPage(page, 'multiHost');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
+		await new QuickAccess(page).runCommand('workbench.action.agentSessions.newFileTab');
+		const header = page.locator('.ash-editor-group-header:visible');
+		const toggle = header.getByRole('button', { name: 'Toggle File Tree', exact: true });
+		const more = header.getByRole('button', { name: 'More Actions', exact: true });
+		await expect(toggle).toBeVisible();
+		await toggle.focus();
+		await header.evaluate(node => node.style.maxWidth = '48px');
+		await expect(toggle).toHaveCount(0);
+		await expect(more).toBeFocused();
+		await more.press('Enter');
+		await expect(page.getByRole('menuitemcheckbox', { name: 'Toggle File Tree', exact: true })).toHaveCount(1);
+		await page.keyboard.press('Escape');
+		await header.evaluate(node => node.style.removeProperty('max-width'));
+		await expect(toggle).toBeVisible();
+		await expect(more).toBeFocused();
+	});
+
 	test('Files and Changes share a titlebar tab list and keep their commands in the editor', async function () {
 		const { page } = browserTests;
 		await page.setViewportSize({ width: 1440, height: 900 });

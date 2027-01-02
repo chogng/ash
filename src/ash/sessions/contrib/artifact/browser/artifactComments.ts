@@ -10,12 +10,12 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import { ResourceComments, type CommentHost } from '../../../../workbench/contrib/comments/browser/resourceComments.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ArtifactCommentIdentity, ArtifactCommentPin, commentBubble } from './artifactCommentPin.js';
-import type { ArtifactEditorToolbar } from './artifactEditorToolbar.js';
+import type { ArtifactEditorTitle } from './artifactEditorTitle.js';
 
 const available = new RawContextKey<boolean>('sessions.artifacts.commentsAvailable', false);
 const reviewing = new RawContextKey<boolean>('sessions.artifacts.reviewing', false);
 const hiddenPins = new RawContextKey<boolean>('sessions.artifacts.hiddenCommentPins', false);
-MenuRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
+MenuRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
 	group: 'navigation', order: 4, submenu: Menus.ArtifactCommentOptions, title: localize2('comments.options', 'Comment options'),
 	icon: Lxicon.shapeComment, isSplitButton: true, when: available.isEqualTo(true),
 });
@@ -55,7 +55,7 @@ type ArtifactCommentHost = CommentHost & {
 
 /** The editor owns review mode, drafts and pin visibility across toolbar rebuilds. */
 export class ArtifactComments extends ResourceComments {
-	private toolbar?: ArtifactEditorToolbar;
+	private toolbar?: ArtifactEditorTitle;
 	private visible = true;
 	private available?: IContextKey<boolean>;
 	private active?: IContextKey<boolean>;
@@ -112,7 +112,7 @@ export class ArtifactComments extends ResourceComments {
 		this._register(toDisposable(() => this.updateSurface(undefined)));
 	}
 
-	bindToolbar(toolbar: ArtifactEditorToolbar): void {
+	bindToolbar(toolbar: ArtifactEditorTitle): void {
 		this.toolbar = toolbar;
 		const key = this.available = available.bindTo(toolbar.scope);
 		const review = this.active = reviewing.bindTo(toolbar.scope);
@@ -122,7 +122,7 @@ export class ArtifactComments extends ResourceComments {
 			pins.set(!this.pinsVisible);
 			key.set(this.visible);
 		});
-		this._register(addDisposableListener(toolbar.toolbar.element, 'keydown', event => {
+		this._register(addDisposableListener(toolbar.commands.element, 'keydown', event => {
 			if (event.key === 'Escape' && this.isReviewing && !event.defaultPrevented) {
 				stopEvent(event);
 				this.setReviewing(false);

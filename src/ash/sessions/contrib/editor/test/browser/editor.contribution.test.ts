@@ -42,7 +42,7 @@ import { registerFilesEditorActions } from '../../../files/browser/filesEditorAc
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
-import { ChatConversationPageContext, SessionsEditorToolContext, SessionsPartHiddenContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { ArtifactKindContext, ChatConversationPageContext, SessionsEditorToolContext, SessionsPartHiddenContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { OPEN_SESSION_FILE_COMMAND_ID } from '../../../../common/sessionCommands.js';
 import type { EditorParts } from '../../../../browser/parts/editorParts.js';
 import { NEW_FILE_TAB_COMMAND_ID } from '../../../../../workbench/contrib/sessions/common/sessionCommands.js';
@@ -105,18 +105,27 @@ test('the startup contribution projects shared editor commands and submenus unti
 		{ id: MenuId.EditorTitle, item: shared },
 		{ id: MenuId.EditorTitle, item: excluded },
 	]);
-	const projected = () => MenuRegistry.getMenuItems(Menus.SessionsEditorTitle);
-	assert.ok(!projected().includes(shared));
+	using context = new ContextKeyService();
+	using commands = new CommandService(services);
+	const menus = new MenuService(commands, context);
+	const projected = () => menus.getMenuActions(Menus.SessionsEditorTitle, context, { preserveEmptySubmenus: true })
+		.flatMap(([, actions]) => actions.map(action => action.id));
+	assert.ok(!projected().includes(shared.command.id));
 	contribution.advance(WorkbenchPhase.BlockStartup);
-	assert.ok(projected().includes(shared));
-	assert.ok(!projected().includes(excluded));
+	assert.ok(projected().includes(shared.command.id));
+	assert.ok(!projected().includes(excluded.command.id));
 	using submenuPlacement = MenuRegistry.appendMenuItem(MenuId.EditorTitle, dynamic);
-	assert.ok(projected().includes(dynamic));
+	assert.ok(projected().includes('submenu.' + submenu.id));
+	const kind = ArtifactKindContext.bindTo(context);
+	kind.set('sheet');
+	assert.ok(!projected().includes(shared.command.id));
+	assert.ok(!projected().includes('submenu.' + submenu.id));
+	kind.reset();
 	submenuPlacement.dispose();
-	assert.ok(!projected().includes(dynamic));
-	assert.ok(projected().includes(shared));
+	assert.ok(!projected().includes('submenu.' + submenu.id));
+	assert.ok(projected().includes(shared.command.id));
 	contribution.dispose();
-	assert.ok(!projected().includes(shared));
+	assert.ok(!projected().includes(shared.command.id));
 	assert.ok(MenuRegistry.getMenuItems(MenuId.EditorTitle).includes(shared));
 });
 

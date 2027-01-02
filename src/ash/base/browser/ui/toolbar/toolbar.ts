@@ -51,6 +51,8 @@ export interface ToolBarOptions {
 	readonly presentation?: ToolBarPresentation;
 	readonly highlightToggledItems?: boolean;
 	readonly moreActionsPlacement?: MoreActionsPlacement;
+	/** Resolve instance commands when More opens so transient document state stays current. */
+	readonly getAdditionalSecondaryActions?: () => readonly IAction[];
 	readonly getSecondaryActionsPosition?: (primaryActions: readonly IAction[]) => number;
 	/** Presentation of a primary action slot, independent of its command identity. */
 	readonly getActionClassName?: (action: IAction) => string | undefined;
@@ -80,7 +82,8 @@ export class ToolBar extends Disposable {
 	private readonly slotClasses = new WeakMap<HTMLElement, string>();
 	private primaryActions: readonly IAction[] = [];
 	private menuActions: readonly IAction[] = [];
-	private secondaryActions: readonly IAction[] = [];
+	private hasMenuActions = false;
+	private overflowActions: readonly IAction[] = [];
 	private trailingActions: readonly IAction[] = [];
 	private renderedActions: readonly IAction[] = [];
 	private fitted?: ToolbarFit;
@@ -105,7 +108,7 @@ export class ToolBar extends Disposable {
 				if (action === this.moreActions) {
 					return new MoreActionsViewItem(
 						action,
-						() => this.secondaryActions,
+						() => Separator.join(this.overflowActions, options.getAdditionalSecondaryActions?.() ?? [], this.menuActions),
 						options.contextMenuProvider,
 						{ ...actionOptions, iconOnly: true },
 					);
@@ -188,7 +191,8 @@ export class ToolBar extends Disposable {
 	getActionAnchor(id: string): HTMLElement | undefined {
 		const index = this.renderedActions.findIndex(action => action.id === id);
 		if (index >= 0) return this.getItemElement(index)?.querySelector('button') ?? undefined;
-		return this.hasPrimaryAction(id) || this.secondaryActions.some(action => action.id === id) ? this.getOverflowAnchor() : undefined;
+		return this.hasPrimaryAction(id) || this.overflowActions.some(action => action.id === id)
+			|| this.menuActions.some(action => action.id === id) || this.options.getAdditionalSecondaryActions?.().some(action => action.id === id) ? this.getOverflowAnchor() : undefined;
 	}
 
 	getOverflowAnchor(): HTMLElement | undefined {
@@ -227,7 +231,7 @@ export class ToolBar extends Disposable {
 		this.element.classList.add('ash-toolbar-responsive');
 		// Inline controls normally fit. Mount More only when required to measure a
 		// reservation or an overflow, and keep it mounted if it already has focus.
-		const includeMore = this.hasOverflow() || this.menuActions.length > 0 || (behavior.minItems ?? 0) > 0;
+		const includeMore = this.hasOverflow() || this.hasMenuActions || (behavior.minItems ?? 0) > 0;
 		let fit = this.measureFit(behavior, width, includeMore, update);
 		if (!includeMore && fit.moreIndex >= 0) fit = this.measureFit(behavior, width, true, false);
 		if (behavior.stableActionWidths && typeof behavior.allowOverflow !== 'function') this.fitted = fit;
@@ -254,7 +258,7 @@ export class ToolBar extends Disposable {
 		});
 		if (!includeMore) widths.splice(this.primaryActions.length, 0, undefined);
 		return fitActions(this.primaryActions, widths, Math.max(0, width), gap,
-			this.menuActions.length > 0, this.morePosition(), behavior);
+			this.hasMenuActions, this.morePosition(), behavior);
 	}
 
 	focus(index?: number): void { this.actionBar.focus(index); }
@@ -266,25 +270,30 @@ export class ToolBar extends Disposable {
 	protected applyActions(primaryActions: readonly IAction[], secondaryActions: readonly IAction[], trailingActions: readonly IAction[], update: boolean): void {
 		const primary = prepareActions(primaryActions);
 		const menu = prepareActions(secondaryActions);
+		const hasMenuActions = !!menu.length || this.hasAdditionalSecondaryActions;
 		const trailing = prepareActions(trailingActions);
 		const same = (a: readonly IAction[], b: readonly IAction[]) => a.length === b.length
 			&& a.every((item, i) => item.id === b[i].id && item.label === b[i].label);
 		if (this.fitted && (!same(primary, this.primaryActions) || !same(trailing, this.trailingActions)
-			|| !!menu.length !== !!this.menuActions.length)) this.fitted = undefined;
+			|| hasMenuActions !== this.hasMenuActions)) this.fitted = undefined;
+		this.hasMenuActions = hasMenuActions;
 		this.primaryActions = primary;
-		this.menuActions = this.secondaryActions = menu;
+		this.menuActions = menu;
+		this.overflowActions = [];
 		this.trailingActions = trailing;
 		if (this.fitted) {
 			this.showFitted(this.fitted, update);
 			return;
 		}
 		const behavior = this.options.responsiveBehavior;
-		if (behavior?.enabled && (primary.length || menu.length || trailing.length) && this.layout(behavior, update)) return;
+		if (behavior?.enabled && (primary.length || hasMenuActions || trailing.length) && this.layout(behavior, update)) return;
 		const inline = [...primary];
-		if (menu.length) inline.splice(this.morePosition(), 0, this.moreActions);
+		if (hasMenuActions) inline.splice(this.morePosition(), 0, this.moreActions);
 		this.renderActions([...inline, ...trailing], update);
 		if (this.isEmpty()) this.reserveWidth(undefined);
 	}
+
+	protected get hasAdditionalSecondaryActions(): boolean { return !!this.options.getAdditionalSecondaryActions?.().length; }
 
 	private morePosition(): number {
 		const actions = this.primaryActions;
@@ -303,7 +312,10 @@ export class ToolBar extends Disposable {
 			const action = this.primaryActions[index];
 			return action.id === Separator.ID ? action : behavior.getOverflowAction?.(action, () => this.getOverflowAnchor()) ?? action;
 		});
-		this.secondaryActions = Separator.join(menu, this.menuActions);
+		// A command can have both a button and a permanent place in More. Keep its menu grouping.
+		this.overflowActions = menu.length && this.menuActions.length
+			? prepareActions(menu.filter(action => action.id === Separator.ID || !this.menuActions.some(item => item.id === action.id && item.label === action.label)))
+			: menu;
 		this.renderActions([...inline, ...this.trailingActions], update);
 		if (behavior.kind) {
 			fit.primary.forEach((index, slot) => {

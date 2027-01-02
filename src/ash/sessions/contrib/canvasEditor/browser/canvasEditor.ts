@@ -1,3 +1,4 @@
+import type { EditorPaneHeader } from '../../../../workbench/browser/parts/editor/editorToolbar.js';
 import { CanvasWorkspace } from './canvasWorkspace.js';
 import { canvasVersions } from './controller/canvasFileActions.js';
 import { showArtifactVersions } from '../../artifact/browser/artifactVersionDialog.js';
@@ -13,7 +14,7 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { localize } from '../../../../nls.js';
 import { parseArtifactKey } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
-import { ArtifactEditorToolbar } from '../../artifact/browser/artifactEditorToolbar.js';
+import { ArtifactEditorTitle } from '../../artifact/browser/artifactEditorTitle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { IAuxiliaryWindowService, type IAuxiliaryWindow } from '../../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import { IArtifactPinService } from '../../artifact/browser/artifactPinService.js';
@@ -28,7 +29,7 @@ export class CanvasEditor extends EditorPane {
 	public static readonly ID = 'sessions.editor.artifacts';
 	public readonly id = CanvasEditor.ID;
 	private readonly inputResources = this._register(new MutableDisposable<DisposableStore>());
-	private header!: HTMLElement;
+	private header!: EditorPaneHeader;
 	private workspace: CanvasWorkspaceHost | undefined;
 	private document: CanvasWorkingCopy | undefined;
 
@@ -41,11 +42,8 @@ export class CanvasEditor extends EditorPane {
 
 	public override create(parent: HTMLElement): void {
 		super.create(parent);
-		this.header = h(parent.ownerDocument, 'header');
-		this.createEditorToolbar(this.header, parent);
+		this.header = this.createEditorHeader(parent, { kind: 'title' });
 	}
-
-	public override getTitleControl(): HTMLElement | undefined { return this.workspace?.editorToolbarElement; }
 
 	public override async setInput(input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
 		this.clearInput();
@@ -89,8 +87,8 @@ export class CanvasEditor extends EditorPane {
 /** One workspace per pane. The editor group retains its selection, viewport and title actions. */
 export class CanvasWorkspaceHost extends Disposable {
 	public readonly domNode: HTMLElement;
-	private readonly artifactEditorToolbar: ArtifactEditorToolbar;
-	public get editorToolbarElement(): HTMLElement { return this.artifactEditorToolbar.domNode; }
+	private readonly artifactEditorTitle: ArtifactEditorTitle;
+	public get editorToolbarElement(): HTMLElement { return this.artifactEditorTitle.domNode; }
 	private readonly workspace: CanvasWorkspace;
 	private readonly popup = this._register(new MutableDisposable<DisposableStore>());
 	private opening: Promise<void> | undefined;
@@ -98,7 +96,7 @@ export class CanvasWorkspaceHost extends Disposable {
 	private dimension: IDimension = { width: 0, height: 0 };
 
 	constructor(
-		header: HTMLElement,
+		header: EditorPaneHeader,
 		document: CanvasWorkingCopy,
 		close: () => Promise<void>,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
@@ -108,18 +106,18 @@ export class CanvasWorkspaceHost extends Disposable {
 		@IArtifactPinService private readonly pins: IArtifactPinService,
 	) {
 		super();
-		const ownerDocument = header.ownerDocument;
+		const ownerDocument = header.element.ownerDocument;
 		this.domNode = h(ownerDocument, 'section', { className: 'ash-artifacts', attributes: { role: 'region', 'aria-label': document.name } });
 		try {
 			this._register(contextKeys.createScoped(this.domNode)).createKey('sessionsArtifactsFocused', true);
 			const workspace = this.workspace = this._register(CanvasWorkspace.mount(instantiation, this.domNode, document));
-			this.artifactEditorToolbar = this._register(instantiation.createInstance(ArtifactEditorToolbar, ownerDocument, {
-				ariaLabel: localize('sessions.artifacts.workspaceActions', 'Workspace actions'), workspace, kind: workspace.artifactKind, container: header,
+			this.artifactEditorTitle = this._register(instantiation.createInstance(ArtifactEditorTitle, header, workspace.toolbarContext, {
+				workspace, kind: workspace.artifactKind, controls: workspace.editorHeaderOptions,
 			}));
-			this._register(contextKeys.createScoped(header)).createKey('sessionsArtifactsFocused', true);
+			this._register(contextKeys.createScoped(header.element)).createKey('sessionsArtifactsFocused', true);
 			this.bindTitle(document, close);
 			this._register(workspace.registerTarget(this.domNode));
-			this._register(workspace.registerTarget(header));
+			this._register(workspace.registerTarget(header.element));
 		} catch (error) {
 			this.dispose();
 			throw error;
@@ -130,7 +128,7 @@ export class CanvasWorkspaceHost extends Disposable {
 		const workspace = this.workspace;
 		const identity = document.workspaceKey ? parseArtifactKey(document.workspaceKey) : undefined;
 		const editable = () => !!document.artifactKind && !document.isBusy;
-		this.artifactEditorToolbar.setTitleActions(() => {
+		this.artifactEditorTitle.setTitleActions(() => {
 			return {
 				title: document.name, identity, documentResource: canvasDocumentResource(document.resource, document.model.value.documentId),
 				showVersions: document.artifactKind ? async () => {
@@ -156,7 +154,7 @@ export class CanvasWorkspaceHost extends Disposable {
 			};
 		}, () => editable() ? title => document.rename(title) : undefined);
 		const updateTitle = () => {
-			this.artifactEditorToolbar.setTitle(workspace.title);
+			this.artifactEditorTitle.setTitle(workspace.title);
 			this.domNode.setAttribute('aria-label', workspace.title);
 		};
 		this._register(workspace.onDidChangeTitle(updateTitle));
@@ -166,7 +164,7 @@ export class CanvasWorkspaceHost extends Disposable {
 	public setVisible(visible: boolean): void {
 		if (visible && !this.visible) status(localize('sessions.artifacts.entered', '{0} workspace', this.workspace.title));
 		this.visible = visible;
-		if (!visible) this.artifactEditorToolbar.resetTitleInteraction();
+		if (!visible) this.artifactEditorTitle.resetTitleInteraction();
 		this.workspace.setVisible(visible || !!this.popup.value);
 		if (visible && !this.popup.value) this.workspace.revealInitialContent();
 	}
@@ -207,7 +205,7 @@ export class CanvasWorkspaceHost extends Disposable {
 			const title = h(document, 'h1');
 			header.append(title);
 			resources.add(workspace.registerTarget(header));
-			resources.add(this.artifactEditorToolbar.moveActionsTo(header));
+			resources.add(this.artifactEditorTitle.commands.detach(header));
 			const updateTitle = () => { title.textContent = title.title = document.title = workspace.title; };
 			updateTitle();
 			resources.add(workspace.onDidChangeTitle(updateTitle));

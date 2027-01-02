@@ -92,7 +92,7 @@ const activeWorkspace = ContextKeyExpr.has(ActiveArtifactWorkspace.key);
 registerCanvasAction({
 	id: 'sessions.artifacts.canvas.open', title: localize2('sessions.artifacts.open', 'Open document'),
 	precondition: ContextKeyExpr.and(ArtifactWorkspaceCanEdit.isEqualTo(true), activeWorkspace, ContextKeyExpr.has(CanvasOpenDocumentMenu.key)),
-	menu: [Menus.ArtifactEditorToolbar, Menus.ArtifactFloatingToolbar].map(menu => ({
+	menu: [Menus.SessionsEditorTitle, Menus.ArtifactFloatingToolbar].map(menu => ({
 		id: menu, group: 'file', when: ContextKeyExpr.and(activeWorkspace, CanvasOpenDocumentMenu.isEqualTo(menu.id)),
 	})),
 }, editor => editor.runFileOperation(() => editor.workingCopy.openDocument()));

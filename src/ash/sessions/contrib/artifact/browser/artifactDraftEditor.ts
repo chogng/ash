@@ -17,7 +17,7 @@ import { IEditorPartsService } from '../../../../workbench/browser/parts/editor/
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import { draftExportSource } from './artifactDraftExport.js';
-import { type ArtifactEditorToolbarOptions, ArtifactEditorToolbar } from './artifactEditorToolbar.js';
+import { type ArtifactHeaderOptions, ArtifactEditorTitle } from './artifactEditorTitle.js';
 import { assetDocumentId } from '../../assets/browser/assetLibraryService.js';
 import type { IAssetPickerTarget } from '../../assets/browser/assetPickerWidget.js';
 import { ArtifactAssetMount } from './artifactAssets.js';
@@ -53,13 +53,13 @@ export interface ArtifactDraftWidget extends IDisposable {
 
 /** Opens a registered draft through the normal editor lifecycle. */
 export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = ArtifactDraftWidget> extends EditorPane {
-	protected readonly editorToolbarOptions?: ArtifactEditorToolbarOptions;
+	protected readonly editorHeaderOptions?: ArtifactHeaderOptions;
 	public readonly id: string;
 	protected abstract createWidget(document: Document, title: string, source: W['source']): W;
 	protected abstract versions(store: IArtifactDraftService, source: W['source']): ArtifactVersionTarget;
 	private body!: HTMLElement;
 	private scope!: IScopedContextKeyService;
-	protected artifactEditorToolbar!: ArtifactEditorToolbar;
+	protected artifactEditorTitle!: ArtifactEditorTitle;
 	private readonly assets = this._register(new MutableDisposable<ArtifactAssetMount>());
 	private readonly widget = this._register(new MutableDisposable<W>());
 	private readonly titleObserver = this._register(new MutableDisposable());
@@ -72,8 +72,6 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 	public createLinkProperties(container: HTMLElement, menu: MenuId, label: string, widget: W): ArtifactLinkProperties {
 		return this.instantiation.createInstance(ArtifactLinkProperties, container, menu, label, widget.scope, widget);
 	}
-
-	public override getTitleControl(): HTMLElement | undefined { return this.artifactEditorToolbar?.domNode; }
 
 	constructor(
 		private readonly kind: W['source']['kind'],
@@ -95,18 +93,17 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 		parent.append(this.body);
 		super.create(this.body);
 		this.scope = this._register(this.contextKeys.createScoped(this.body));
-		this.artifactEditorToolbar = this._register(this.instantiation.createInstance(ArtifactEditorToolbar, parent.ownerDocument, {
-			kind: this.kind, toolbarOptions: { ...this.editorToolbarOptions, contextKeyService: this.scope },
-			ariaLabel: localize('sessions.artifacts.workspaceActions', 'Workspace actions'),
+		const header = this.createEditorHeader(parent, { kind: 'title', before: this.body });
+		this.artifactEditorTitle = this._register(this.instantiation.createInstance(ArtifactEditorTitle, header, this.scope, {
+			kind: this.kind, controls: this.editorHeaderOptions,
 		}));
-		this.createEditorToolbar(this.artifactEditorToolbar.domNode, parent, this.body);
 		panes.set(this.body, this);
-		panes.set(this.artifactEditorToolbar.domNode, this);
+		panes.set(header.element, this);
 		this._register(toDisposable(() => {
 			panes.delete(this.body);
-			panes.delete(this.artifactEditorToolbar.domNode);
+			panes.delete(header.element);
 		}));
-		this.artifactEditorToolbar.setTitleActions(() => {
+		this.artifactEditorTitle.setTitleActions(() => {
 			const source = this.source;
 			if (!source) return undefined;
 			return {
@@ -150,24 +147,22 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 			focus: () => widget.focus(),
 			layout: () => widget.layout?.(widget.domNode.clientWidth - 48),
 		} satisfies IAssetPickerTarget);
-		this.artifactEditorToolbar.toolbar.context = widget;
-		this.artifactEditorToolbar.setShareSource(widget.shareSource);
+		this.artifactEditorTitle.setActionContext(widget);
 		widget.layout?.(this.body.clientWidth - 48);
 		this.titleObserver.value = autorun(reader => {
 			source.title.read(reader);
 			const title = this.getDocumentTitle(source);
 			widget.setTitle(title);
-			this.artifactEditorToolbar.setTitle(title);
-			this.artifactEditorToolbar.refreshTitleActions();
+			this.artifactEditorTitle.setTitle(title);
+			this.artifactEditorTitle.refreshTitleActions();
 		});
 	}
 
 	override clearInput(): void {
-		if (this.artifactEditorToolbar) {
-			this.artifactEditorToolbar.resetTitleInteraction();
-			this.artifactEditorToolbar.scope.setContext(ArtifactKindContext.key, undefined);
-			this.artifactEditorToolbar.toolbar.context = undefined;
-			this.artifactEditorToolbar.setShareSource(undefined);
+		if (this.artifactEditorTitle) {
+			this.artifactEditorTitle.resetTitleInteraction();
+			this.artifactEditorTitle.scope.setContext(ArtifactKindContext.key, undefined);
+			this.artifactEditorTitle.setActionContext(undefined);
 		}
 		this.titleObserver.clear();
 		this.assets.clear();
@@ -176,7 +171,7 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 	}
 	override setVisible(visible: boolean): void {
 		if (!visible) {
-			this.artifactEditorToolbar.resetTitleInteraction();
+			this.artifactEditorTitle.resetTitleInteraction();
 			this.widget.value?.comments.setReviewing(false);
 			this.widget.value?.hideMenus();
 		}

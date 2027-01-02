@@ -117,23 +117,27 @@
 
 .ash-editor-tabs-and-actions > .ash-editor-tabs-trailing {
 	align-self: end;
-	display: flex;
-	flex: 0 0 auto;
 	height: var(--ash-pane-titleHeight);
-	align-items: center;
 }
 
 .ash-editor-tabs-trailing:not(:has(> :not([hidden]))) {
 	display: none;
 }
 
-.ash-editor-title-actions {
-	display: flex;
+.ash-editor-tabs-and-actions > .ash-editor-title-actions {
 	height: var(--ash-pane-titleHeight);
-	flex: 0 0 auto;
-	align-items: center;
-	margin-left: auto;
-	padding: 0 4px;
+	margin-inline-start: auto;
+	padding-inline: var(--ash-spacing-size40);
+}
+
+/* The available width must not depend on which commands currently fit in the row. */
+.ash-editor-local-tabs
+	+ .ash-editor-group-header:not(
+		:has(> .ash-editor-pane-toolbar-host > :not([hidden]))
+	)
+	> .ash-editor-title-actions {
+	flex: 1 1 0;
+	justify-content: flex-end;
 }
 
 .ash-editor-group-lock-indicator {
@@ -243,12 +247,9 @@
 	white-space: nowrap;
 }
 
-.ash-editor-header-primary {
-	flex: 0 0 auto;
-	min-width: 0;
+.ash-editor-header-primary,
+.ash-editor-header-layout {
 	height: var(--ash-pane-titleHeight);
-	display: flex;
-	align-items: center;
 }
 
 .ash-editor-title-control > .ash-editor-breadcrumbs {
@@ -256,13 +257,6 @@
 	margin-right: var(--ash-editor-content-right-inset, 0px);
 	margin-left: var(--ash-editor-content-left-inset, 0px);
 	inset-block-start: var(--ash-editor-content-top-inset, 0px);
-}
-
-.ash-editor-header-layout {
-	flex: 0 0 auto;
-	height: var(--ash-pane-titleHeight);
-	display: flex;
-	align-items: center;
 }
 
 .ash-editor-header-primary:not(:has(> :not([hidden]))),

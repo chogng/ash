@@ -358,7 +358,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		this.setProgressBarHost();
 		// The inline title can be dragged by the owning layout. Tabs handle their own drag.
 		if (options.dragAndDrop) {
-			const title = this.titleControl.domNode;
+			const title = this.titleControl.groupDragHandle;
 			title.draggable = true;
 			this._register(addDisposableListener(title, 'dragstart', event => {
 				if (!(event.target instanceof ownerDocument.defaultView!.Element) || event.target.closest('.ash-tab, [role="tab"], button, input, a')) return;

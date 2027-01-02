@@ -253,6 +253,27 @@ test('ToolBar renders primary actions and trails More Actions', () => {
 	dom.window.close();
 });
 
+test('More resolves document commands on open and drops the button when the last command disappears', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	const contextMenuProvider = new TestContextMenuProvider();
+	let pinned = false;
+	let available = true;
+	using toolbar = new ToolBar(dom.window.document.body, {
+		contextMenuProvider,
+		getAdditionalSecondaryActions: () => available ? [action(pinned ? 'unpin' : 'pin')] : [],
+	});
+	toolbar.setActions([]);
+	const more = toolbar.getOverflowAnchor()!;
+	pinned = true;
+	more.click();
+	assert.deepEqual(contextMenuProvider.lastOptions?.getActions().map(item => item.id), ['unpin']);
+	contextMenuProvider.lastOptions?.onHide?.(false);
+	available = false;
+	toolbar.setActions([]);
+	assert.equal(toolbar.getOverflowAnchor(), undefined);
+	dom.window.close();
+});
+
 test('ToolBar exposes component-owned foreground presentations', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const toolbar = new ToolBar(dom.window.document.body, {
@@ -536,6 +557,11 @@ test('ToolBar retains priority actions and preserves menu order, groups and trai
 		toolbar.relayout();
 		assert.deepEqual(inline(), ['select', 'ash.toolbar.moreActions', 'pinned']);
 		assert.deepEqual(menu(), ['export', Separator.ID, 'shapes', Separator.ID, 'mode', Separator.ID, 'settings']);
+		// Keep the duplicate's permanent position and drop the separator left by its button.
+		toolbar.setActions([action('export'), new Separator(), action('mode')], [action('settings'), action('mode')], [action('pinned')]);
+		width = 40;
+		toolbar.relayout();
+		assert.deepEqual(menu(), ['export', Separator.ID, 'settings', 'mode']);
 	} finally { dom.window.close(); }
 });
 

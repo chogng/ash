@@ -133,9 +133,8 @@ export class BrowserEditor extends EditorPane implements IEditorPane {
 		const widgets = [...this.getContributions()].flatMap(contribution => contribution.widgets).sort((a, b) => a.order - b.order);
 		const toolbarWidgets = widgets.filter(widget => widget.location === BrowserWidgetLocation.Toolbar);
 		if (toolbarWidgets.length) {
-			const toolbar = h(document, 'div', { className: 'ash-editor-pane-toolbar ash-browser-toolbar-container' });
+			const toolbar = this.createEditorHeader(this.domNode, { before: this.viewportDomNode, className: 'ash-browser-toolbar-container' }).element;
 			toolbar.append(...toolbarWidgets.map(widget => widget.element));
-			this.createEditorToolbar(toolbar, this.domNode, this.viewportDomNode);
 		}
 		for (const widget of widgets) {
 			if (widget.location === BrowserWidgetLocation.ContentArea) this.domNode.insertBefore(widget.element, this.viewportDomNode);

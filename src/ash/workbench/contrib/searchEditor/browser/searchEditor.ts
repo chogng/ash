@@ -121,11 +121,10 @@ export class SearchEditor extends EditorPane implements IEditorPane {
 		parent.append(this.domNode);
 		super.create(this.domNode);
 		this._register(toDisposable(() => { this.controller?.abort(); this.domNode.remove(); }));
-		const form = h(document, 'form', { className: 'ash-search-editor-form' });
 		this.status = h(document, 'div', { className: 'ash-search-editor-status', attributes: { role: 'status' } });
 		this.body = h(document, 'div', { className: 'ash-search-editor-results' });
 		this.domNode.append(this.status, this.body);
-		this.createEditorToolbar(form, this.domNode, this.status);
+		const form = this.createEditorHeader(this.domNode, { before: this.status, kind: 'form', className: 'ash-search-editor-form' }).element;
 		this.bindEditorContextKey(this.contextKeys, InSearchEditor, true);
 
 		const row = h(document, 'div', { className: 'ash-search-editor-main' });

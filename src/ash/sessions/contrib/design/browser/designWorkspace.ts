@@ -42,8 +42,7 @@ export class DesignWorkspace extends CanvasWorkspace {
 	protected override readonly openDocumentMenu = undefined;
 	protected override bindToolbarContext(scope: IContextKeyService): () => void {
 		const playable = DesignContext.canPlay.bindTo(scope);
-		this.editorToolbarOptions = {
-			contextKeyService: scope,
+		this.editorHeaderOptions = {
 			presentationMenu: {
 				commandId: designPlayId, id: designPlayId + '.artboards',
 				label: localize('sessions.design.chooseArtboard', 'Choose artboard to play'),

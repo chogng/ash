@@ -21,7 +21,7 @@ import { registerWorkbenchContribution2, WorkbenchPhase, type IWorkbenchContribu
 import { IEditorGroupsService } from '../../../../workbench/services/editor/common/editorGroupsService.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { TOGGLE_SESSION_PART_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/sessionCommands.js';
-import { SessionsEditorPageHasConversationContext, SessionsPartHiddenContext, SessionsSidePaneAvailable } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { ArtifactKindContext, SessionsEditorPageHasConversationContext, SessionsPartHiddenContext, SessionsSidePaneAvailable } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import type { SessionsGridContent } from '../../../../workbench/contrib/sessions/browser/parts/sessionsGridContent.js';
 import { SessionsCategories } from '../../../../workbench/contrib/sessions/common/categories.js';
@@ -73,7 +73,11 @@ export class EditorTitleMenuBridgeContribution extends Disposable implements IWo
 		const update = (): void => runWithBufferedEvents(() => {
 			const items = MenuRegistry.getMenuItems(MenuId.EditorTitle)
 				.filter(item => !isIMenuItem(item) || !editorTitleCommandsHandledBySessions.has(item.command.id));
-			projection.value = MenuRegistry.appendMenuItems(items.map(item => ({ id: Menus.SessionsEditorTitle, item })));
+			// Projected Workbench commands expect a group argument. Document commands use the pane's target.
+			projection.value = MenuRegistry.appendMenuItems(items.map(item => ({
+				id: Menus.SessionsEditorTitle,
+				item: { ...item, when: ContextKeyExpr.and(ContextKeyExpr.not(ArtifactKindContext.key), item.when) },
+			})));
 		});
 		this._register(MenuRegistry.onDidChangeMenu(event => {
 			if (event.has(MenuId.EditorTitle)) update();

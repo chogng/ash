@@ -63,7 +63,7 @@ import { IPathService } from '../../../../../../platform/path/common/pathService
 import { createDisconnectedRendererApi } from '../../../../rendererApi.js';
 import { ITerminalProcessService } from '../../../../../../platform/terminal/common/terminal.js';
 import { IWorkspaceContextService } from '../../../../../../platform/workspace/common/workspace.js';
-import { ICommandService } from '../../../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../../../platform/commands/common/commands.js';
 import { OperatingSystem } from '../../../../../../base/common/platform.js';
 import { initializeTestLocalization } from '../../../../../services/localization/test/common/localizationTestUtils.js';
 import { localize, resetNlsResolver } from '../../../../../../nls.js';
@@ -130,7 +130,7 @@ import {
 import type { LocationLink } from '../../../../../../editor/common/languages.js';
 import type { CommandId } from '../../../../../../platform/commands/common/commands.js';
 import { type Context } from '../../../../../../platform/contextkey/common/contextkey.js';
-import { IMenuService, MenuId } from '../../../../../../platform/actions/common/actions.js';
+import { IMenuService, MenuId, MenuRegistry } from '../../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../../platform/actions/common/menuService.js';
 import { WorkbenchContributionRegistry, WorkbenchPhase } from '../../../../../common/contributions.js';
 import { IEditorPaneService } from '../../../../../services/editor/common/editorPaneService.js';
@@ -325,6 +325,68 @@ test('closing a tab prefers remaining tabs over a more recent retained page', as
 	assert.equal(editor.activeInput, page);
 });
 
+test('EditorPart switches one header menu between group and pane targets and retains detached commands', async () => {
+	const dom = new JSDOM('<!doctype html><body><main></main><aside></aside></body>');
+	using browserOwner = toDisposable(() => dom.window.close());
+	using registry = new EditorPaneRegistry();
+	using contexts = new ContextKeyService();
+	using services = new InstantiationService();
+	using commands = new CommandService(services);
+	const menuService = new MenuService(commands, contexts);
+	const contextMenuProvider = { showContextMenu() { } };
+	using paneServices = createTestMenuToolbarServices(menuService, contextMenuProvider, services);
+	const menu = MenuId.for('test.editor.sharedTitle');
+	const targets: unknown[] = [];
+	const id = 'test.editor.headerTarget';
+	using command = CommandsRegistry.register(id, (_accessor, target) => { targets.push(target); });
+	using placement = MenuRegistry.appendMenuItem(menu, { command: { id, title: 'Target' }, group: 'navigation' });
+	const documentTarget = { document: 'first' };
+	class DocumentPane extends TestEditorPane {
+		override create(parent: HTMLElement): void {
+			super.create(parent);
+			const header = this.createEditorHeader(parent, { kind: 'title' });
+			this._register(header.contribute(paneServices, MenuId.EditorTitle, {
+				contextKeyService: this._register(contexts.createScoped(header.element)),
+				actionContext: documentTarget,
+			}));
+		}
+	}
+	const pane = new DocumentPane('test.document');
+	using docRegistration = registry.registerEditorPane(descriptor(pane.id, '.doc', () => pane));
+	using codeRegistration = registry.registerEditorPane(descriptor('test.code', '.ts', () => new TestEditorPane('test.code')));
+	const main = dom.window.document.querySelector('main')!;
+	const popup = dom.window.document.querySelector('aside')!;
+	using editor = createEditorPart(main, {
+		registry, contextKeyService: contexts, titleActions: { menuService, contextMenuProvider },
+		groupViewOptions: { showHeader: true, showEditorToolbar: true, menuIds: { editorActions: menu } },
+	});
+	const code = input('/project/file.ts');
+	const document = input('/project/file.doc');
+	const invoke = async (host: HTMLElement, target: unknown) => {
+		assert.equal(host.querySelectorAll('.ash-editor-title-actions').length, 1);
+		host.querySelector<HTMLButtonElement>(`[data-action-id="${id}"] button`)!.click();
+		await nextTask();
+		assert.deepEqual(targets.splice(0), [target]);
+	};
+	await editor.openEditor(code, { pinned: true });
+	const group = { groupId: editor.activeGroup.id };
+	await invoke(main, group);
+	await editor.openEditor(document, { pinned: true });
+	await invoke(main, documentTarget);
+	const contribution = pane.editorHeader!.commands!;
+	using detached = contribution.detach(popup);
+	await editor.openEditor(code);
+	await invoke(main, group);
+	await invoke(popup, documentTarget);
+	detached.dispose();
+	assert.equal(popup.childElementCount, 0);
+	assert.equal(contribution.actions, undefined);
+	await editor.openEditor(document);
+	await invoke(main, documentTarget);
+	await editor.openEditor(code);
+	await invoke(main, group);
+});
+
 test('EditorPart keeps toolbar and content in one focus boundary when the title changes', async () => {
 	const dom = new JSDOM('<!doctype html><body><button>Outside</button></body>');
 	using browserOwner = toDisposable(() => dom.window.close());
@@ -335,7 +397,7 @@ test('EditorPart keeps toolbar and content in one focus boundary when the title 
 			super.create(parent);
 			const content = this.getContainer()!;
 			content.tabIndex = -1;
-			this.createEditorToolbar(this.toolbar, content);
+			this.createEditorHeader(content, { kind: 'title' }).element.append(this.toolbar);
 		}
 	}
 	const pane = new ToolbarPane('test.editorToolbar');
@@ -349,7 +411,10 @@ test('EditorPart keeps toolbar and content in one focus boundary when the title 
 	using editor = services.createInstance(ToolbarEditorPart, dom.window.document.body, { registry });
 	await editor.openEditor(input('/project/toolbar.ts'));
 	const slot = editor.activeGroup.domNode.querySelector('.ash-editor-pane-toolbar-host');
-	assert.equal(pane.toolbar.parentElement, slot);
+	const header = pane.getTitleControl()!;
+	assert.equal(header.parentElement, slot);
+	assert.equal(pane.toolbar.parentElement, header);
+	assert.ok(header.classList.contains('ash-editor-pane-toolbar'));
 	assert.equal(pane.hasFocus(), false);
 	let focusCount = 0;
 	using focusListener = pane.onDidFocus(() => focusCount++);
@@ -366,9 +431,9 @@ test('EditorPart keeps toolbar and content in one focus boundary when the title 
 
 	editor.activeGroup.setTitleVisible(false);
 	assert.equal(editor.getTabsHeight(), 0);
-	assert.equal(pane.toolbar.parentElement, content);
+	assert.equal(header.parentElement, content);
 	editor.activeGroup.setTitleVisible(true);
-	assert.equal(pane.toolbar.parentElement, slot);
+	assert.equal(header.parentElement, slot);
 	assert.equal(editor.activeGroup.domNode.querySelector<HTMLElement>('.ash-editor-tab-strip')!.hidden, false);
 
 	const normalTabsHeight = editor.getTabsHeight();
@@ -377,7 +442,7 @@ test('EditorPart keeps toolbar and content in one focus boundary when the title 
 	const strip = editor.activeGroup.domNode.querySelector<HTMLElement>('.ash-editor-tab-strip')!;
 	assert.equal(strip.hidden, true);
 	assert.equal(editor.getTabsHeight(), normalTabsHeight);
-	assert.equal(settingsPane.toolbar.parentElement, slot);
+	assert.equal(settingsPane.getTitleControl()?.parentElement, slot);
 	assert.equal(settingsPane.getContainer()?.hasAttribute('aria-labelledby'), false);
 	editor.activeGroup.setTitleVisible(false);
 	assert.equal(editor.getTabsHeight(), normalTabsHeight);
@@ -385,7 +450,7 @@ test('EditorPart keeps toolbar and content in one focus boundary when the title 
 	assert.equal(strip.hidden, true);
 	await editor.activeGroup.closeEditor(settings);
 	assert.equal(strip.hidden, false);
-	assert.equal(pane.toolbar.parentElement, slot);
+	assert.equal(header.parentElement, slot);
 });
 
 test('forceReload replaces the resolved pane while retaining one editor tab', async () => {

@@ -7,16 +7,13 @@
 
 .ash-search-editor-form {
 	display: grid;
-	box-sizing: border-box;
 	gap: var(--ash-spacing-size40);
-	min-inline-size: 0;
 	padding: var(--ash-spacing-size40) var(--ash-spacing-size80);
 	flex: 0 0 auto;
 }
 
 .ash-editor-pane-toolbar-host > .ash-search-editor-form {
 	align-content: center;
-	min-block-size: var(--ash-pane-titleHeight);
 	padding: var(--ash-spacing-size20) var(--ash-spacing-size40);
 }
 

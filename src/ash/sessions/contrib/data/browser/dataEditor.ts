@@ -8,7 +8,7 @@ import { labels } from './dataLabels.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
-import type { ArtifactEditorToolbarOptions } from '../../artifact/browser/artifactEditorToolbar.js';
+import type { ArtifactHeaderOptions } from '../../artifact/browser/artifactEditorTitle.js';
 import { artifactMenuPresentation } from '../../artifact/browser/artifactContextMenu.js';
 import { ArtifactDraftEditor } from '../../artifact/browser/artifactDraftEditor.js';
 import { DataEditorWidget, DataViewItem, sourceOptions, sourcesMenu, viewMenu } from './dataEditorWidget.js';
@@ -16,11 +16,9 @@ import { dataVersions } from './dataDraft.js';
 
 export class DataEditor extends ArtifactDraftEditor<DataEditorWidget> {
 	protected override readonly versions = dataVersions;
-	protected override readonly editorToolbarOptions: ArtifactEditorToolbarOptions = {
-		responsiveBehavior: {
-			getOverflowAction: item => item instanceof SubmenuItemAction && item.item.submenu === sourcesMenu
-				? this.editorWidget?.sourcePicker(item.actions) ?? item : item,
-		},
+	protected override readonly editorHeaderOptions: ArtifactHeaderOptions = {
+		getOverflowAction: item => item instanceof SubmenuItemAction && item.item.submenu === sourcesMenu
+			? this.editorWidget?.sourcePicker(item.actions) ?? item : item,
 		actionViewItemProvider: (item, options) => {
 			if (!(item instanceof SubmenuItemAction)) return undefined;
 			if (item.item.submenu === viewMenu) return new DataViewItem(item);
@@ -34,7 +32,7 @@ export class DataEditor extends ArtifactDraftEditor<DataEditorWidget> {
 	};
 
 	protected override createWidget(document: Document, title: string, source: DataEditorWidget['source']): DataEditorWidget {
-		return this.instantiation.createInstance(DataEditorWidget, document, title, source, this.artifactEditorToolbar);
+		return this.instantiation.createInstance(DataEditorWidget, document, title, source, this.artifactEditorTitle);
 	}
 }
 

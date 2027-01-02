@@ -43,7 +43,7 @@
 		display: none;
 	}
 
-	> .ash-artifact-title-actions {
+	> .ash-editor-toolbar-actions {
 		flex: none;
 	}
 }

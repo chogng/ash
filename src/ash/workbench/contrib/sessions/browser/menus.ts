@@ -36,8 +36,6 @@ export const Menus = {
 	AccountHelp: new MenuId('SessionsAccountHelp'),
 	SessionsViewFilter: new MenuId('SessionsViewPaneFilterSubMenu'),
 	NewSessionChatInputToolbar: new MenuId('NewSessionChatInputToolbar'),
-	/** Fixed editor actions below the artifact tabs. */
-	ArtifactEditorToolbar: new MenuId('ArtifactEditorToolbar'),
 	ArtifactPresentationToolbar: new MenuId('ArtifactPresentationToolbar'),
 	ArtifactCommentOptions: new MenuId('sessions.artifacts.commentOptions'),
 	/** Editing tools floating over the artifact content. */
@@ -100,6 +98,7 @@ export const Menus = {
 	SessionsEditorHeaderLayout: new MenuId('SessionsEditorHeaderLayout'),
 	DetailsPosition: new MenuId('SessionsDetailsPosition'),
 	SessionsTerminalSplit: new MenuId('SessionsTerminalSplit'),
+	/** Commands for the active pane below the Agent Window editor tabs. */
 	SessionsEditorTitle: new MenuId('SessionsEditorTitle'),
 	SessionsEditorTabsBarAddTabCanvas: new MenuId('SessionsEditorTabsBarAddTabCanvas'),
 } as const;

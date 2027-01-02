@@ -5,16 +5,13 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
-import { MenuId, MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { AppServerAvailableContext } from '../../../../workbench/common/contextkeys.js';
-import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -32,15 +29,8 @@ export const artifactCommands = {
 	delete: { id: 'sessions.artifacts.delete', title: localize2('sessions.artifacts.deleteAction', 'Delete…'), icon: Lxicon.trash, destructive: true },
 } as const;
 
-export const artifactTitleMenu = new MenuId('sessions.artifacts.titleActions');
-export const showArtifactTitleMenu = new RawContextKey<boolean>('sessions.artifacts.showTitleMenu', false);
-
 export function registerArtifactTitleActions(): void {
 	CommandsRegistry.register(handoffArtifactToCodeCommand, handoffArtifactToCode);
-	MenuRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
-		submenu: artifactTitleMenu, title: localize2('sessions.artifacts.titleActions', 'Artifact menu'),
-		group: '4_manage', when: showArtifactTitleMenu.isEqualTo(true),
-	});
 }
 
 async function handoffArtifactToCode(accessor: ServicesAccessor, value: unknown): Promise<void> {

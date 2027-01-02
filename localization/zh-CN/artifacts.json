@@ -158,7 +158,6 @@
     "sessions.artifacts.pinned": "已将作品固定到侧栏。",
     "sessions.artifacts.unpinned": "已从侧栏取消固定作品。",
     "sessions.artifacts.rename": "重命名",
-    "sessions.artifacts.titleActions": "作品菜单",
     "sessions.artifacts.renameTitle": "重命名作品",
     "sessions.artifacts.invalidName": "请输入不超过 200 个字符的名称。",
     "sessions.artifacts.renamed": "作品已重命名为 {0}。",

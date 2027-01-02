@@ -161,6 +161,11 @@ export class EditorTitleControl extends Disposable {
 		return this.domNode.hidden ? undefined : this.header.editorToolbarHost;
 	}
 
+	/** A separate toolbar stays interactive even when the tab strip moves into the window title bar. */
+	get groupDragHandle(): HTMLElement {
+		return this.localTabRow ?? this.domNode;
+	}
+
 	get tabsHeight(): number {
 		if (this.domNode.hidden) return 0;
 		const rowHeight = this.viewOptions.headerRowHeight?.get()
@@ -311,7 +316,8 @@ export class EditorTitleControl extends Disposable {
 		if (this.localTabRow) this.localTabRow.hidden = !visible || this.tabsHosted;
 		this.headerElement.hidden = !toolbarOnly && (!visible || !showHeader);
 		this.domNode.hidden = this.headerElement.hidden && (!this.localTabRow || this.localTabRow.hidden);
-		if (this.domNode.hasAttribute('draggable')) this.domNode.draggable = !this.domNode.hidden && !toolbarOnly;
+		const handle = this.groupDragHandle;
+		if (handle.hasAttribute('draggable')) handle.draggable = !handle.hidden && !toolbarOnly;
 		if (this.tabStrip) this.tabStrip.hidden = !visible;
 		if (this.localTabRow || this.viewOptions.hostEditorActionsWithTabs) {
 			const host = hostActions || (this.localTabRow && !toolbarOnly);

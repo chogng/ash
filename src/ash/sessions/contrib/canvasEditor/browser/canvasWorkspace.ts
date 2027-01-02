@@ -1,4 +1,4 @@
-import type { ArtifactEditorToolbarOptions } from '../../artifact/browser/artifactEditorToolbar.js';
+import type { ArtifactHeaderOptions } from '../../artifact/browser/artifactEditorTitle.js';
 import type { ArtifactPresentation } from '../../artifact/browser/artifactPresentation.js';
 import { artifactDropdownProvider } from '../../artifact/browser/artifactContextMenu.js';
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
@@ -49,7 +49,8 @@ export const CanvasOpenDocumentMenu = new RawContextKey<string | undefined>('ses
 /** Canvas modes borrow document lifecycle and geometry; their contribution owns all mode-specific controls. */
 export class CanvasWorkspace extends Disposable {
 	private static readonly targets = new WeakMap<HTMLElement, CanvasWorkspace>();
-	public editorToolbarOptions?: ArtifactEditorToolbarOptions;
+	public toolbarContext!: IContextKeyService;
+	public editorHeaderOptions?: ArtifactHeaderOptions;
 
 	public static mount(instantiation: IInstantiationService, container: HTMLElement, document: CanvasWorkingCopy): CanvasWorkspace {
 		const descriptor = getCanvasDocumentOptions(document.mode)?.workspace;
@@ -130,7 +131,7 @@ export class CanvasWorkspace extends Disposable {
 		container.append(this.domNode);
 		const scope = this._register(this.contextKeys.createScoped(this.domNode));
 		ArtifactKindContext.bindTo(scope).set(this.artifactKind);
-		this.editorToolbarOptions = { contextKeyService: scope };
+		this.toolbarContext = scope;
 		this.activeWorkspace = ActiveArtifactWorkspace.bindTo(scope);
 		const canEdit = ArtifactWorkspaceCanEdit.bindTo(scope);
 		const scopedInstantiation = this._register(this.instantiation.createChild(new ServiceCollection([IContextKeyService, scope])));

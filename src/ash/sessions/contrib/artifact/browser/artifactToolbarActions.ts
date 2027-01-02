@@ -14,7 +14,7 @@ export const canShareArtifact = new RawContextKey<boolean>('sessions.artifacts.c
 export const sharingArtifact = new RawContextKey<boolean>('sessions.artifacts.sharing', false);
 
 export function registerArtifactShareAction(): void {
-	MenuRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
+	MenuRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
 		command: { ...shareCommand, precondition: sharingArtifact.isEqualTo(false) },
 		group: 'navigation', order: 80, when: canShareArtifact.isEqualTo(true),
 	});

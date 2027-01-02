@@ -29,7 +29,7 @@ registerCanvasWorkspaceAction(SlidesWorkspace, {
 	id: 'sessions.artifacts.slides.add', title: localize2('sessions.artifacts.slides.add', 'Add slide'), icon: Lxicon.addLarge,
 	precondition: SlidesEditable,
 	menu: [
-		{ id: Menus.ArtifactEditorToolbar, group: 'navigation', when: HasActiveSlide, order: -3 },
+		{ id: Menus.SessionsEditorTitle, group: 'navigation', when: HasActiveSlide, order: -3 },
 		{ id: Menus.CanvasContext, group: 'navigation', order: 0, when: HasActiveSlide },
 	],
 }, workspace => workspace.addSlide());
@@ -209,7 +209,7 @@ export function registerSlideShapes(shapes: readonly CanvasShapeDefinition[]): v
 	});
 }
 
-MenuRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
+MenuRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
 	submenu: Menus.SlidesView, title: localize2('sessions.artifacts.slides.view', 'View'),
 	group: 'navigation', order: -4, when: HasActiveSlide,
 });

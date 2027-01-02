@@ -81,7 +81,7 @@ test('shared menu contributions retain the originating document and its scoped s
 	try {
 		const [typography, table] = first.actions();
 		assert.ok(!first.actions().some(item => item.id === 'sessions.docs.comments'));
-		assert.equal(second.comments(Menus.ArtifactEditorToolbar), undefined);
+		assert.equal(second.comments(Menus.SessionsEditorTitle), undefined);
 		assert.ok(second.comments(Menus.DocsContext)?.enabled);
 		assert.ok(typography instanceof SubmenuItemAction);
 		assert.equal(typography.item.submenu.id, 'sessions.docs.typography');

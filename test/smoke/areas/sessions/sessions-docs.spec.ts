@@ -1,6 +1,6 @@
 import { readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
-import { exportArtifactFormat, openArtifactExport, readSelectOptions } from '../../../automation/artifacts.js';
+import { exportArtifactFormat, openArtifactExport, readSelectOptions, startArtifactChat } from '../../../automation/artifacts.js';
 import { expect, test } from '../../../automation/test.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 
@@ -99,15 +99,13 @@ for (const locale of ['en', 'zh-CN'] as const) {
 		await quick.close();
 		const navigation = page.locator('.ash-sessions-activity-content');
 		const artifacts = navigation.getByRole('button', { name: locale === 'en' ? 'Your library' : '资源库', exact: true });
-		await artifacts.click();
-		await expect(artifacts).toHaveAttribute('aria-current', 'page');
-		await expect(artifacts.locator('.ash-icon-library')).toBeVisible();
 		await quick.runCommand('workbench.action.document.new');
 		const docs = page.locator('[data-editor-tool="artifacts"] .ash-docs-workspace:visible');
-		const row = page.locator('[data-editor-tool="artifacts"] .ash-editor-group-header:has(.ash-artifact-editor-header:visible)');
-		const header = row.locator('.ash-artifact-editor-header:visible');
+		const row = page.locator('[data-editor-tool="artifacts"] .ash-editor-group-header:visible');
+		const header = row.locator('.ash-editor-pane-toolbar:visible');
 		const toolbar = header.getByRole('toolbar', { name: locale === 'en' ? 'Docs actions' : 'Docs 操作' });
 		await expect(toolbar).toBeVisible();
+		await startArtifactChat(page, locale === 'en' ? 'Chat' : '聊天');
 		const editor = page.locator('[data-part="editor"]');
 		const sessions = page.locator('[data-part="sessions"]');
 		for (const pane of [sessions, editor]) {
@@ -145,10 +143,14 @@ for (const locale of ['en', 'zh-CN'] as const) {
 		await expect(sidePanel).toHaveAttribute('aria-pressed', 'true');
 		await sidePanel.press('Enter');
 		await artifacts.press('Enter');
+		await expect(artifacts).toHaveAttribute('aria-current', 'page');
+		await expect(artifacts.locator('.ash-icon-library')).toBeVisible();
 		await expect(page.locator('.ash-library-home')).toBeVisible();
 		await expect(sessions).toBeHidden();
-		await expect(editor).toBeVisible();
+		await expect(editor).toBeHidden();
 		await page.locator('.ash-artifacts-card.docs:not([data-artifact-example])').filter({ hasText: locale === 'en' ? 'Untitled' : '未命名' }).first().click();
+		await expect(editor).toBeVisible();
+		await expect(toolbar).toBeVisible();
 		await expect(paragraph).toHaveText('Retained Docs draft');
 		if (locale === 'en' && target.appServerMode === 'required' && 'windows' in application) {
 			const workspace = await realpath(testWorkspace.directory);

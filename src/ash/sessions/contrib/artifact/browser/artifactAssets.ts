@@ -16,7 +16,7 @@ registerAction2(class extends Action2 {
 	constructor() {
 		super({
 			id: artifactAssetsAction, title: localize2('sessions.assets.title', 'Assets'), icon: Lxicon.library,
-			menu: { id: Menus.ArtifactEditorToolbar, group: 'navigation', order: 3, when: ContextKeyExpr.has(ArtifactKindContext.key) },
+			menu: { id: Menus.SessionsEditorTitle, group: 'navigation', order: 3, when: ContextKeyExpr.has(ArtifactKindContext.key) },
 		});
 	}
 	override run(_accessor: ServicesAccessor, owner?: object) {

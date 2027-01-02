@@ -10,7 +10,7 @@ import { IActionViewItemService } from '../../../../platform/actions/browser/act
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import './dataEditorWidget.css';
 import { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
-import type { ArtifactEditorToolbar } from '../../artifact/browser/artifactEditorToolbar.js';
+import type { ArtifactEditorTitle } from '../../artifact/browser/artifactEditorTitle.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { type MenuActionViewItemOptions, SubmenuMenuActionViewItem } from '../../../../base/browser/ui/menu/menu.js';
 import { MenuId, MenuRegistry, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
@@ -68,9 +68,9 @@ export const viewMenu = new MenuId('data.view');
 export const sourcesMenu = new MenuId('data.sources');
 export const sourceOptions = new MenuId('data.sourceOptions');
 // Keep the view and source controls together before the shared artifact actions.
-MenuRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: viewMenu, title: labels.view, group: 'navigation', order: -5, when: data });
-MenuRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: sourcesMenu, title: labels.source, icon: Lxicon.database, group: 'navigation', order: -4, when: ContextKeyExpr.and(data, showSources.isEqualTo(true)) });
-MenuRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: sourceOptions, title: labels.settings, icon: Lxicon.gear, group: 'navigation', order: -2, when: data });
+MenuRegistry.appendMenuItem(Menus.SessionsEditorTitle, { submenu: viewMenu, title: labels.view, group: 'navigation', order: -5, when: data });
+MenuRegistry.appendMenuItem(Menus.SessionsEditorTitle, { submenu: sourcesMenu, title: labels.source, icon: Lxicon.database, group: 'navigation', order: -4, when: ContextKeyExpr.and(data, showSources.isEqualTo(true)) });
+MenuRegistry.appendMenuItem(Menus.SessionsEditorTitle, { submenu: sourceOptions, title: labels.settings, icon: Lxicon.gear, group: 'navigation', order: -2, when: data });
 
 const selectedType = new RawContextKey<string>('sessions.data.selectedType', '');
 const hasCard = ContextKeyExpr.has(selectedType.key);
@@ -157,7 +157,7 @@ export class DataEditorWidget extends Disposable {
 
 	constructor(
 		private readonly doc: Document, title: string, public readonly source: DataModel,
-		private readonly editorToolbar: ArtifactEditorToolbar,
+		private readonly editorToolbar: ArtifactEditorTitle,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IClipboardService private readonly clipboard: IClipboardService,
 		@IFileDialogService private readonly fileDialog: IFileDialogService,
@@ -330,10 +330,8 @@ export class DataEditorWidget extends Disposable {
 	}
 
 	private updateEditorToolbar(): void {
-		const { toolbar } = this.editorToolbar;
 		const link = this.source.current.source;
-		toolbar.hideDropdown();
-		this.scope.bufferChangeEvents(() => {
+		this.editorToolbar.commands.refresh(() => {
 			this.scope.setContext(preview.key, !!this.preview.value);
 			this.scope.setContext(canUndoLink.key, !this.preview.value && this.source.canUndoLink);
 			this.scope.setContext(canRedoLink.key, !this.preview.value && this.source.canRedoLink);
@@ -343,8 +341,6 @@ export class DataEditorWidget extends Disposable {
 			this.scope.setContext(linked.key, !!link?.uri);
 			this.scope.setContext(refreshing.key, this.refreshing);
 		});
-		// Renaming a source can change the picker label without changing any context key.
-		toolbar.refresh();
 	}
 
 	static registerActions(): void {
@@ -376,7 +372,7 @@ export class DataEditorWidget extends Disposable {
 		const refresh = { id: 'data.refresh', title: labels.refresh, icon: Lxicon.refresh, precondition: refreshing.isEqualTo(false) };
 		register(refresh, widget => widget.refresh());
 		for (const busy of [false, true]) {
-			MenuRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
+			MenuRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
 				command: { ...refresh, tooltip: busy ? labels.loading : labels.refresh }, group: 'navigation', order: -3,
 				when: ContextKeyExpr.and(data, linked.isEqualTo(true), refreshing.isEqualTo(busy)),
 			});

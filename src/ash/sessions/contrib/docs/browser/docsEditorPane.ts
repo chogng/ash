@@ -44,7 +44,7 @@ import { assetDocumentId } from '../../assets/browser/assetLibraryService.js';
 import type { IAssetPickerTarget } from '../../assets/browser/assetPickerWidget.js';
 import { ArtifactAssetMount } from '../../artifact/browser/artifactAssets.js';
 import { ArtifactPreview } from '../../artifact/browser/artifactPreview.js';
-import { ArtifactEditorToolbar } from '../../artifact/browser/artifactEditorToolbar.js';
+import { ArtifactEditorTitle } from '../../artifact/browser/artifactEditorTitle.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ArtifactContextMenu, artifactDropdownProvider } from '../../artifact/browser/artifactContextMenu.js';
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
@@ -58,7 +58,7 @@ import { exportDocsDocument, exportDocsFile, getDocsExportFormats } from './docs
 export class DocsEditorPane extends EditorPane {
 	readonly id = DOCS_EDITOR_ID;
 	private editor!: ArkdownEditorPane;
-	private artifactEditorToolbar!: ArtifactEditorToolbar;
+	private artifactEditorTitle!: ArtifactEditorTitle;
 	private root!: HTMLElement;
 	private body!: HTMLElement;
 	private main!: HTMLElement;
@@ -78,7 +78,6 @@ export class DocsEditorPane extends EditorPane {
 	public get onDidChangeEditorState() { return this.editor.onTitleAreaUpdate; }
 	public get isReadonly(): boolean { return this.editor.isReadonly; }
 	public get workingCopy(): IWorkingCopy | undefined { return this.editor.workingCopy; }
-	public override getTitleControl(): HTMLElement | undefined { return this.artifactEditorToolbar?.domNode; }
 
 	constructor(private readonly saveHandler: (() => Promise<void | boolean>) | undefined,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
@@ -100,10 +99,11 @@ export class DocsEditorPane extends EditorPane {
 		this.root = h(document, 'section', { className: 'ash-docs-workspace', attributes: { 'data-artifact-mode': 'docs' } });
 		const context = this._register(this.contextKeys.createScoped(this.root));
 		ArtifactKindContext.bindTo(context).set('docs');
-		this.artifactEditorToolbar = this._register(this.instantiation.createInstance(ArtifactEditorToolbar, document, {
-			kind: 'docs', ariaLabel: localize({ bundle: 'ash.docs', key: 'actions' }, 'Docs actions'), toolbarOptions: { contextKeyService: context },
+		const header = this.createEditorHeader(parent, { kind: 'title' });
+		this.artifactEditorTitle = this._register(this.instantiation.createInstance(ArtifactEditorTitle, header, context, {
+			kind: 'docs', ariaLabel: localize({ bundle: 'ash.docs', key: 'actions' }, 'Docs actions'),
 		}));
-		this.artifactEditorToolbar.setTitleActions(() => {
+		this.artifactEditorTitle.setTitleActions(() => {
 			const input = this.documentInput;
 			if (!input) return undefined;
 			const title = input.label ?? basename(input.resource);
@@ -130,7 +130,7 @@ export class DocsEditorPane extends EditorPane {
 		}));
 		const main = h(document, 'div', { className: 'ash-docs-workspace-main' }, this.body);
 		this.comments = this._register(scopedInstantiation.createInstance(DocsComments, this.root, this.body, getTitle, () => this.preview.close(false)));
-		this.comments.bindToolbar(this.artifactEditorToolbar);
+		this.comments.bindToolbar(this.artifactEditorTitle);
 		this.contextMenu = this._register(scopedInstantiation.createInstance(ArtifactContextMenu, {
 			...menuOptions,
 			getActionsContext: () => this,
@@ -200,12 +200,11 @@ export class DocsEditorPane extends EditorPane {
 			if (!event.isComposing && (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10')) openMenu(event);
 		}));
 		super.create(this.root);
-		this.createEditorToolbar(this.artifactEditorToolbar.domNode, parent, this.root);
 		this.refreshActions();
 	}
 
 	override async setInput(input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
-		this.artifactEditorToolbar.resetTitleInteraction();
+		this.artifactEditorTitle.resetTitleInteraction();
 		this.hideMenus();
 		if (this.workingCopy && extUri.isEqual(this.workingCopy.resource, input.resource)) return;
 		this.chatInput.reset();
@@ -236,8 +235,7 @@ export class DocsEditorPane extends EditorPane {
 		this.documentInput = input;
 		this.shareSource = docsShareSource(input.resource, () => input.label ?? basename(input.resource),
 			() => this.exportText('markdown'), () => this.documentInput === input && this.isVisible() && !this.isDisposed);
-		this.artifactEditorToolbar.setShareSource(this.shareSource);
-		this.artifactEditorToolbar.toolbar.context = this;
+		this.artifactEditorTitle.setActionContext(this);
 		this.assets.value = this.instantiation.createInstance(ArtifactAssetMount, this, this.main, {
 			documentId: assetDocumentId(input.resource),
 			supportsImages: true,
@@ -267,10 +265,10 @@ export class DocsEditorPane extends EditorPane {
 		}
 		this.comments.setEditor(widget);
 		if (this.workingCopy) this.autoSaveScope.value = this.autoSave.register(this.workingCopy);
-		const updateTitle = () => this.artifactEditorToolbar.setTitle(input.label ?? basename(input.resource));
+		const updateTitle = () => this.artifactEditorTitle.setTitle(input.label ?? basename(input.resource));
 		if (input.onDidChangeLabel) (this.copyListeners.value ??= new DisposableStore()).add(input.onDidChangeLabel(updateTitle));
 		updateTitle();
-		this.artifactEditorToolbar.refreshTitleActions();
+		this.artifactEditorTitle.refreshTitleActions();
 		this.refreshActions();
 	}
 
@@ -278,8 +276,8 @@ export class DocsEditorPane extends EditorPane {
 		this.chatInput?.reset();
 		this.shareSource = undefined;
 		this.comments?.setEditor(undefined);
-		this.artifactEditorToolbar?.setShareSource(undefined);
-		this.assets.clear(); this.copyListeners.clear(); this.preview?.close(false); this.artifactEditorToolbar?.resetTitleInteraction(); this.hideMenus(); this.autoSaveScope.clear(); this.documentInput = undefined; this.editor.clearInput();
+		this.artifactEditorTitle?.setActionContext(undefined);
+		this.assets.clear(); this.copyListeners.clear(); this.preview?.close(false); this.artifactEditorTitle?.resetTitleInteraction(); this.hideMenus(); this.autoSaveScope.clear(); this.documentInput = undefined; this.editor.clearInput();
 	}
 	override layout(dimension: IDimension): void {
 		this.root.style.width = `${dimension.width}px`;
@@ -292,7 +290,7 @@ export class DocsEditorPane extends EditorPane {
 		this.selectionToolbar?.update();
 	}
 	override focus(): void { if (this.preview.isOpen) this.preview.focus(); else this.editor.focus(); }
-	override setVisible(visible: boolean): void { super.setVisible(visible); this.editor.setVisible(visible); this.assets.value?.setActive(visible); if (!visible) { this.artifactEditorToolbar?.resetTitleInteraction(); this.hideMenus(); } }
+	override setVisible(visible: boolean): void { super.setVisible(visible); this.editor.setVisible(visible); this.assets.value?.setActive(visible); if (!visible) { this.artifactEditorTitle?.resetTitleInteraction(); this.hideMenus(); } }
 	override getControl(): ArkdownEditor | undefined { return this.editor.getControl(); }
 	get isDirty(): boolean { return this.editor.isDirty; }
 	get hasExternalChange(): boolean { return this.editor.hasExternalChange; }

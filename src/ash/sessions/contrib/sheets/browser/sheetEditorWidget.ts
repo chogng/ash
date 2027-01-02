@@ -29,7 +29,7 @@ import { EditorFooterControl } from '../../../../workbench/browser/parts/editor/
 import type { CommentTarget } from '../../../../workbench/contrib/comments/common/resourceComments.js';
 import type { ArtifactDraftWidget } from '../../artifact/browser/artifactDraftEditor.js';
 import { ArtifactComments } from '../../artifact/browser/artifactComments.js';
-import type { ArtifactEditorToolbar } from '../../artifact/browser/artifactEditorToolbar.js';
+import type { ArtifactEditorTitle } from '../../artifact/browser/artifactEditorTitle.js';
 import { ArtifactContextMenu } from '../../artifact/browser/artifactContextMenu.js';
 import { chartRange, type ChartType, type SheetChart } from '../common/sheetCharts.js';
 import type { ConditionalFormat } from '../common/sheetConditions.js';
@@ -88,7 +88,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 	private localEdit = false;
 
 	constructor(
-		document: Document, title: string, readonly source: WorkbookModel, header: ArtifactEditorToolbar,
+		document: Document, title: string, readonly source: WorkbookModel, header: ArtifactEditorTitle,
 		readonly showVersions: () => Promise<void>,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@INotificationService private readonly notifications: INotificationService,

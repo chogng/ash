@@ -6,7 +6,7 @@ import { localize } from '../../../../nls.js';
 import type { IEditorPane, IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import { ArtifactPropertiesViewPane } from '../../artifact/browser/artifactProperties.js';
 import { sheetLinkProperties } from './sheetActions.js';
-import type { ArtifactEditorToolbarOptions } from '../../artifact/browser/artifactEditorToolbar.js';
+import type { ArtifactHeaderOptions } from '../../artifact/browser/artifactEditorTitle.js';
 import { ArtifactDraftEditor } from '../../artifact/browser/artifactDraftEditor.js';
 import type { SheetEditorWidget } from './sheetEditorWidget.js';
 import { ISheetWorkerStartup } from './sheetWorkerClient.js';
@@ -20,11 +20,9 @@ export class SheetsEditor extends ArtifactDraftEditor<SheetEditorWidget> {
 	}
 
 	protected override readonly versions = workbookVersions;
-	protected override readonly editorToolbarOptions: ArtifactEditorToolbarOptions = {
-		responsiveBehavior: {
-			// Reserve space for filter views, the address and formula input before fitting the actions.
-			getAvailableWidth: () => Math.max(0, (this.getTitleControl()?.clientWidth ?? 0) - 180),
-		},
+	protected override readonly editorHeaderOptions: ArtifactHeaderOptions = {
+		// Keep the filter, address and formula input accessible as commands overflow.
+		minimumControlsWidth: 180,
 	};
 	private readonly worker = this.instantiation.get(ISheetWorkerStartup);
 
@@ -37,7 +35,7 @@ export class SheetsEditor extends ArtifactDraftEditor<SheetEditorWidget> {
 	}
 
 	protected override createWidget(document: Document, title: string, source: SheetEditorWidget['source']): SheetEditorWidget {
-		return this.instantiation.createInstance(SheetsEditor.widgetType!, document, title, source, this.artifactEditorToolbar, () => this.showVersions(source));
+		return this.instantiation.createInstance(SheetsEditor.widgetType!, document, title, source, this.artifactEditorTitle, () => this.showVersions(source));
 	}
 }
 

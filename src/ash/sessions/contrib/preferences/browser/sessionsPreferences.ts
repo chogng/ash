@@ -233,8 +233,7 @@ class SessionsSettingsEditor extends EditorPane {
 
 	override create(parent: HTMLElement): void {
 		super.create(parent);
-		this.toolbar = h(parent.ownerDocument, 'div', { className: 'ash-editor-pane-toolbar ash-sessions-settings-toolbar' });
-		this.createEditorToolbar(this.toolbar, parent);
+		this.toolbar = this.createEditorHeader(parent, { kind: 'title', className: 'ash-sessions-settings-toolbar' }).element;
 	}
 
 	async setInput(_input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
@@ -256,8 +255,6 @@ class SessionsSettingsEditor extends EditorPane {
 		super.setVisible(visible);
 		this.page.value?.setVisible(visible);
 	}
-
-	override getTitleControl(): HTMLElement { return this.toolbar; }
 
 	public confirmClose(): boolean | Promise<boolean> { return this.preferences.confirmClose(); }
 

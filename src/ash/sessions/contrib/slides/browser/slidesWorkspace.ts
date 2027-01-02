@@ -28,7 +28,7 @@ import { SlidesPresentation } from './slidesPresentation.js';
 import { SlideLayoutPicker } from './slideLayouts.js';
 import { copyArtifactLocationLink } from '../../artifact/browser/artifactLinkCommands.js';
 import { SlidesTools } from './slidesTools.js';
-import { SlidesActive, createSlidesEditorToolbarOptions, SlidesView } from './slidesView.js';
+import { SlidesActive, createSlidesHeaderOptions, SlidesView } from './slidesView.js';
 import './media/slidesWorkspace.css';
 
 export const SlidesPageContext = {
@@ -51,7 +51,7 @@ export function slideAskContext(editor: CanvasEditorWidget) {
 }
 
 export class SlidesWorkspace extends CanvasWorkspace {
-	protected override readonly openDocumentMenu = Menus.ArtifactEditorToolbar;
+	protected override readonly openDocumentMenu = Menus.SessionsEditorTitle;
 	private slidesView!: SlidesView;
 	private chatInput!: ArtifactChatInput;
 	get view(): SlidesView { return this.slidesView; }
@@ -129,7 +129,7 @@ export class SlidesWorkspace extends CanvasWorkspace {
 			this.view.setGrid(false);
 			pages.select(this.addFrame(1280, 720, children, group));
 		}));
-		this.editorToolbarOptions = createSlidesEditorToolbarOptions(this.view, contextKeys, menus);
+		this.editorHeaderOptions = createSlidesHeaderOptions(this.view, menus);
 		this.bindPresentationMedia(tools.videos, instantiation.get(IOpenerService), instantiation.get(IAccessibilityService));
 	}
 

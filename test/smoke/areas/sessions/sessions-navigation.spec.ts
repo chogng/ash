@@ -2,7 +2,7 @@ import { customizeSidebar, openSidebarItem } from '../../../automation/sidebar.j
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { exportArtifactFormat } from '../../../automation/artifacts.js';
+import { exportArtifactFormat, startArtifactChat } from '../../../automation/artifacts.js';
 import { expect, test } from '../../../automation/test.js';
 import { sessionsSettingsCloseButton, sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { Menus } from '../../../automation/menus.js';
@@ -465,27 +465,29 @@ test('Artifacts creation cards show Chinese keyboard help and the selected Chat 
 test('Artifact editors keep the same conversation when opening Docs and canvas workspaces', { tag: ['@browser-ui', '@electron-ui', '@electron-app-server'] }, async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	await page.setViewportSize({ width: 1440, height: 860 });
-	const navigation = page.locator('.ash-sessions-activity-content');
-	const artifacts = navigation.getByRole('button', { name: 'Your library', exact: true });
 	const editor = page.locator('[data-part="editor"] [data-editor-tool="artifacts"]');
 	const titlebar = page.locator('[data-part="titlebar"]');
-	const header = editor.locator('.ash-artifact-editor-header:visible');
+	const host = editor.locator('.ash-editor-group-header:visible');
+	const header = host.locator('.ash-editor-pane-toolbar:visible');
 	const sessions = page.locator('[data-part="sessions"]');
 	const sidebar = page.locator('[data-part="sidebar"]');
 	const details = page.locator('[data-part="auxiliarybar"]');
+	await new QuickAccess(page).runCommand('workbench.action.document.new');
+	await startArtifactChat(page);
 	const conversation = new Editor(sessions.locator(':is(.chat-composer, .native-chat-composer):visible'));
 	await conversation.waitForTypeInEditor('Keep this conversation alongside Artifacts');
 	const retained = await sessions.elementHandle();
 	const cases = [
-		['workbench.action.document.new', '.stanza-arkdown-prose', 'Show Properties'],
-		['sessions.artifacts.open.slides', '.ash-sessions-design-stage', 'Show Canvas Properties'],
-		['sessions.artifacts.open.design', '.ash-sessions-design-stage', 'Show Canvas Properties'],
-		['sessions.artifacts.open.whiteboard', '.ash-sessions-design-stage', 'Show Canvas Properties'],
+		['Docs', '.stanza-arkdown-prose', 'Show Properties'],
+		['Slides', '.ash-sessions-design-stage', 'Show Canvas Properties'],
+		['Design', '.ash-sessions-design-stage', 'Show Canvas Properties'],
+		['Whiteboard', '.ash-sessions-design-stage', 'Show Canvas Properties'],
 	] as const;
-	const quick = new QuickAccess(page);
-	for (const [index, [command, bodySelector, toolsLabel]] of cases.entries()) {
-		await artifacts.click();
-		await quick.runCommand(command);
+	for (const [index, [kind, bodySelector, toolsLabel]] of cases.entries()) {
+		if (kind !== 'Docs') {
+			await titlebar.getByRole('button', { name: 'Add Tab', exact: true }).click();
+			await page.getByRole('menuitem', { name: kind, exact: true }).click();
+		}
 		const body = editor.locator(`${bodySelector}:visible`);
 		await expect(header.getByRole('heading')).toBeHidden();
 		await expect(body).toBeVisible();
@@ -503,14 +505,13 @@ test('Artifact editors keep the same conversation when opening Docs and canvas w
 		await expect(sessions).toBeVisible();
 		await expect(details).toBeHidden();
 		const titlebarBounds = (await titlebar.boundingBox())!;
-		const host = editor.locator('.ash-editor-group-header:has(.ash-artifact-editor-header:visible)');
 		const bounds = (await host.boundingBox())!;
 		expect(bounds.y).toBeCloseTo(titlebarBounds.y + titlebarBounds.height, 0);
 		expect(bounds.x).toBeCloseTo((await editor.boundingBox())!.x, 0);
 		expect(bounds.y + bounds.height).toBeLessThanOrEqual((await body.boundingBox())!.y);
 		await expect(titlebar.getByRole('button', { name: /^(Close artifact|Document tools|Show Canvas Properties)$/u })).toHaveCount(0);
 		const toggle = header.getByRole('button', { name: toolsLabel, exact: true });
-		if (command === 'workbench.action.document.new') {
+		if (kind === 'Docs') {
 			await expect(toggle).toBeVisible();
 			await expect(body).toBeEditable();
 			continue;

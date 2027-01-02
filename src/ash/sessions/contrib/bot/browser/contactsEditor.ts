@@ -78,8 +78,7 @@ export class ContactsEditor extends EditorPane {
 		parent.append(this.root);
 		super.create(this.root);
 		this._register(toDisposable(() => this.root.remove()));
-		const tools = h(document, 'div', { className: 'ash-contacts-toolbar' });
-		this.createEditorToolbar(tools, this.root, this.directory);
+		const tools = this.createEditorHeader(this.root, { before: this.directory, className: 'ash-contacts-toolbar' }).element;
 		this.toolbar = this._register(new WorkbenchToolBar(tools, this.contextMenus, { ariaLabel: contactsTitle.value }));
 		bindBotAccessibility(this.directory, this._store, this.contexts, this.accessibleViews, this.configuration);
 		bindBotAccessibility(tools, this._store, this.contexts, this.accessibleViews, this.configuration);

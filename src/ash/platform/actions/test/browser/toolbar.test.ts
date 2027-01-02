@@ -821,7 +821,7 @@ test('menu toolbar follows command and submenu view registrations in its window'
 			{ id: menu, item: { submenu, title: 'Submenu', group: 'navigation', order: 2 } },
 			{ id: submenu, item: { command: { id: 'test.toolbar.viewItems.child', title: 'Child' } } },
 		]));
-		const actionContext = {};
+		let actionContext = { document: 'first' };
 		const toolbar = resources.add(services.createInstance(MenuWorkbenchToolBar, dom.window.document.body, menu, { actionContext }));
 		const labels = () => [...toolbar.element.querySelectorAll('button')].map(button => button.textContent);
 		assert.deepEqual(labels(), ['Command', 'Submenu']);
@@ -833,7 +833,12 @@ test('menu toolbar follows command and submenu view registrations in its window'
 			assert.equal(options.actionContext, actionContext);
 			return makeView('Registered command')(action);
 		}));
-		resources.add(presentations.register(menu, submenu, makeView('Registered submenu')));
+		actionContext = { document: 'second' };
+		toolbar.context = actionContext;
+		resources.add(presentations.register(menu, submenu, (action, options) => {
+			assert.equal(options.actionContext, actionContext);
+			return makeView('Registered submenu')(action);
+		}));
 		assert.deepEqual(labels(), ['Registered command', 'Registered submenu']);
 		assert.equal(dom.window.document.activeElement, toolbar.element.querySelector('button'));
 		const trigger = dom.window.document.activeElement;

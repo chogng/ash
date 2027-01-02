@@ -139,6 +139,7 @@ const { SessionsViewRegistry } = await import('../../common/views.js');
 const { managedArtifactResource, activeModeKey } = await import('../../contrib/artifact/common/artifactStorage.js');
 const { artifactPropertiesContainerId } = await import('../../contrib/artifact/common/artifactWorkspace.js');
 const { EditorPanes } = await import('../../../workbench/browser/editor.js');
+const { EditorPaneHeader } = await import('../../../workbench/browser/parts/editor/editorToolbar.js');
 const { CanvasEditor, CanvasWorkspaceHost } = await import('../../contrib/canvasEditor/browser/canvasEditor.js');
 const { LibraryView } = await import('../../contrib/library/browser/libraryView.js');
 const { CustomViewNode } = await import('../../browser/parts/customViewNode.js');
@@ -2073,7 +2074,7 @@ class ArtifactFixture extends Disposable {
 		const key = document.resource.toString();
 		let workspace = this.workspaces.get(key);
 		if (!workspace) {
-			workspace = this._register(this.child.createInstance(CanvasWorkspaceHost, browser.window.document.createElement('header'), document, unexpected));
+			workspace = this._register(this.child.createInstance(CanvasWorkspaceHost, new EditorPaneHeader(browser.window.document.createElement('header')), document, unexpected));
 			this.workspaces.set(key, workspace);
 			browser.window.document.body.append(workspace.domNode);
 		}
@@ -6013,22 +6014,22 @@ test('A cancelled canvas read cannot hold up another editor or publish the unfin
 test('A failed canvas mount releases the toolbar and document before the pane is reused', async () => {
 	using fixture = new AutoSaveFixture();
 	const { prepareArtifactFixtures, fixtureCanvasIds } = await import('./fixtures/artifactExamples.contribution.js');
-	const { ArtifactEditorToolbar } = await import('../../contrib/artifact/browser/artifactEditorToolbar.js');
+	const { ArtifactEditorTitle } = await import('../../contrib/artifact/browser/artifactEditorTitle.js');
 	await prepareArtifactFixtures(fixture.files, fixture.child.get(IUserDataProfileService).currentProfile.location);
 	using view = new ArtifactFixture(fixture.child);
 	using pane = view.createCanvasPane();
 	const input = { resource: managedArtifactResource('design', fixtureCanvasIds.design), editorId: CanvasEditor.ID };
 	const signal = new AbortController().signal;
-	const setTitleActions = ArtifactEditorToolbar.prototype.setTitleActions;
+	const setTitleActions = ArtifactEditorTitle.prototype.setTitleActions;
 	let header: HTMLElement | undefined;
-	ArtifactEditorToolbar.prototype.setTitleActions = function () {
+	ArtifactEditorTitle.prototype.setTitleActions = function () {
 		header = this.domNode;
 		throw new Error('Toolbar mount failed');
 	};
 	try {
 		await assert.rejects(pane.setInput(input, signal), /Toolbar mount failed/u);
 	} finally {
-		ArtifactEditorToolbar.prototype.setTitleActions = setTitleActions;
+		ArtifactEditorTitle.prototype.setTitleActions = setTitleActions;
 	}
 	assert.ok(header);
 	assert.equal(header.childElementCount, 0);

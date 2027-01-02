@@ -3,9 +3,10 @@ import { isEditorPaneWithSelection, type IEditorPane, type IResourceEditorInput 
 import { TextEditorSelectionSource } from '../../../../platform/editor/common/editor.js';
 import type { EditorOpenOptions } from '../../../services/editor/common/editorService.js';
 import { isEditorPaneWithViewState } from './editorWithViewState.js';
+import { EditorPaneHeader } from './editorToolbar.js';
 import { Composite } from '../../composite.js';
 import type { IBulkEditOptions } from '../../../../editor/browser/services/bulkEditService.js';
-import { addDisposableListener, getActiveElement, isHTMLElement, type IDimension } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getActiveElement, h, isHTMLElement, type IDimension } from '../../../../base/browser/dom.js';
 import { toDisposable } from '../../../../base/common/lifecycle.js';
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { type ITextFileService } from '../../../services/textfile/common/textfiles.js';
@@ -52,14 +53,14 @@ export function restoreEditorViewState(pane: IEditorPane, options: EditorOpenOpt
  * disposes it after hiding it.
  */
 export abstract class EditorPane extends Composite implements IEditorPane {
-	private editorToolbar: { readonly element: HTMLElement; readonly inlinePosition: Comment; } | undefined;
+	private editorToolbar: { readonly header: EditorPaneHeader; readonly inlinePosition: Comment; readonly asTitle: boolean; } | undefined;
 	private editorToolbarHost: HTMLElement | undefined;
 	private editorToolbarVisible = false;
 
 	/** Assigned by the group host before the pane creates its content. Modal panes have no document group. */
 	public group: IEditorGroup | undefined;
 	/** Pane-owned controls borrowed by modal or compact window chrome while this pane is active. */
-	public getTitleControl(): HTMLElement | undefined { return undefined; }
+	public getTitleControl(): HTMLElement | undefined { return this.editorToolbar?.asTitle ? this.editorToolbar.header.element : undefined; }
 
 	/** The group supplies a toolbar host before creating the pane and when the title visibility changes. */
 	public setEditorToolbarHost(host: HTMLElement | undefined): void {
@@ -68,31 +69,42 @@ export abstract class EditorPane extends Composite implements IEditorPane {
 		this.placeEditorToolbar();
 	}
 
-	/** Mounts one toolbar for the pane's lifetime. The inline position is used by hosts without a title slot. */
-	protected createEditorToolbar(element: HTMLElement, inlineParent: HTMLElement, before: Node | null = null): void {
+	/** The same controls follow the pane between the group header and its inline fallback. */
+	protected createEditorHeader(inlineParent: HTMLElement, options: {
+		readonly before?: Node;
+		readonly className?: string;
+		/** Compact and modal windows borrow a title toolbar, while forms stay with their pane. */
+		readonly kind?: 'form' | 'title';
+	} = {}): EditorPaneHeader {
 		if (this.editorToolbar) throw new Error('The editor pane already has a toolbar');
+		const asTitle = options.kind === 'title';
+		const element = h(inlineParent.ownerDocument, asTitle ? 'header' : options.kind === 'form' ? 'form' : 'div', { className: ['ash-editor-pane-toolbar', options.className] });
 		const inlinePosition = inlineParent.ownerDocument.createComment('editor toolbar');
-		inlineParent.insertBefore(inlinePosition, before);
-		this.editorToolbar = { element, inlinePosition };
+		inlineParent.insertBefore(inlinePosition, options.before ?? null);
+		const header = new EditorPaneHeader(element, this.group ? () => this.updateTitleArea() : undefined);
+		this.editorToolbar = { header, inlinePosition, asTitle };
 		this._register(toDisposable(() => { element.remove(); inlinePosition.remove(); }));
 		this.placeEditorToolbar();
 		this.trackCompositeFocus(element);
+		return header;
 	}
+
+	get editorHeader(): EditorPaneHeader | undefined { return this.editorToolbar?.header; }
 
 	public override setVisible(visible: boolean): void {
 		super.setVisible(visible);
 		this.editorToolbarVisible = visible;
-		if (this.editorToolbar && this.editorToolbarHost) this.editorToolbar.element.hidden = !visible;
+		if (this.editorToolbar && this.editorToolbarHost) this.editorToolbar.header.element.hidden = !visible;
 	}
 
 	protected containsEditorElement(element: Node | null): boolean {
-		return !!(this.getContainer()?.contains(element) || this.editorToolbar?.element.contains(element));
+		return !!(this.getContainer()?.contains(element) || this.editorToolbar?.header.element.contains(element));
 	}
 
 	protected registerEditorKeydown(listener: (event: KeyboardEvent) => void, capture = false): void {
 		const content = this.getContainer()!;
 		this._register(addDisposableListener(content, 'keydown', listener, capture));
-		const toolbar = this.editorToolbar?.element;
+		const toolbar = this.editorToolbar?.header.element;
 		if (toolbar) {
 			this._register(addDisposableListener(toolbar, 'keydown', event => {
 				if (!content.contains(toolbar)) listener(event);
@@ -102,12 +114,12 @@ export abstract class EditorPane extends Composite implements IEditorPane {
 
 	protected bindEditorContextKey<T extends ContextKeyValue>(service: IContextKeyService, key: RawContextKey<T>, value: T): void {
 		key.bindTo(this._register(service.createScoped(this.getContainer()!))).set(value);
-		if (this.editorToolbar) key.bindTo(this._register(service.createScoped(this.editorToolbar.element))).set(value);
+		if (this.editorToolbar) key.bindTo(this._register(service.createScoped(this.editorToolbar.header.element))).set(value);
 	}
 
 	private placeEditorToolbar(): void {
 		if (!this.editorToolbar) return;
-		const { element, inlinePosition } = this.editorToolbar;
+		const { header: { element }, inlinePosition } = this.editorToolbar;
 		const focused = getActiveElement(element.ownerDocument);
 		const restoreFocus = isHTMLElement(focused) && element.contains(focused);
 		element.hidden = !!this.editorToolbarHost && !this.editorToolbarVisible;

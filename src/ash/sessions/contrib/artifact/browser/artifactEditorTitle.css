@@ -1,12 +1,3 @@
-.ash-artifact-editor-header {
-	display: flex;
-	align-items: center;
-	box-sizing: border-box;
-	min-width: 0;
-	gap: var(--ash-spacing-size80);
-	padding-inline: var(--ash-spacing-size40);
-}
-
 .ash-artifact-title {
 	display: flex;
 	align-items: center;
@@ -30,19 +21,10 @@
 	display: none;
 }
 
-.ash-artifact-title-actions .ash-toolbar-more-actions {
-	margin-inline-end: auto;
-}
-
-/* The group tab keeps the name even when the actions move to a popout. */
-.ash-editor-title-control:not(.ash-editor-title-toolbar-only) {
+/* A group tab already names the document. Keep the field available while renaming. */
+.ash-editor-title-control:not(.ash-editor-title-toolbar-only)
 	.ash-artifact-title:not(:has(input)) {
-		display: none;
-	}
-
-	.ash-artifact-title-actions .ash-toolbar-more-actions {
-		margin-inline: auto 0;
-	}
+	display: none;
 }
 
 .ash-artifact-title-text {
@@ -65,24 +47,8 @@
 	background: var(--ash-toolbar-hoverBackground);
 }
 
-.ash-artifact-title-actions > .ash-toolbar {
-	flex: 1;
-	min-width: 0;
-}
-
-.ash-artifact-title-actions:not([hidden]) {
-	flex: 1 1 auto;
-	min-width: 0;
-	display: flex;
-	align-items: center;
-}
-
 .ash-artifact-title:has(input) {
 	flex: 1;
-}
-
-.ash-artifact-title-actions > .ash-toolbar:not(.has-overflow) {
-	justify-content: flex-end;
 }
 
 .ash-artifact-comment-action .ash-split-action-primary .ash-button.checked {

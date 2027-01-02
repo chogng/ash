@@ -10,7 +10,7 @@ export function artifactPresentationAction({ when, ...command }: Omit<IAction2Op
 }): IAction2Options {
 	return {
 		icon: Lxicon.play, ...command,
-		menu: { id: Menus.ArtifactEditorToolbar, group: 'navigation', order: 2, when },
+		menu: { id: Menus.SessionsEditorTitle, group: 'navigation', order: 2, when },
 	};
 }
 

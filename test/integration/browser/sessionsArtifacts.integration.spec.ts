@@ -7783,7 +7783,7 @@ async function hasCanvasInk(surface: Locator) {
 
 test('Whiteboard free preview pans and zooms without moving or editing the original board', async ({ page }, testInfo) => {
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.whiteboard');
-	const header = page.locator('.ash-artifact-title-actions[data-toolbar-kind="whiteboard"]');
+	const header = page.locator('.ash-editor-toolbar-actions[data-toolbar-kind="whiteboard"]');
 	const preview = header.getByRole('button', { name: 'Preview', exact: true });
 	const canvas = page.locator('.ash-sessions-design-view:visible');
 	await expect(preview).toBeDisabled();
@@ -7841,7 +7841,7 @@ test('Whiteboard preview choices stay accessible in a narrow Chinese header', { 
 	const labels = chineseCatalog.bundles.ash;
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.whiteboard');
 	await page.getByRole('button', { name: labels['sessions.artifacts.whiteboard.addNote'], exact: true }).click();
-	const header = page.locator('.ash-artifact-title-actions[data-toolbar-kind="whiteboard"]');
+	const header = page.locator('.ash-editor-toolbar-actions[data-toolbar-kind="whiteboard"]');
 	await header.evaluate(node => node.style.maxWidth = '64px');
 	await header.getByRole('button', { name: labels['toolbar.moreActions'], exact: true }).click();
 	await page.getByRole('menuitem', { name: labels['sessions.artifacts.whiteboard.previewMode'] }).press('ArrowRight');
