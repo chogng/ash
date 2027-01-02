@@ -16,6 +16,12 @@ export const SHOW_MEETING_WORKSPACE_COMMAND = 'sessions.meetings.showWorkspace';
 export const START_LOCAL_MEETING_COMMAND = 'sessions.meetings.startLocal';
 export const OPEN_ACTIVE_MEETING_COMMAND = 'sessions.meetings.openActive';
 
+export function validateMeetingTitle(value: string): string | undefined {
+	return !value.trim() || value.trim().length > 120
+		? localize('meetings.titleValidation', 'Enter a meeting title of 1–120 characters.')
+		: undefined;
+}
+
 export type LocalMeetingState = 'idle' | 'recording' | 'paused' | 'ended';
 
 export interface LocalMeeting {

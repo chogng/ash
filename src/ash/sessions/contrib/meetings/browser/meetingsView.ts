@@ -26,6 +26,7 @@ import {
 	IMeetingsService,
 	type ActiveMeetingSummary,
 	type MeetingEntry,
+	validateMeetingTitle,
 } from './meetings.js';
 import './media/meetingsView.css';
 
@@ -428,9 +429,7 @@ export class MeetingsView extends AbstractCustomView {
 		const next = await this.quickInput.input({
 			title: localize('meetings.renameTitle', 'Rename meeting'),
 			value: currentTitle,
-			validateInput: async value => !value.trim() || value.trim().length > 120
-				? localize('meetings.titleValidation', 'Enter a meeting title of 1–120 characters.')
-				: undefined,
+			validateInput: async value => validateMeetingTitle(value),
 		});
 		if (!next?.trim() || this.isDisposed) return;
 		this.localMeetings.rename(id, next.trim());

@@ -24,7 +24,7 @@ import { IEditorPart } from '../../../src/ash/workbench/browser/parts/editor/edi
 import { EditorParts } from '../../../src/ash/sessions/browser/parts/editorParts.js';
 import { TerminalEditorInput } from '../../../src/ash/workbench/contrib/terminal/browser/terminalEditorInput.js';
 import type { IAgentWorkbenchLayoutService } from '../../../src/ash/sessions/browser/workbench.js';
-import { ISpeechService } from '../../../src/ash/workbench/contrib/speech/common/speechService.js';
+import { ISpeechService, SpeechToTextStatus, type ISpeechToTextEvent } from '../../../src/ash/workbench/contrib/speech/common/speechService.js';
 import { ExtensionIdentifier } from '../../../src/ash/platform/extensions/common/extensions.js';
 import { IRemoteAgentHostService, isSSHAgentHost, NullRemoteAgentHostService, remoteAgentHostRoot, type RemoteAgentHostConnection } from '../../../src/ash/platform/agentHost/common/remoteAgentHostService.js';
 import { IRemoteConnectionService, UnavailableRemoteConnectionApi } from '../../../src/ash/platform/remote/common/remoteConnectionService.js';
@@ -136,14 +136,19 @@ if (new URL(location.href).searchParams.has('emptyEditorArea')) {
 		},
 	});
 }
-if (new URL(location.href).searchParams.has('speechProvider')) {
+const meetingSpeech = new URL(location.href).searchParams.has('meetingSpeech') ? new Emitter<ISpeechToTextEvent>() : undefined;
+if (meetingSpeech || new URL(location.href).searchParams.has('speechProvider')) {
 	registerWorkbenchServiceContribution({
 		service: createServiceIdentifier<BrandedService>('test.speechProvider'),
 		dependencies: [ISpeechService],
 		install: context => {
+			if (meetingSpeech) context.register(meetingSpeech);
 			context.register(context.container.get(ISpeechService).registerSpeechProvider('test', {
 				metadata: { extension: new ExtensionIdentifier('test.speech'), displayName: 'Test speech provider' },
-				createSpeechToTextSession: () => { throw new Error('Unexpected dictation start'); },
+				createSpeechToTextSession: () => {
+					if (!meetingSpeech) throw new Error('Unexpected dictation start');
+					return { onDidChange: meetingSpeech.event };
+				},
 				createTextToSpeechSession: () => { throw new Error('Unexpected speech synthesis'); },
 				createKeywordRecognitionSession: () => { throw new Error('Unexpected keyword recognition'); },
 			}));
@@ -1345,6 +1350,17 @@ function createCallServiceFixture(): ICallService {
 		async meetingHistory() {
 			return { meetings: [], segments: [], hasMore: false };
 		},
+		async summarizeLocalMeeting({ segments, expectedVersion }) {
+			const source = segments[0].sequence;
+			return {
+				version: expectedVersion + 1, createdAt: Date.now(), fromSequence: source, throughSequence: segments.at(-1)!.sequence,
+				items: [
+					{ kind: 'summary', text: 'The team reviewed the release plan.', sources: [source] },
+					{ kind: 'decision', text: 'Release on Friday.', sources: [source] },
+					{ kind: 'action', text: 'Send the release notes.', sources: [source] },
+				],
+			};
+		},
 	};
 }
 globalThis.ashWebWorkbenchHost = {
@@ -1509,6 +1525,7 @@ declare global {
 			showEmptyEditorArea?(conversationVisible?: boolean): void;
 			openTerminalTab?(title?: string): Promise<void>;
 			setTheme(id: string): Promise<void>;
+			emitMeetingSpeech(text: string, final: boolean): void;
 			setTestShortcut(enabled: boolean): void;
 			setWorkspaceFolderCount(count: number): void;
 			getConfiguration(key: string): unknown;
@@ -1593,6 +1610,10 @@ window.ashSessionsIntegration = {
 		workbench = await main.open(installWorkbenchServiceContributions);
 	},
 	setTheme: id => workbench.configurationService.updateValue('workbench.colorTheme', id),
+	emitMeetingSpeech(text, final) {
+		if (!meetingSpeech) throw new Error('Enable the meetingSpeech fixture first');
+		meetingSpeech.fire({ status: final ? SpeechToTextStatus.Recognized : SpeechToTextStatus.Recognizing, text });
+	},
 	setWorkspaceFolderCount: count => setWorkspaceFolderCount(count),
 	getConfiguration: key => workbench.configurationService.getValue(key),
 	updateConfiguration: (key, value) => workbench.configurationService.updateValue(key, value),

@@ -227,7 +227,7 @@ for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 					if (type === AccessibleViewType.Help) {
 						return localize(
 							'sessions.meetings.help',
-							'Meetings unifies personal meetings and shared collaboration calls. In the catalog, type in Search to filter meetings, use Up and Down Arrow to move between meetings, Enter to open one, and F2 to rename a meeting. Choose New Meeting to open a meeting workspace without starting the microphone automatically. Inside a meeting workspace, the bottom floating toolbar controls Mute or Unmute, Share Screen, Record or Transcript, Participants, Chat, Invite, and Leave or End Meeting, with additional options under More Actions. Use Left and Right Arrow to switch between Transcript, Ask Ash, and Details tabs. <keybinding:editor.action.accessibleView> reads the current view.',
+							'Meetings unifies personal meetings and shared collaboration calls. In the catalog, type in Search to filter meetings, use Up and Down Arrow to move between meetings, Enter to open one, and F2 to rename a meeting. Choose New Meeting to open a meeting workspace without starting the microphone automatically. In a personal meeting, use the title bar to switch meetings or manage the current meeting. The bottom toolbar controls recording and invitations. Use Left and Right Arrow to focus Transcript, Ask Ash, or Details, then Enter or Space to select it. In a call, the bottom toolbar controls the microphone, screen sharing, participants, chat, and leaving the call. <keybinding:editor.action.accessibleView> reads the current view.',
 						);
 					}
 					return region?.innerText ?? '';

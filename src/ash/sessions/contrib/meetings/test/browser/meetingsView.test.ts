@@ -90,7 +90,7 @@ suite('Meetings', () => {
 		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Meetings', exact: true }).click();
 		await page.locator('.ash-meetings-empty').getByRole('button', { name: 'New Meeting', exact: true }).click();
 		const workspace = page.locator('.ash-meeting-workspace');
-		await workspace.getByRole('button', { name: 'Details', exact: true }).click();
+		await workspace.getByRole('tab', { name: 'Details', exact: true }).click();
 		await workspace.getByRole('button', { name: 'Meeting settings' }).click();
 		await expect(meetings).toHaveAttribute('aria-current', 'page');
 		await expect(generation).toHaveText('Automatically at the end');
@@ -101,7 +101,7 @@ suite('Meetings', () => {
 		await expect(workspace).toHaveAttribute('aria-description', /accessibility help/i);
 	});
 
-	test('The meeting toolbar opens Meetings and missing transcription setup opens Voice directly', async () => {
+	test('The meeting menu opens settings and missing transcription setup opens Voice directly', async () => {
 		const { page } = browserTests;
 		await openSessionsPage(page, 'multiHost');
 		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Meetings', exact: true }).click();
@@ -109,7 +109,7 @@ suite('Meetings', () => {
 		const workspace = page.locator('.ash-meeting-workspace');
 		const toolbar = workspace.locator('.ash-floating-toolbar');
 		const settings = page.getByRole('region', { name: 'Settings', exact: true });
-		await toolbar.getByRole('button', { name: 'More Actions' }).click();
+		await page.getByRole('button', { name: 'Meeting menu', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Meeting settings' }).click();
 		await expect(settings.getByRole('heading', { name: 'Meetings', level: 1 })).toBeVisible();
 		await sessionsSettingsCloseButton(settings).click();
@@ -139,20 +139,28 @@ suite('Meetings', () => {
 		await expect(toolbar.getByRole('button', { name: 'End Meeting', exact: true })).toHaveCount(0);
 		await expect(workspace).toContainText('Not recording');
 
+		const trail = page.getByRole('navigation', { name: 'Meeting breadcrumbs' });
+		const menu = trail.getByRole('button', { name: 'Meeting menu', exact: true });
+		await expect(trail).toBeVisible();
+		await expect(toolbar.getByRole('button', { name: /^(Transcript|Ask Ash|Details|More Actions)$/ })).toHaveCount(0);
+		await expect(workspace.getByRole('heading', { name: 'Meeting minutes' })).toHaveCount(0);
+
 		// Returning to the catalog before recording shows no live banner or Paused badge
-		await workspace.getByRole('button', { name: 'Meetings', exact: true }).click();
+		await trail.getByRole('button', { name: 'Meetings', exact: true }).click();
+		await expect(trail).toBeHidden();
 		await expect(page.locator('.ash-meetings-live')).toBeHidden();
 		await expect(page.locator('.ash-meetings-view .ash-meeting-pill', { hasText: 'Paused' })).toHaveCount(0);
 		await page.locator('.ash-meetings-view .ash-meeting-row-open').first().click();
 		await expect(workspace).toBeVisible();
 
 		// Rename inline
-		await workspace.getByRole('button', { name: 'Rename Meeting', exact: true }).click();
-		const titleInput = workspace.getByRole('textbox', { name: 'Meeting title', exact: true });
+		await menu.click();
+		await page.getByRole('menuitem', { name: 'Rename meeting', exact: true }).click();
+		const titleInput = trail.getByRole('textbox', { name: 'Meeting title', exact: true });
 		await expect(titleInput).toBeFocused();
 		await titleInput.fill('Architecture Review');
 		await titleInput.press('Enter');
-		await expect(workspace.getByRole('heading', { name: 'Architecture Review', exact: true })).toBeVisible();
+		await expect(trail.getByRole('heading', { name: 'Architecture Review', exact: true })).toBeVisible();
 
 		// Add multi-line transcript
 		const composer = workspace.getByRole('textbox', { name: 'Add transcript lines', exact: true });
@@ -166,23 +174,31 @@ suite('Meetings', () => {
 		const notes = workspace.getByRole('textbox', { name: 'Scratchpad notes', exact: true });
 		await notes.fill('Follow up on desktop dictation settings.');
 
-		// Switch side tabs with floating toolbar and keyboard
-		await toolbar.getByRole('button', { name: 'Ask Ash', exact: true }).click();
+		// Switching panels preserves both drafts and uses the same manual activation as Projects.
+		await composer.fill('Draft transcript line');
+		await workspace.getByRole('tab', { name: 'Ask Ash', exact: true }).click();
 		await expect(workspace.getByRole('tab', { name: 'Ask Ash', exact: true })).toHaveAttribute('aria-selected', 'true');
-		await toolbar.getByRole('button', { name: 'Details', exact: true }).click();
+		await workspace.getByRole('tab', { name: 'Details', exact: true }).click();
 		await expect(workspace.getByRole('tab', { name: 'Details', exact: true })).toHaveAttribute('aria-selected', 'true');
 		await expect(workspace).toContainText('Saved locally in your Ash profile');
 
 		const detailsTab = workspace.getByRole('tab', { name: 'Details', exact: true });
 		await detailsTab.focus();
 		await page.keyboard.press('ArrowLeft');
+		await expect(workspace.getByRole('tab', { name: 'Ask Ash', exact: true })).toBeFocused();
+		await expect(detailsTab).toHaveAttribute('aria-selected', 'true');
+		await page.keyboard.press('Enter');
 		await expect(workspace.getByRole('tab', { name: 'Ask Ash', exact: true })).toHaveAttribute('aria-selected', 'true');
 		await page.keyboard.press('ArrowLeft');
+		await page.keyboard.press('Space');
 		await expect(workspace.getByRole('tab', { name: 'Transcript', exact: true })).toHaveAttribute('aria-selected', 'true');
+		await expect(composer).toHaveValue('Draft transcript line');
+		await expect(notes).toHaveValue('Follow up on desktop dictation settings.');
 
 		// End meeting via bottom floating toolbar and return to catalog
 		await toolbar.getByRole('button', { name: 'End Meeting', exact: true }).click();
-		await workspace.getByRole('button', { name: 'Meetings', exact: true }).click();
+		await trail.getByRole('button', { name: 'Meetings', exact: true }).click();
+		await expect(trail).toBeHidden();
 
 		const catalog = page.locator('.ash-meetings-view');
 		await expect(catalog).toBeVisible();
@@ -198,9 +214,101 @@ suite('Meetings', () => {
 		// Reopen and delete
 		await catalog.getByRole('button', { name: /Architecture Review/ }).click();
 		await expect(workspace.getByRole('textbox', { name: 'Scratchpad notes', exact: true })).toHaveValue('Follow up on desktop dictation settings.');
-		await workspace.getByRole('button', { name: 'Delete Meeting', exact: true }).click();
+		await menu.click();
+		await page.getByRole('menuitem', { name: 'Delete meeting…', exact: true }).click();
 		await page.getByRole('dialog').getByRole('button', { name: 'Delete Meeting', exact: true }).click();
 		await expect(catalog.getByRole('heading', { name: 'No meetings yet', exact: true })).toBeVisible();
+	});
+
+	test('The title bar switches meetings and the detail panel stacks below notes in a narrow editor', async () => {
+		const { page } = browserTests;
+		await openSessionsPage(page, 'multiHost');
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Meetings', exact: true }).click();
+		const create = page.locator('.ash-meetings-toolbar-actions').getByRole('button', { name: 'New Meeting' });
+		await create.click();
+		const trail = page.getByRole('navigation', { name: 'Meeting breadcrumbs' });
+		const title = trail.getByRole('heading');
+		const input = trail.getByRole('textbox', { name: 'Meeting title' });
+		await title.dblclick();
+		await input.fill('Release review');
+		await input.press('Enter');
+		await expect(title).toHaveText('Release review');
+		const workspace = page.getByRole('region', { name: 'Meeting Workspace', exact: true });
+		const notes = workspace.getByRole('textbox', { name: 'Scratchpad notes' });
+		await notes.fill('Review the release checklist.');
+		await trail.getByRole('button', { name: 'Meetings', exact: true }).click();
+		await create.click();
+		await expect(notes).toHaveValue('');
+		await trail.getByRole('button', { name: 'Switch meeting' }).click();
+		await page.getByRole('searchbox', { name: 'Search meetings' }).fill('Release');
+		await page.getByRole('group', { name: 'Search meetings' }).getByText('Release review', { exact: true }).click();
+		await expect(title).toHaveText('Release review');
+		await expect(notes).toHaveValue('Review the release checklist.');
+		await trail.getByRole('button', { name: 'Meeting menu' }).click();
+		await page.getByRole('menuitem', { name: 'Rename meeting' }).click();
+		await expect(input).toHaveValue('Release review');
+		await input.fill('Discarded title');
+		await input.press('Escape');
+		await expect(title).toHaveText('Release review');
+
+		const composer = workspace.getByRole('textbox', { name: 'Add transcript lines' });
+		await composer.fill(Array.from({ length: 40 }, (_, i) => `Alice: Review item ${i + 1}.`).join('\n'));
+		await composer.press('Enter');
+		await expect(workspace.locator('.meeting-line')).toHaveCount(40);
+		const layout = () => workspace.evaluate(element => {
+			const main = element.querySelector('.ash-meeting-main-pane')!.getBoundingClientRect();
+			const side = element.querySelector('.ash-meeting-side-pane')!.getBoundingClientRect();
+			const tabs = element.querySelector('.ash-meeting-tabs')!;
+			const tab = tabs.querySelector('[role="tab"]')!;
+			const log = element.querySelector('[role="log"]')!;
+			return {
+				beside: main.right < side.left, below: main.bottom < side.top,
+				fits: element.scrollWidth <= element.clientWidth && tabs.clientHeight >= tab.clientHeight,
+				scrolls: log.scrollHeight > log.clientHeight,
+			};
+		});
+		await expect.poll(layout).toEqual({ beside: true, below: false, fits: true, scrolls: true });
+		const log = workspace.getByRole('log');
+		await log.evaluate(element => { element.scrollTop = 240; });
+		await notes.fill('Review open issues.');
+		expect(await log.evaluate(element => element.scrollTop)).toBe(240);
+		await page.setViewportSize({ width: 800, height: 620 });
+		await expect.poll(layout).toEqual({ beside: false, below: true, fits: true, scrolls: true });
+		await workspace.getByRole('tab', { name: 'Details' }).click();
+		await expect(workspace.getByRole('button', { name: 'Meeting settings' })).toBeVisible();
+	});
+
+	test('Recording keeps the notes draft focused and completed minutes link back to the transcript', async () => {
+		const { page } = browserTests;
+		await openSessionsPage(page, 'multiHost&meetingsCall&meetingSpeech');
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Meetings', exact: true }).click();
+		await page.locator('.ash-meetings-empty').getByRole('button', { name: 'New Meeting' }).click();
+		const workspace = page.locator('.ash-meeting-workspace');
+		const toolbar = workspace.locator('.ash-floating-toolbar');
+		const notes = workspace.getByRole('textbox', { name: 'Scratchpad notes' });
+		const log = workspace.getByRole('log');
+		await toolbar.getByRole('button', { name: 'Record', exact: true }).click();
+		await expect(toolbar.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+		await expect(log).toHaveText('Listening…');
+		await notes.fill('Ask about the release.');
+		await page.evaluate(() => window.ashSessionsIntegration.emitMeetingSpeech('Ship on', false));
+		await expect(log).toContainText('Ship on');
+		await expect(notes).toBeFocused();
+		await page.evaluate(() => window.ashSessionsIntegration.emitMeetingSpeech('Ship on Friday.', true));
+		await expect(log).toContainText('Ship on Friday.');
+		await expect(notes).toBeFocused();
+		await toolbar.getByRole('button', { name: 'End Meeting' }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Generate minutes' }).click();
+		await expect(workspace.getByRole('heading', { name: 'Summary' })).toBeVisible();
+		await expect(workspace.getByText('Release on Friday.', { exact: true })).toBeVisible();
+		await expect(workspace.getByText('Send the release notes.')).toBeVisible();
+		await expect(notes).toHaveValue('Ask about the release.');
+		const minutes = workspace.getByRole('heading', { name: 'Meeting minutes' });
+		expect((await minutes.boundingBox())!.y).toBeLessThan((await notes.boundingBox())!.y);
+		await workspace.getByRole('tab', { name: 'Details' }).click();
+		await workspace.getByRole('button', { name: /^You · / }).first().click();
+		await expect(workspace.getByRole('tab', { name: 'Transcript' })).toHaveAttribute('aria-selected', 'true');
+		await expect(log.locator('.meeting-line', { hasText: 'Ship on Friday.' })).toBeFocused();
 	});
 
 	test('Live call workspace supports mute, screen sharing with spotlight, participants, focus-preserving chat, transcript, and leave', async () => {
@@ -339,6 +447,8 @@ suite('Meetings', () => {
 		await catalog.locator('.ash-meetings-empty').getByRole('button', { name: '新建会议', exact: true }).click();
 		const workspace = page.locator('.ash-meeting-workspace');
 		await expect(workspace).toBeVisible();
+		await expect(page.getByRole('navigation', { name: '会议导航' }).getByRole('button', { name: '会议菜单' })).toBeVisible();
+		await expect(workspace.getByRole('heading', { name: '会议笔记' })).toBeVisible();
 		await expect(workspace).toContainText('未录制');
 		await expect(workspace.locator('.ash-floating-toolbar').getByRole('button', { name: '录制', exact: true })).toBeVisible();
 		await expect(workspace.getByRole('tab', { name: '问 Ash', exact: true })).toBeVisible();

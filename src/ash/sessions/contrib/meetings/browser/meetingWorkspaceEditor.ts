@@ -3,16 +3,17 @@ import { status as announceStatus } from '../../../../base/browser/ui/aria/aria.
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { autorun } from '../../../../base/common/observable.js';
+import { autorun, derived } from '../../../../base/common/observable.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { URI } from '../../../../base/common/uri.js';
-import { localize } from '../../../../nls.js';
+import { getNLSLanguage, localize } from '../../../../nls.js';
 import { ScreenVideo } from '../../../../platform/call/browser/screenVideo.js';
 import { ICallService, type CallDocument, type MeetingGap, type MeetingNote, type MeetingSegment, type ScreenFrame } from '../../../../platform/call/common/callService.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
@@ -34,8 +35,10 @@ import { roomSettingsTitle } from '../../../../workbench/contrib/call/browser/me
 import { MeetingWidget, transcriptScroll } from '../../../../workbench/contrib/call/browser/meetingWidget.js';
 import { MeetingDocument } from '../../../../workbench/contrib/collab/browser/meetingEditor.js';
 import { MeetingTasks, workspaceLabel, type MeetingWorkspace } from '../../../../workbench/contrib/collab/browser/meetingTasks.js';
+import { MeetingsPageContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { DocumentTypes, isCollabEditor } from '../../../../workbench/services/documentEditor/common/documentTypes.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
+import { ITitlebarBreadcrumbsService } from '../../titlebarBreadcrumbs/browser/titlebarBreadcrumbsService.js';
 import { createMeetingAction, MeetingFloatingToolbar } from './meetingFloatingToolbar.js';
 import {
 	formatMeetingDuration,
@@ -46,6 +49,8 @@ import {
 	MEETING_WORKSPACE_EDITOR_ID,
 	MEETING_WORKSPACE_SCHEME,
 	meetingSettingsTitle,
+	meetingsTitle,
+	validateMeetingTitle,
 	type LocalMeeting,
 	type SelectedMeeting,
 } from './meetings.js';
@@ -170,8 +175,15 @@ class LocalMeetingWorkspace extends Disposable {
 	private lastToolbarKey = '';
 	private sideTab: SideTab = 'transcript';
 	private selectedSequence: number | undefined;
-	private editingTitle = false;
-	private titleDraft = '';
+	private readonly notesHeader: HTMLElement;
+	private readonly dateTime = new Intl.DateTimeFormat(getNLSLanguage(), { dateStyle: 'medium', timeStyle: 'short' });
+	private readonly meta: HTMLElement;
+	private readonly notes: InputBox<true>;
+	private readonly notesSection: HTMLElement;
+	private readonly minutesSection: HTMLElement;
+	private readonly tabs: TabList<SideTab>;
+	private readonly tabItems;
+	private readonly currentMeeting;
 	private choosingRange = false;
 	private fromSequence = 0;
 	private throughSequence = 0;
@@ -185,7 +197,6 @@ class LocalMeetingWorkspace extends Disposable {
 	private taskStatus = '';
 	private taskError = '';
 	private taskBusy = false;
-	private utteranceDraft = '';
 	private liveTimer: ReturnType<typeof setInterval> | undefined;
 
 	constructor(
@@ -198,20 +209,66 @@ class LocalMeetingWorkspace extends Disposable {
 		@IDialogService private readonly dialogs: IDialogService,
 		@IClipboardService private readonly clipboard: IClipboardService,
 		@INotificationService private readonly notifications: INotificationService,
+		@ITitlebarBreadcrumbsService breadcrumbs: ITitlebarBreadcrumbsService,
 		@IInstantiationService instantiation: IInstantiationService,
 	) {
 		super();
 		this.doc = root.ownerDocument;
+		this.currentMeeting = localMeetings.meetings.map(list => list.find(item => item.id === meetingId));
 		this.tasks = new MeetingTasks(instantiation, localMeetingReference(meetingId));
 		this.roomActions = instantiation.createInstance(MeetingRoomActions);
-		this.contentHost = h(this.doc, 'div', { className: 'ash-meeting-workspace-content' });
+		const doc = this.doc;
+		this.contentHost = h(doc, 'div', { className: 'ash-meeting-workspace-columns ash-catalog-content' });
+		const mainPane = h(doc, 'section', { className: 'ash-meeting-main-pane' });
+		const sidePane = h(doc, 'aside', { className: 'ash-meeting-side-pane' });
+		this.contentHost.append(mainPane, sidePane);
 		this.root.append(this.contentHost);
 		this.floatingToolbar = this._register(instantiation.createInstance(MeetingFloatingToolbar, this.root));
 
+		this.meta = h(doc, 'span', { className: 'ash-meeting-meta' });
+		this.notesHeader = h(doc, 'header', { className: 'ash-meeting-section-header' },
+			h(doc, 'h2', {}, localize('meetings.notes', 'Meeting notes')), this.meta);
+		this.notesSection = h(doc, 'section', { className: 'ash-meeting-notes' }, this.notesHeader);
+		this.minutesSection = h(doc, 'section', { className: 'ash-meeting-card-section' });
+		mainPane.append(this.notesSection, this.minutesSection);
+		this.notes = this._register(new InputBox(this.notesSection, {
+			presentation: 'form',
+			flexibleHeight: true,
+			multiline: { sizing: 'auto', variant: 'instructions' },
+			placeholder: localize('meetings.personalNotesPlaceholder', 'Jot down agendas, decisions, or context…'),
+			ariaLabel: localize('meetings.personalNotes', 'Scratchpad notes'),
+		}));
+		this._register(addDisposableListener(this.notes.inputElement, 'input', () => {
+			this.localMeetings.updateNotes(this.meetingId, this.notes.value);
+		}));
+
+		const navigation = h(doc, 'div', { className: 'ash-meeting-tabs' });
+		sidePane.append(navigation);
+		this.tabs = this._register(new TabList<SideTab>(navigation, {
+			ariaLabel: localize('meetings.sideViews', 'Meeting details'),
+			presentation: 'navigation',
+			onActivate: tab => this.selectTab(tab),
+		}));
+		const prefix = generateUuid();
+		this.tabItems = ([
+			{ value: 'transcript', label: localize('meeting.transcript', 'Transcript') },
+			{ value: 'ask', label: localize('meetings.tab.ask', 'Ask Ash') },
+			{ value: 'details', label: localize('meetings.tab.details', 'Details') },
+		] as const).map(({ value, label }) => {
+			const tabId = `${prefix}-${value}`;
+			const panelId = tabId + '-panel';
+			const panel = h(doc, 'div', {
+				className: 'ash-meeting-tabpanel',
+				properties: { id: panelId, tabIndex: 0 },
+				attributes: { role: 'tabpanel', 'aria-labelledby': tabId },
+			});
+			sidePane.append(panel);
+			if (value === 'transcript') this.createTranscript(panel);
+			return { id: value, value, label, tabId, panelId, panel };
+		});
+		this.tabs.setTabs(this.tabItems, this.sideTab);
+		this.registerBreadcrumbs(breadcrumbs);
 		this._register(autorun(reader => {
-			this.localMeetings.meetings.read(reader);
-			this.localMeetings.activeRecordingId.read(reader);
-			this.localMeetings.liveTranscript.read(reader);
 			this.localMeetings.recordingError.read(reader);
 			this.render();
 		}));
@@ -221,8 +278,41 @@ class LocalMeetingWorkspace extends Disposable {
 		}));
 	}
 
-	private get meeting(): LocalMeeting | undefined {
-		return this.localMeetings.get(this.meetingId);
+	private registerBreadcrumbs(breadcrumbs: ITitlebarBreadcrumbsService): void {
+		const title = this.currentMeeting.map(meeting => meeting?.title);
+		this._register(breadcrumbs.registerProvider({
+			when: MeetingsPageContext.isEqualTo(true),
+			navigationLabel: localize('meetings.breadcrumbs', 'Meeting breadcrumbs'),
+			root: { label: meetingsTitle.value, run: () => this.meetings.openCatalog() },
+			heading: true,
+			menuLabel: localize('meetings.titleMenu', 'Meeting menu'),
+			picker: {
+				label: localize('meetings.switch', 'Switch meeting'),
+				searchLabel: localize('meetings.searchTitles', 'Search meetings'),
+				filterStatus: count => count ? localize('meetings.matchCount', 'Meetings ({0})', count) : localize('meetings.noMatches', 'No matching meetings.'),
+				getActions: () => this.meetings.entries.get().map(entry => ({
+					id: entry.key, label: entry.kind === 'local' ? entry.title : entry.info.title,
+					enabled: true, tooltip: '', checked: entry.kind === 'local' && entry.id === this.meetingId,
+					run: () => entry.kind === 'local'
+						? entry.id !== this.meetingId && this.meetings.openLocalMeeting(entry.id)
+						: this.meetings.openChannelMeeting(entry.ref, entry.info.title, entry.channelName),
+				})),
+			},
+			path: derived(reader => {
+				const selected = this.meetings.selected.read(reader);
+				if (selected?.kind !== 'local' || selected.id !== this.meetingId) return undefined;
+				const name = title.read(reader);
+				if (!name) return undefined;
+				return {
+					id: this.meetingId, current: name,
+					rename: {
+						label: localize('meeting.title', 'Meeting title'), validate: validateMeetingTitle,
+						run: async (value: string) => this.localMeetings.rename(this.meetingId, value),
+					},
+					getActions: (rename: () => void) => this.titleActions(rename),
+				};
+			}),
+		}));
 	}
 
 	private get aiEnabled(): boolean {
@@ -243,14 +333,13 @@ class LocalMeetingWorkspace extends Disposable {
 		super.dispose();
 	}
 
-	private button(parent: HTMLElement, label: string, run: () => void | Promise<void>, options?: { presentation?: 'primary' | 'secondary' | 'quiet'; icon?: typeof Lxicon.mic; iconOnly?: boolean; }): Button {
+	private button(parent: HTMLElement, label: string, run: () => void | Promise<void>, options?: { presentation?: 'primary' | 'secondary' | 'quiet'; icon?: typeof Lxicon.mic; }): Button {
 		const btn = this.controls.add(new Button(parent, {
 			...defaultButtonStyles,
 			presentation: options?.presentation ?? 'secondary',
 			label,
 			title: label,
 			icon: options?.icon,
-			iconOnly: options?.iconOnly,
 		}));
 		this.controls.add(btn.onDidClick(() => void Promise.resolve(run()).catch(error => {
 			if (!this.isDisposed && !isCancellationError(error)) this.notifications.error(toErrorMessage(error));
@@ -258,12 +347,51 @@ class LocalMeetingWorkspace extends Disposable {
 		return btn;
 	}
 
+	private titleActions(rename: () => void): IAction[] {
+		const meeting = this.currentMeeting.get();
+		if (!meeting) return [];
+		return Separator.join(
+			[{
+				id: 'meetings.popout', label: localize('meetings.popout', 'Open in New Window'), enabled: true, tooltip: '',
+				run: () => this.commands.executeCommand(MoveEditorToNewWindowCommandId)
+			}],
+			[{
+				id: 'meetings.copy', label: localize('meetings.copyMarkdown', 'Copy Markdown'), enabled: true, tooltip: '',
+				run: () => this.safeRun(() => this.exportMarkdown(meeting))
+			}],
+			[
+				{ id: 'meetings.rename', label: localize('meetings.renameTitle', 'Rename meeting'), enabled: true, tooltip: '', run: rename },
+				{ id: 'meetings.settings', label: meetingSettingsTitle.value, enabled: true, tooltip: '', run: () => this.meetings.openSettings() },
+				{
+					id: 'meetings.delete', label: localize('meetings.deleteAction', 'Delete meeting…'), enabled: true, tooltip: '', destructive: true,
+					run: () => this.safeRun(() => this.deleteMeeting(meeting))
+				},
+			],
+		);
+	}
+
+	private async deleteMeeting(meeting: LocalMeeting): Promise<void> {
+		const { confirmed } = await this.dialogs.confirm({
+			custom: true,
+			destructive: true,
+			message: localize('meetings.confirmDelete', 'Delete “{0}”?', meeting.title),
+			detail: localize('meetings.deleteDetail', 'Its local transcript, notes, and saved minutes will be removed from this device.'),
+			primaryButton: localize('meetings.delete', 'Delete Meeting'),
+		});
+		if (!confirmed || this.isDisposed) return;
+		await this.localMeetings.delete(meeting.id);
+		if (!this.isDisposed) this.meetings.openCatalog();
+	}
+
+	private selectTab(tab: SideTab): void {
+		if (tab === this.sideTab) return;
+		this.sideTab = tab;
+		this.tabs.setTabs(this.tabItems, tab);
+		this.render();
+	}
+
 	private revealSegment(sequence: number): void {
-		if (this.sideTab !== 'transcript') {
-			this.sideTab = 'transcript';
-			this.selectedSequence = sequence;
-			this.render();
-		}
+		this.selectTab('transcript');
 		const row = this.root.querySelector<HTMLElement>(`[data-sequence="${sequence}"]`);
 		if (!row) return;
 		this.root.querySelector('.meeting-source-selected')?.classList.remove('meeting-source-selected');
@@ -274,7 +402,7 @@ class LocalMeetingWorkspace extends Disposable {
 	}
 
 	private async runSummarize(): Promise<void> {
-		const meeting = this.meeting;
+		const meeting = this.currentMeeting.get();
 		if (!meeting || !meeting.segments.length || this.summarizing) return;
 		const from = this.fromSequence || meeting.segments[0].sequence;
 		const through = this.throughSequence || meeting.segments[meeting.segments.length - 1].sequence;
@@ -299,7 +427,7 @@ class LocalMeetingWorkspace extends Disposable {
 	}
 
 	private async runAsk(): Promise<void> {
-		const meeting = this.meeting;
+		const meeting = this.currentMeeting.get();
 		const q = this.question.trim();
 		if (!meeting || !meeting.segments.length || !q || this.asking) return;
 		const controller = this.asking = new AbortController();
@@ -361,7 +489,7 @@ class LocalMeetingWorkspace extends Disposable {
 			this.liveTimer = undefined;
 		}
 		const doc = this.doc;
-		const meeting = this.meeting;
+		const meeting = this.currentMeeting.get();
 		if (!meeting) {
 			this.controls.clear();
 			this.floatingToolbar.setHidden(true);
@@ -373,57 +501,14 @@ class LocalMeetingWorkspace extends Disposable {
 		}
 		this.floatingToolbar.setHidden(false);
 
-		// Preserve active text input focus & scroll positions across reactive updates.
+		// Range, task and question controls can change while their requests are in progress.
 		const activeEl = doc.activeElement;
-		const activeKey = activeEl instanceof HTMLElement ? activeEl.dataset.focusKey : undefined;
-		const selection = (activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement)
+		const activeKey = activeEl instanceof HTMLElement && this.contentHost.contains(activeEl) ? activeEl.dataset.focusKey : undefined;
+		const selection = activeKey && (activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement)
 			? [activeEl.selectionStart, activeEl.selectionEnd] as const : undefined;
-		const transcriptHost = this.contentHost.querySelector<HTMLElement>('.ash-meeting-transcript-scroll');
-		const restoreScroll = transcriptScroll(transcriptHost, !!transcriptHost && meeting.state === 'recording');
-		const mainScrollTop = this.contentHost.querySelector<HTMLElement>('.ash-meeting-main-pane')?.scrollTop ?? 0;
-
 		this.controls.clear();
-
-		// 1. Top Header Bar
-		const header = h(doc, 'header', { className: 'ash-meeting-workspace-header' });
-		const headerLeft = h(doc, 'div', { className: 'ash-meeting-workspace-header-left' });
-		this.button(headerLeft, localize('meetings.back', 'Meetings'), () => this.meetings.openCatalog(), {
-			presentation: 'quiet',
-			icon: Lxicon.chevronLeftLarge,
-		});
-
-		const titleBlock = h(doc, 'div', { className: 'ash-meeting-workspace-title-block' });
-		if (this.editingTitle) {
-			const input = this.controls.add(new InputBox(titleBlock, {
-				presentation: 'inline',
-				ariaLabel: localize('meeting.title', 'Meeting title'),
-			}));
-			input.value = this.titleDraft;
-			input.inputElement.dataset.focusKey = 'title-input';
-			const commit = () => {
-				const next = input.value.trim();
-				this.editingTitle = false;
-				if (next && next !== meeting.title) this.localMeetings.rename(meeting.id, next);
-				else this.render();
-			};
-			this.controls.add(addDisposableListener(input.inputElement, 'input', () => { this.titleDraft = input.value; }));
-			this.controls.add(addDisposableListener(input.inputElement, 'keydown', event => {
-				if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); commit(); }
-				else if (event.key === 'Escape') { event.preventDefault(); this.editingTitle = false; this.render(); }
-			}));
-			this.controls.add(addDisposableListener(input.inputElement, 'blur', commit));
-		} else {
-			const titleRow = h(doc, 'div', { className: 'ash-meeting-workspace-title-row' }, h(doc, 'h1', {}, meeting.title));
-			this.button(titleRow, localize('meetings.rename', 'Rename Meeting'), () => {
-				this.editingTitle = true;
-				this.titleDraft = meeting.title;
-				this.render();
-				this.contentHost.querySelector<HTMLInputElement>('[data-focus-key="title-input"]')?.focus();
-			}, { presentation: 'quiet', icon: Lxicon.edit, iconOnly: true });
-			titleBlock.append(titleRow);
-		}
-
-		const metaEl = h(doc, 'div', { className: 'ash-meeting-workspace-meta' });
+		this.notes.value = meeting.notes;
+		const started = this.dateTime.format(meeting.startedAt);
 		const updateMeta = () => {
 			const stateLabel = meeting.state === 'recording'
 				? localize('meetings.state.recording', 'Recording · {0}', formatMeetingTime(Math.max(0, Date.now() - meeting.startedAt)))
@@ -433,55 +518,22 @@ class LocalMeetingWorkspace extends Disposable {
 						? localize('meetings.state.ready', 'Not recording')
 						: localize('meetings.state.ended', 'Ended');
 			const duration = meeting.endedAt > meeting.startedAt ? formatMeetingDuration(meeting.startedAt, meeting.endedAt) : undefined;
-			metaEl.textContent = [
-				new Date(meeting.startedAt).toLocaleString(),
-				duration,
-				stateLabel,
-			].filter(Boolean).join(' · ');
+			this.meta.textContent = [started, duration, stateLabel].filter(Boolean).join(' · ');
 		};
 		updateMeta();
 		if (meeting.state === 'recording') {
 			this.liveTimer = setInterval(updateMeta, 1000);
 		}
-		titleBlock.append(metaEl);
-		headerLeft.append(titleBlock);
-
-		const headerActions = h(doc, 'div', { className: 'ash-meeting-workspace-actions' });
-		this.button(headerActions, localize('meetings.popout', 'Open in New Window'), () => this.commands.executeCommand(MoveEditorToNewWindowCommandId), {
-			presentation: 'quiet',
-			icon: Lxicon.openInWindow,
-			iconOnly: true,
-		});
-		this.button(headerActions, localize('meetings.delete', 'Delete Meeting'), async () => {
-			const { confirmed } = await this.dialogs.confirm({
-				custom: true,
-				destructive: true,
-				message: localize('meetings.confirmDelete', 'Delete “{0}”?', meeting.title),
-				detail: localize('meetings.deleteDetail', 'Its local transcript, notes, and saved minutes will be removed from this device.'),
-				primaryButton: localize('meetings.delete', 'Delete Meeting'),
-			});
-			if (!confirmed || this.isDisposed) return;
-			await this.localMeetings.delete(meeting.id);
-			this.meetings.openCatalog();
-		}, { presentation: 'quiet', icon: Lxicon.trash, iconOnly: true });
-
-		header.append(headerLeft, headerActions);
-
-		// 2. Two-Column Body
-		const body = h(doc, 'div', { className: 'ash-meeting-workspace-columns' });
-		const mainPane = h(doc, 'section', { className: 'ash-meeting-main-pane' });
-		const sidePane = h(doc, 'aside', { className: 'ash-meeting-side-pane' });
-		body.append(mainPane, sidePane);
-
-		this.renderMainPane(mainPane, meeting);
-		this.renderSidePane(sidePane, meeting);
-
-		this.contentHost.replaceChildren(header, body);
+		this.renderMinutes(meeting);
+		for (const { value, panel } of this.tabItems) {
+			panel.hidden = value !== this.sideTab;
+			if (value === 'transcript') continue;
+			panel.replaceChildren();
+			if (panel.hidden) continue;
+			if (value === 'ask') this.renderAskTab(panel, meeting);
+			else this.renderDetailsTab(panel, meeting);
+		}
 		this.updateFloatingToolbar(meeting);
-
-		const nextTranscript = this.contentHost.querySelector<HTMLElement>('.ash-meeting-transcript-scroll');
-		if (nextTranscript) restoreScroll(nextTranscript);
-		mainPane.scrollTop = mainScrollTop;
 
 		if (activeKey) {
 			const restored = this.contentHost.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(activeKey)}"]`);
@@ -504,7 +556,7 @@ class LocalMeetingWorkspace extends Disposable {
 		const canEnd = meeting.state === 'recording'
 			|| meeting.state === 'paused'
 			|| (meeting.state === 'idle' && (meeting.segments.length > 0 || meeting.notes.trim().length > 0 || !!meeting.minutes));
-		const key = JSON.stringify([meeting.id, meeting.state, canEnd, this.sideTab, this.meetings.canCall, this.meetings.canManageSpace]);
+		const key = JSON.stringify([meeting.id, meeting.state, canEnd, this.meetings.canCall, this.meetings.canManageSpace]);
 		if (key === this.lastToolbarKey) return;
 		this.lastToolbarKey = key;
 
@@ -526,62 +578,54 @@ class LocalMeetingWorkspace extends Disposable {
 			primary.push(createMeetingAction('invite', localize('meetings.invite', 'Invite'), Lxicon.collab,
 				() => this.safeRun(() => this.roomActions.promptInviteFromMeeting())));
 		}
-		primary.push(
-			new Separator(),
-			createMeetingAction('tab-transcript', localize('meeting.transcript', 'Transcript'), Lxicon.fileText,
-				() => { this.sideTab = 'transcript'; this.render(); }, { checked: this.sideTab === 'transcript', iconOnly: true }),
-			createMeetingAction('tab-ask', localize('meetings.tab.ask', 'Ask Ash'), Lxicon.chat,
-				() => { this.sideTab = 'ask'; this.render(); }, { checked: this.sideTab === 'ask', iconOnly: true }),
-			createMeetingAction('tab-details', localize('meetings.tab.details', 'Details'), Lxicon.info,
-				() => { this.sideTab = 'details'; this.render(); }, { checked: this.sideTab === 'details', iconOnly: true }),
-		);
-
-		const secondary: IAction[] = [
-			createMeetingAction('copy-markdown', localize('meetings.copyMarkdown', 'Copy Markdown'), Lxicon.copy,
-				() => this.safeRun(() => this.exportMarkdown(meeting))),
-			createMeetingAction('settings', meetingSettingsTitle.value, Lxicon.settings,
-				() => this.safeRun(() => this.meetings.openSettings())),
-		];
-
 		const trailing: IAction[] = canEnd
 			? [createMeetingAction('end', localize('meetings.endMeeting', 'End Meeting'), Lxicon.close,
 				() => this.safeRun(() => this.localMeetings.stopRecording(meeting.id)))]
 			: [];
 
-		this.floatingToolbar.setActions(primary, secondary, trailing);
+		this.floatingToolbar.setActions(primary, [], trailing);
 	}
 
-	private renderMainPane(parent: HTMLElement, meeting: LocalMeeting): void {
+	private renderMinutes(meeting: LocalMeeting): void {
 		const doc = this.doc;
+		const minutesSection = this.minutesSection;
+		minutesSection.replaceChildren();
 		const recordingError = this.localMeetings.recordingError.get();
+		minutesSection.hidden = !recordingError && !meeting.minutes && !meeting.segments.length;
+		const minutesFirst = meeting.state === 'ended' && !!meeting.minutes;
+		if (minutesFirst && minutesSection.nextElementSibling !== this.notesSection) {
+			this.notesSection.before(minutesSection);
+		} else if (!minutesFirst && minutesSection.previousElementSibling !== this.notesSection) {
+			this.notesSection.after(minutesSection);
+			this.notesHeader.append(this.meta);
+		}
 		if (recordingError) {
 			const alertBox = h(doc, 'div', { className: 'ash-meeting-callout error', attributes: { role: 'alert' } },
 				h(doc, 'p', {}, recordingError));
 			this.button(alertBox, localize('meetings.settings.openVoice', 'Open voice settings'), () => this.commands.executeCommand<void>('sessions.manage.dictation'), { presentation: 'secondary' });
-			parent.append(alertBox);
+			minutesSection.append(alertBox);
 		}
+		if (!meeting.minutes && !meeting.segments.length) return;
 
-		const liveText = this.localMeetings.activeRecordingId.get() === meeting.id ? this.localMeetings.liveTranscript.get() : '';
-		if (meeting.state === 'recording') {
-			const liveStrip = h(doc, 'div', { className: 'ash-meeting-callout live', attributes: { role: 'status', 'aria-live': 'polite' } },
-				h(doc, 'strong', {}, localize('meetings.liveCaptionLabel', 'Listening…')),
-				h(doc, 'p', {}, liveText || localize('meetings.liveCaptionIdle', 'Speak into your microphone. Finalized statements appear in the transcript.')));
-			parent.append(liveStrip);
-		}
-
-		// Minutes Section
-		const minutesSection = h(doc, 'section', { className: 'ash-meeting-card-section' });
 		const minutesHead = h(doc, 'div', { className: 'ash-meeting-section-header' },
-			h(doc, 'h2', {}, localize('meeting.editor', 'Meeting notes')));
+			h(doc, 'h2', {}, localize('meetings.minutes', 'Meeting minutes')));
+		minutesSection.append(minutesHead);
+		if (minutesFirst) minutesHead.append(this.meta);
+		let actions = minutesHead;
+		if (meeting.minutes) {
+			actions = h(doc, 'div', { className: 'ash-meeting-section-header' },
+				h(doc, 'p', { className: 'ash-meeting-meta' },
+					localize('meeting.version', 'AI draft · v{0} · {1}', meeting.minutes.version, this.dateTime.format(meeting.minutes.createdAt))));
+			minutesSection.append(actions);
+		}
 		if (meeting.segments.length && this.aiEnabled && !this.choosingRange) {
-			this.button(minutesHead, meeting.minutes ? localize('meeting.regenerate', 'Regenerate minutes') : localize('meeting.generate', 'Generate minutes'), () => {
+			this.button(actions, meeting.minutes ? localize('meeting.regenerate', 'Regenerate minutes') : localize('meeting.generate', 'Generate minutes'), () => {
 				this.fromSequence = meeting.segments[0].sequence;
 				this.throughSequence = meeting.segments[meeting.segments.length - 1].sequence;
 				this.choosingRange = true;
 				this.render();
 			}, { presentation: meeting.minutes ? 'secondary' : 'primary' });
 		}
-		minutesSection.append(minutesHead);
 
 		if (this.choosingRange) {
 			this.renderRangePicker(minutesSection, meeting);
@@ -598,8 +642,6 @@ class LocalMeetingWorkspace extends Disposable {
 		};
 
 		if (meeting.minutes) {
-			minutesSection.append(h(doc, 'p', { className: 'ash-meeting-meta' },
-				localize('meeting.version', 'AI draft · v{0} · {1}', meeting.minutes.version, new Date(meeting.minutes.createdAt).toLocaleString())));
 			if (this.taskError) minutesSection.append(h(doc, 'p', { className: 'ash-meeting-error', attributes: { role: 'alert' } }, this.taskError));
 			if (this.taskStatus) minutesSection.append(h(doc, 'p', { className: 'ash-meeting-meta', attributes: { role: 'status' } }, this.taskStatus));
 
@@ -625,30 +667,10 @@ class LocalMeetingWorkspace extends Disposable {
 				}
 			}
 		} else {
-			minutesSection.append(h(doc, 'p', { className: 'ash-meeting-meta' }, meeting.segments.length
-				? (this.aiEnabled
-					? localize('meetings.local.readyForMinutes', 'Transcript ready. Generate AI minutes to extract summary, decisions, and action items.')
-					: localize('meetings.local.aiUnavailable', 'AI minutes require a configured model and an active Ash backend.'))
-				: localize('meetings.local.noTranscriptForMinutes', 'Record audio or add transcript lines on the right to generate cited AI minutes.')));
+			minutesSection.append(h(doc, 'p', { className: 'ash-meeting-meta' }, this.aiEnabled
+				? localize('meetings.local.readyForMinutes', 'Transcript ready. Generate AI minutes to extract summary, decisions, and action items.')
+				: localize('meetings.local.aiUnavailable', 'AI minutes require a configured model and an active Ash backend.')));
 		}
-		parent.append(minutesSection);
-
-		// Personal Notes / Scratchpad
-		const notesSection = h(doc, 'section', { className: 'ash-meeting-card-section' });
-		notesSection.append(h(doc, 'h2', {}, localize('meetings.personalNotes', 'Scratchpad notes')));
-		const notesBox = this.controls.add(new InputBox(notesSection, {
-			presentation: 'form',
-			flexibleHeight: true,
-			multiline: { sizing: 'auto' },
-			placeholder: localize('meetings.personalNotesPlaceholder', 'Jot down agendas, decisions, or context…'),
-			ariaLabel: localize('meetings.personalNotes', 'Scratchpad notes'),
-		}));
-		notesBox.value = meeting.notes;
-		notesBox.inputElement.dataset.focusKey = 'personal-notes';
-		this.controls.add(addDisposableListener(notesBox.inputElement, 'input', () => {
-			this.localMeetings.updateNotes(meeting.id, notesBox.value);
-		}));
-		parent.append(notesSection);
 	}
 
 	private renderRangePicker(parent: HTMLElement, meeting: LocalMeeting): void {
@@ -805,84 +827,80 @@ class LocalMeetingWorkspace extends Disposable {
 		panel.append(buttons);
 	}
 
-	private renderSidePane(parent: HTMLElement, meeting: LocalMeeting): void {
-		const doc = this.doc;
-		const tablist = h(doc, 'div', {
-			className: 'ash-meeting-tabs',
-			attributes: { role: 'tablist', 'aria-label': localize('meetings.sideViews', 'Meeting details') },
-		});
-		const tabs: readonly [SideTab, string][] = [
-			['transcript', localize('meeting.transcript', 'Transcript')],
-			['ask', localize('meetings.tab.ask', 'Ask Ash')],
-			['details', localize('meetings.tab.details', 'Details')],
-		];
-		const panelId = 'ash-meeting-tabpanel';
-		for (const [id, label] of tabs) {
-			const selected = this.sideTab === id;
-			const tab = h(doc, 'button', {
-				className: selected ? 'ash-meeting-tab active' : 'ash-meeting-tab',
-				attributes: {
-					id: `ash-meeting-tab-${id}`,
-					type: 'button',
-					role: 'tab',
-					'aria-selected': String(selected),
-					'aria-controls': panelId,
-					tabindex: selected ? '0' : '-1',
-				},
-			}, label);
-			tab.dataset.focusKey = `tab-${id}`;
-			const selectTab = (next: SideTab, focusTab: boolean) => {
-				if (this.sideTab !== next) {
-					this.sideTab = next;
-					this.render();
-				}
-				if (focusTab) {
-					this.root.querySelector<HTMLButtonElement>(`[data-focus-key="tab-${next}"]`)?.focus();
-				}
-			};
-			this.controls.add(addDisposableListener(tab, 'click', () => selectTab(id, false)));
-			this.controls.add(addDisposableListener(tab, 'keydown', event => {
-				const idx = tabs.findIndex(entry => entry[0] === id);
-				if (event.key === 'ArrowRight') {
-					event.preventDefault();
-					selectTab(tabs[(idx + 1) % tabs.length][0], true);
-				} else if (event.key === 'ArrowLeft') {
-					event.preventDefault();
-					selectTab(tabs[(idx - 1 + tabs.length) % tabs.length][0], true);
-				} else if (event.key === 'Home') {
-					event.preventDefault();
-					selectTab(tabs[0][0], true);
-				} else if (event.key === 'End') {
-					event.preventDefault();
-					selectTab(tabs[tabs.length - 1][0], true);
-				}
-			}));
-			tablist.append(tab);
-		}
-		parent.append(tablist);
-
-		const panel = h(doc, 'div', {
-			className: 'ash-meeting-tabpanel',
-			attributes: { id: panelId, role: 'tabpanel', 'aria-labelledby': `ash-meeting-tab-${this.sideTab}` },
-		});
-		parent.append(panel);
-
-		if (this.sideTab === 'transcript') {
-			this.renderTranscriptTab(panel, meeting);
-		} else if (this.sideTab === 'ask') {
-			this.renderAskTab(panel, meeting);
-		} else {
-			this.renderDetailsTab(panel, meeting);
-		}
-	}
-
-	private renderTranscriptTab(parent: HTMLElement, meeting: LocalMeeting): void {
+	private createTranscript(parent: HTMLElement): void {
 		const doc = this.doc;
 		const list = h(doc, 'div', { className: 'ash-meeting-transcript-scroll', attributes: { role: 'log', 'aria-live': 'polite' } });
-		const timeline = [...meeting.segments, ...meeting.gaps].sort((a, b) => a.startMs - b.startMs);
-		if (!timeline.length && meeting.state !== 'recording') {
-			list.append(h(doc, 'p', { className: 'ash-meeting-meta' }, localize('meetings.local.emptyTranscript', 'No transcript yet. Click Record to transcribe your microphone, or type/paste transcript lines below.')));
-		}
+		const empty = h(doc, 'p', { className: 'ash-meeting-meta' });
+		const interim = h(doc, 'p');
+		const live = h(doc, 'div', { className: 'meeting-line interim' }, h(doc, 'strong', {}, this.currentMeeting.get()?.host ?? ''), interim);
+		const segments = this.currentMeeting.map(meeting => meeting?.segments);
+		const gaps = this.currentMeeting.map(meeting => meeting?.gaps);
+		const state = this.currentMeeting.map(meeting => meeting?.state);
+		const timeline = derived(reader => [...(segments.read(reader) ?? []), ...(gaps.read(reader) ?? [])].sort((a, b) => a.startMs - b.startMs));
+
+		// A partial utterance or an edit to the scratchpad must not replace finalized lines.
+		let rendered: readonly (MeetingSegment | MeetingGap)[] | undefined;
+		this._register(autorun(reader => {
+			const items = timeline.read(reader);
+			const text = this.localMeetings.activeRecordingId.read(reader) === this.meetingId ? this.localMeetings.liveTranscript.read(reader) : '';
+			const recording = state.read(reader) === 'recording';
+			const restore = transcriptScroll(list, recording);
+			if (rendered !== items) {
+				this.renderTranscriptLines(list, items);
+				rendered = items;
+			}
+			if (!items.length && !text) {
+				empty.textContent = recording
+					? localize('meetings.liveCaptionLabel', 'Listening…')
+					: localize('meetings.local.emptyTranscript', 'Record audio or add transcript lines below.');
+				list.append(empty);
+			} else {
+				empty.remove();
+			}
+			if (text) {
+				interim.textContent = text;
+				if (!live.parentElement) list.append(live);
+			} else {
+				live.remove();
+			}
+			restore(list);
+		}));
+
+		const composer = h(doc, 'div', { className: 'ash-meeting-transcript-composer' });
+		const input = this._register(new InputBox(composer, {
+			presentation: 'form',
+			flexibleHeight: true,
+			multiline: { sizing: 'auto' },
+			placeholder: localize('meetings.addTranscriptPlaceholder', 'Type or paste transcript lines…'),
+			ariaLabel: localize('meetings.addTranscript', 'Add transcript lines'),
+		}));
+		const submit = () => {
+			const text = input.value.trim();
+			if (!text) return;
+			input.value = '';
+			addBtn.enabled = false;
+			this.localMeetings.addSegments(this.meetingId, text);
+		};
+		this._register(addDisposableListener(input.inputElement, 'input', () => {
+			addBtn.enabled = !!input.value.trim();
+		}));
+		this._register(addDisposableListener(input.inputElement, 'keydown', event => {
+			if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+				event.preventDefault();
+				submit();
+			}
+		}));
+		const addBtn = this._register(new Button(composer, {
+			...defaultButtonStyles, label: localize('meetings.addTranscriptButton', 'Add'), presentation: 'secondary', onClick: submit,
+		}));
+		addBtn.enabled = false;
+
+		parent.append(list, composer);
+	}
+
+	private renderTranscriptLines(list: HTMLElement, timeline: readonly (MeetingSegment | MeetingGap)[]): void {
+		const doc = this.doc;
+		list.replaceChildren();
 		for (const item of timeline) {
 			if (!isSegment(item)) {
 				list.append(h(doc, 'p', { className: 'meeting-gap' },
@@ -897,45 +915,6 @@ class LocalMeetingWorkspace extends Disposable {
 			row.classList.toggle('meeting-source-selected', this.selectedSequence === item.sequence);
 			list.append(row);
 		}
-		const liveText = this.localMeetings.activeRecordingId.get() === meeting.id ? this.localMeetings.liveTranscript.get() : '';
-		if (liveText) {
-			list.append(h(doc, 'div', { className: 'meeting-line interim' },
-				h(doc, 'strong', {}, meeting.host),
-				h(doc, 'p', {}, liveText)));
-		}
-
-		// Quick add / paste transcript composer
-		const composer = h(doc, 'div', { className: 'ash-meeting-transcript-composer' });
-		const input = this.controls.add(new InputBox(composer, {
-			presentation: 'form',
-			flexibleHeight: true,
-			multiline: { sizing: 'auto' },
-			placeholder: localize('meetings.addTranscriptPlaceholder', 'Add or paste transcript lines (e.g. “Alice: Ship Friday”)…'),
-			ariaLabel: localize('meetings.addTranscript', 'Add transcript lines'),
-		}));
-		input.value = this.utteranceDraft;
-		input.inputElement.dataset.focusKey = 'transcript-composer';
-		const submit = () => {
-			const text = input.value.trim();
-			if (!text) return;
-			this.utteranceDraft = '';
-			input.value = '';
-			this.localMeetings.addSegments(meeting.id, text);
-		};
-		this.controls.add(addDisposableListener(input.inputElement, 'input', () => {
-			this.utteranceDraft = input.value;
-			addBtn.enabled = !!input.value.trim();
-		}));
-		this.controls.add(addDisposableListener(input.inputElement, 'keydown', event => {
-			if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-				event.preventDefault();
-				submit();
-			}
-		}));
-		const addBtn = this.button(composer, localize('meetings.addTranscriptButton', 'Add'), submit, { presentation: 'secondary' });
-		addBtn.enabled = !!this.utteranceDraft.trim();
-
-		parent.append(list, composer);
 	}
 
 	private renderAskTab(parent: HTMLElement, meeting: LocalMeeting): void {
@@ -1014,7 +993,7 @@ class LocalMeetingWorkspace extends Disposable {
 			[localize('meetings.detail.room', 'Room & Team'), this.meetings.hasSpace
 				? localize('meetings.detail.spaceValue', 'Team Space · {0}', this.meetings.spaceName ?? '')
 				: localize('meetings.detail.soloValue', 'Personal meeting — use Invite to open a live room or invite a channel')],
-			[localize('meetings.detail.started', 'Started'), new Date(meeting.startedAt).toLocaleString()],
+			[localize('meetings.detail.started', 'Started'), new Date(meeting.startedAt).toLocaleString(getNLSLanguage())],
 			[localize('meetings.detail.segments', 'Transcript statements'), String(meeting.segments.length)],
 			[localize('meetings.detail.transcription', 'Microphone transcription'), this.localMeetings.canRecordAudio
 				? localize('meetings.detail.ready', 'Ready')
@@ -1026,17 +1005,13 @@ class LocalMeetingWorkspace extends Disposable {
 		}
 		details.append(dl);
 		const actions = h(doc, 'div', { className: 'ash-meeting-panel-actions' });
-		if (this.meetings.canCall || this.meetings.canManageSpace) {
-			this.button(actions, localize('meetings.invite', 'Invite'), () => this.roomActions.promptInviteFromMeeting(), { presentation: 'secondary', icon: Lxicon.collab });
-		}
 		this.button(actions, meetingSettingsTitle.value, () => this.meetings.openSettings(), { presentation: 'secondary' });
-		this.button(actions, localize('meetings.copyMarkdown', 'Copy Markdown'), () => this.exportMarkdown(meeting), { presentation: 'secondary', icon: Lxicon.copy });
 		details.append(actions);
 		parent.append(details);
 	}
 
 	getAccessibleContent(): string {
-		const meeting = this.meeting;
+		const meeting = this.currentMeeting.get();
 		if (!meeting) return '';
 		return [
 			meeting.title,
