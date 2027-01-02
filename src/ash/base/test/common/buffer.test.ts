@@ -44,6 +44,16 @@ test('encodeBase64 respects the byte view, alphabet and padding', () => {
 	assert.equal(encodeBase64(bytes, false, true), '-_8');
 });
 
+test('standard base64 encodes only the selected bytes of large Node and typed array views', () => {
+	const bytes = Buffer.alloc(65544, 0xff);
+	bytes.fill(0xab, 3, 65540);
+	const selected = bytes.subarray(3, 65540);
+	const expected = selected.toString('base64');
+	for (const view of [selected, new Uint8Array(selected.buffer, selected.byteOffset, selected.byteLength)]) {
+		assert.equal(encodeBase64(VSBuffer.wrap(view)), expected);
+	}
+});
+
 test('encodeHex emits two lowercase digits per byte', () => {
 	assert.equal(encodeHex(VSBuffer.wrap(new Uint8Array([0, 15, 16, 255]))), '000f10ff');
 });

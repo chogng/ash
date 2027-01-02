@@ -131,10 +131,20 @@ export function bufferToStream(buffer: VSBuffer): VSBufferReadableStream {
 	return stream;
 }
 
+// Node 24 lacks Uint8Array.toBase64. Wrap the selected bytes without copying them.
+const nodeBuffer = (globalThis as {
+	Buffer?: {
+		from(bytes: ArrayBuffer, offset: number, length: number): { toString(encoding: 'base64'): string; };
+	};
+}).Buffer;
+
 export function encodeBase64({ buffer }: VSBuffer, padded = true, urlSafe = false): string {
 	const native = buffer as Uint8Array & { toBase64?(options?: { alphabet: 'base64' | 'base64url'; omitPadding: boolean; }): string; };
 	if (typeof native.toBase64 === 'function') {
 		return padded && !urlSafe ? native.toBase64() : native.toBase64({ alphabet: urlSafe ? 'base64url' : 'base64', omitPadding: !padded });
+	}
+	if (padded && !urlSafe && nodeBuffer) {
+		return nodeBuffer.from(buffer.buffer, buffer.byteOffset, buffer.byteLength).toString('base64');
 	}
 	const alphabet = urlSafe ? 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_' : 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 	const parts: string[] = [];
