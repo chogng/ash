@@ -10,5 +10,4 @@ export enum CanvasEditorMode {
 	Draw = 'draw',
 	Design = 'design',
 	Motion = 'motion',
-	Code = 'code',
 }

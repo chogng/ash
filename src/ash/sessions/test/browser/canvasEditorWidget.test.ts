@@ -96,6 +96,17 @@ browser.window.HTMLElement.prototype.scrollTo = function (left: number | ScrollT
 	this.scrollLeft = typeof left === 'number' ? left : left.left ?? this.scrollLeft;
 	this.scrollTop = typeof left === 'number' ? top ?? this.scrollTop : left.top ?? this.scrollTop;
 };
+// jsdom has no layout. Model painted boxes for focus restoration without exposing hidden or detached nodes.
+Object.defineProperty(browser.window.Element.prototype, 'getClientRects', {
+	configurable: true,
+	value(this: Element): readonly DOMRect[] {
+		if (!this.isConnected || this.closest('[hidden]')) return [];
+		for (let element: Element | null = this; element; element = element.parentElement) {
+			if (browser.window.getComputedStyle(element).display === 'none') return [];
+		}
+		return [{ x: 0, y: 0, width: 100, height: 20, top: 0, right: 100, bottom: 20, left: 0, toJSON() { return this; } } as DOMRect];
+	},
+});
 for (const [name, value] of Object.entries({
 	window: browser.window,
 	document: browser.window.document,
@@ -831,13 +842,36 @@ async function clickAction(view: { readonly domNode: HTMLElement; }, name: strin
 	for (let index = 0; index < 20; index++) { await Promise.resolve(); }
 }
 
-async function exportFromProperties(view: { readonly domNode: HTMLElement; }, value: string): Promise<void> {
+function selectBoxOptions(trigger: HTMLElement): HTMLElement[] {
+	assert.equal(trigger.getAttribute('role'), 'combobox', `Expected combobox trigger, got ${trigger.tagName}`);
+	trigger.focus();
+	trigger.click();
+	const listId = trigger.getAttribute('aria-controls');
+	const listbox = listId ? trigger.ownerDocument.getElementById(listId) : undefined;
+	return listbox ? [...listbox.querySelectorAll<HTMLElement>('[role="option"]')] : [];
+}
+
+function readSelectBoxLabels(trigger: HTMLElement): string[] {
+	const options = selectBoxOptions(trigger);
+	const labels = options.map(option => option.textContent ?? '');
+	if (trigger.getAttribute('aria-expanded') === 'true') trigger.click();
+	return labels;
+}
+
+function chooseSelectBox(trigger: HTMLElement, choice: string | number): void {
+	const options = selectBoxOptions(trigger);
+	const option = typeof choice === 'number' ? options[choice] : options.find(item => item.textContent === choice);
+	assert.ok(option, `Missing select option ${String(choice)} in [${options.map(item => item.textContent).join(', ')}]`);
+	option.click();
+}
+
+async function exportFromProperties(view: { readonly domNode: HTMLElement; }, label: string): Promise<void> {
 	const section = getCanvasEditor(view.domNode)!.properties.getExportSection();
-	const format = section.querySelector('select')!;
-	format.value = value;
-	format.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
-	assert.equal(format.value, value);
-	assert.equal(section.querySelector('button')!.disabled, false);
+	const format = section.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="Export format"]')!;
+	chooseSelectBox(format, label);
+	assert.equal(format.textContent, label);
+	const exportButton = [...section.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Export')!;
+	assert.equal(exportButton.disabled, false);
 	await clickAction({ domNode: section }, 'Export');
 }
 
@@ -985,7 +1019,7 @@ test('Design edits text and path nodes, groups a selection, and exports safe SVG
 	outgoing.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
 	assert.match(view.domNode.querySelector('path[data-shape-id]')!.getAttribute('d')!, /C 188 10/u);
 	await clickCanvasMenu(view, 'Add node');
-	assert.equal(view.propertiesDomNode.querySelector<HTMLSelectElement>('select[aria-label="Path node"]')!.options.length, 3);
+	assert.equal(readSelectBoxLabels(view.propertiesDomNode.querySelector<HTMLElement>('[role="combobox"][aria-label="Path node"]')!).length, 3);
 	await clickCanvasMenu(view, 'Remove node');
 	const closed = view.propertiesDomNode.querySelector<HTMLInputElement>('input[aria-label="Closed path"]')!;
 	closed.click();
@@ -1000,7 +1034,7 @@ test('Design edits text and path nodes, groups a selection, and exports safe SVG
 	await getCanvasEditor(view.domNode)!.saveDocument();
 	const saved = fileContent;
 	pressCanvas(view, 'ArrowRight');
-	await exportFromProperties(view, 'svg');
+	await exportFromProperties(view, 'SVG');
 	const exported = fileContent;
 	assert.equal(view.domNode.classList.contains('dirty'), true);
 	const svg = new browser.window.DOMParser().parseFromString(exported, 'image/svg+xml');
@@ -1073,11 +1107,9 @@ test('Design properties switch between Page, object and multiple selection while
 	editor.selectShapes([]);
 	assert.equal(heading(), 'Page');
 	const beforeExport = editor.workingCopy.model.value;
-	for (const format of ['svg', 'html']) {
-		await exportFromProperties(view, format);
-		assert.match(writes.at(-1)!.content, format === 'svg' ? /^<svg/u : /^<!doctype html>/iu);
-		assert.equal(editor.workingCopy.model.value, beforeExport);
-	}
+	await exportFromProperties(view, 'SVG');
+	assert.match(writes.at(-1)!.content, /^<svg/u);
+	assert.equal(editor.workingCopy.model.value, beforeExport);
 });
 
 test('Chinese Design actions and new property labels are localized', async () => {
@@ -1307,9 +1339,11 @@ test('Registered Design tools and modes act on the originating editor and preser
 	await clickAction(first, 'Pen (P)');
 	await clickAction(first, 'Ellipse');
 	assert.equal(first.domNode.querySelector('button[aria-label="Ellipse"]')!.getAttribute('aria-pressed'), 'true');
-	await commandService.executeCommand('sessions.design.mode.code', editor);
-	assert.deepEqual([first.domNode.classList.contains('code-mode'), second.domNode.classList.contains('code-mode')], [true, false]);
-	assert.ok(first.domNode.querySelector('button[aria-label="Shape tools"]')!.hasAttribute('disabled'));
+	await commandService.executeCommand('sessions.design.mode.draw', editor);
+	assert.deepEqual(
+		[first, second].map(view => view.domNode.querySelector('button[aria-label="Draw"]')!.getAttribute('aria-pressed')),
+		['true', 'false'],
+	);
 	await clickAction(first, 'Design');
 	const trigger = first.domNode.querySelector<HTMLButtonElement>('button[aria-label="Shape tools"]')!;
 	trigger.click();
@@ -1321,11 +1355,10 @@ test('Registered Design tools and modes act on the originating editor and preser
 	assert.ok(second.domNode.querySelector('button[aria-label="Rectangle"]'));
 });
 
-test('Motion keyframes round trip, scrub without editing, undo and export runnable code with design identities', async () => {
+test('Motion keyframes round trip, scrub without editing and undo with design identities', async () => {
 	using view = createView();
 	view.layout({ width: 400, height: 300 });
 	pressCanvas(view, 'r');
-	const id = view.domNode.querySelector<SVGGraphicsElement>('[data-shape-id]')!.dataset.shapeId;
 	await clickAction(view, 'Motion');
 	await clickAction(view, 'Add keyframe');
 	const x = view.domNode.querySelector<HTMLInputElement>('input[aria-label="Keyframe X"]')!;
@@ -1346,20 +1379,11 @@ test('Motion keyframes round trip, scrub without editing, undo and export runnab
 	assert.equal((await readSaved(saved)).shapes[0].motion!.keyframes.length, 3);
 	timeline.value = '750'; timeline.dispatchEvent(new browser.window.Event('input', { bubbles: true }));
 	assert.equal(view.domNode.classList.contains('dirty'), false);
-	await clickAction(view, 'Code');
-	const preview = view.domNode.querySelector<HTMLTextAreaElement>('textarea[aria-label="Generated code"]')!;
-	assert.equal(preview.readOnly, true);
-	assert.equal(preview.disabled, false);
-	const source = preview.value;
-	assert.match(source, /@keyframes[\s\S]*opacity: 0\.5/u);
-	const html = new browser.window.DOMParser().parseFromString(source, 'text/html');
-	assert.equal(html.querySelector('[data-design-id]')!.getAttribute('data-design-id'), id);
-	assert.deepEqual(JSON.parse(html.querySelector('#ash-design-document')!.textContent!), JSON.parse(serializeCanvasDocument(await readSaved(saved))));
-	assert.equal(html.querySelectorAll('script:not([type="application/json"])').length, 0);
-	assert.equal(view.domNode.querySelector('.ash-design-code-actions')!.textContent, 'Preview HTML');
-	await exportFromProperties(view, 'html');
-	assert.equal(fileContent, source);
+	await exportFromProperties(view, 'SVG');
+	assert.match(fileContent, /^<svg\b[\s\S]*<rect\b/u);
 	assert.equal(view.domNode.classList.contains('dirty'), false);
+	const { exportCanvasSvg } = await import('../../contrib/canvas/browser/export/canvasSvgExport.js');
+	assert.match(exportCanvasSvg(getCanvasEditor(view.domNode)!.workingCopy.model.value, new Map(), 0, undefined, true), /@keyframes[\s\S]*opacity: 0\.5/u);
 	fileContent = saved;
 	await clickAction(view, 'Design');
 	await clickCanvasBackgroundMenu(view, 'Open design');
@@ -1372,7 +1396,7 @@ test('Motion keyframes round trip, scrub without editing, undo and export runnab
 	assert.equal(view.domNode.querySelector<HTMLSelectElement>('select[aria-label="Keyframe"]')!.options.length, 3);
 });
 
-test('Code contribution escapes user text and Chinese tool, mode and timeline names are translated', async () => {
+test('Chinese tool, mode and timeline names are translated', async () => {
 	const { productLanguagePackCatalogs } = await import('../../../workbench/services/localization/common/localizationCatalogs.js');
 	const { formatNlsMessage, setNlsResolver, resetNlsResolver } = await import('../../../nls.js');
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
@@ -1388,12 +1412,6 @@ test('Code contribution escapes user text and Chinese tool, mode and timeline na
 		await clickAction(view, '动效');
 		await clickAction(view, '添加关键帧');
 		assert.ok(view.domNode.querySelector('input[aria-label="关键帧透明度"]'));
-		await clickAction(view, '代码');
-		const source = view.domNode.querySelector<HTMLTextAreaElement>('textarea[aria-label="生成的代码"]')!.value;
-		const html = new browser.window.DOMParser().parseFromString(source, 'text/html');
-		assert.equal(html.querySelectorAll('script').length, 1);
-		assert.deepEqual(parseCanvasDocument(html.querySelector('script')!.textContent!).shapes.map(shape => shape.kind === 'text' ? shape.text : undefined), [text.value]);
-		assert.match(getCanvasEditor(view.domNode)!.getAccessibleContent(), /doctype html/u);
 	} finally { resetNlsResolver(); }
 });
 
@@ -1432,6 +1450,8 @@ test('Design shutdown automatically saves hidden documents without asking to sav
 	child.registerInstance(ICanvasEditorService, canvasEditors);
 	using page = child.createInstance(CanvasWorkspace, copies.getDocument(CanvasWorkspaceId.Design));
 	const host = browser.window.document.createElement('section');
+	browser.window.document.body.append(host);
+	using cleanupHost = toDisposable(() => host.remove());
 	browser.window.document.body.append(host);
 	using hostCleanup = toDisposable(() => host.remove());
 	page.create(host);
@@ -1476,7 +1496,7 @@ test('Design panel labels and empty states follow Chinese localization', async (
 		assert.ok(view.propertiesDomNode.querySelector('input[aria-label="页面背景不透明度（%）"]'));
 		assert.ok(view.propertiesDomNode.querySelector('input[aria-label="描边不透明度（%）"]'));
 		assert.ok(view.propertiesDomNode.querySelector('input[aria-label="阴影不透明度（%）"]'));
-		assert.ok(view.propertiesDomNode.querySelector('select[aria-label="导出格式"]'));
+		assert.ok(view.propertiesDomNode.querySelector('[role="combobox"][aria-label="导出格式"]'));
 		assert.match(view.propertiesDomNode.textContent!, /网格 · 12 像素/u);
 	} finally { resetNlsResolver(); }
 });
@@ -1489,6 +1509,8 @@ test('Registered properties panes only borrow their own active canvas and releas
 	child.registerInstance(ICanvasEditorService, editors);
 	const host = browser.window.document.createElement('section');
 	browser.window.document.body.append(host);
+	using cleanupHost = toDisposable(() => host.remove());
+	browser.window.document.body.append(host);
 	using cleanup = toDisposable(() => host.remove());
 	using design = createPropertiesPane(child, host, 'design');
 	using slides = createPropertiesPane(child, host, 'slides');
@@ -1499,10 +1521,9 @@ test('Registered properties panes only borrow their own active canvas and releas
 	second.create(host);
 	first.setVisible(true);
 	const firstControls = editors.activeEditor.get()!.properties.domNode;
-	const format = firstControls.querySelector<HTMLSelectElement>('[aria-label="Export format"]')!;
-	assert.deepEqual(Array.from(format.options, option => option.value), ['pptx', 'pdf', 'png', 'ash']);
-	assert.equal(first.domNode.querySelector('.ash-design-code-widget'), null);
-	editors.activeEditor.get()!.setMode(CanvasEditorMode.Code);
+	const format = firstControls.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="Export format"]')!;
+	assert.deepEqual(readSelectBoxLabels(format), ['PPTX', 'PDF', 'PNG', 'Ash source file (.ash)']);
+	editors.activeEditor.get()!.setMode(CanvasEditorMode.Draw);
 	assert.equal(editors.activeEditor.get()!.currentMode, CanvasEditorMode.Design);
 	assert.doesNotMatch(slides.getPropertiesHelp(), /Vector editing|Publish library/u);
 	assert.equal(slides.element.contains(firstControls), true);
@@ -1510,23 +1531,67 @@ test('Registered properties panes only borrow their own active canvas and releas
 	second.setVisible(true);
 	assert.equal(host.contains(firstControls), false);
 	assert.equal(slides.element.contains(editors.activeEditor.get()!.properties.domNode), true);
-	assert.equal(slides.element.querySelector<HTMLSelectElement>('[aria-label="Export format"]')!.value, 'pptx');
+	assert.equal(slides.element.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="Export format"]')!.textContent, 'PPTX');
 	slides.setVisible(false);
 	assert.equal(host.contains(editors.activeEditor.get()!.properties.domNode), false);
 	first.setVisible(true);
 	assert.equal(host.contains(firstControls), false);
 	slides.setVisible(true);
 	assert.equal(slides.element.contains(firstControls), true);
-	assert.equal(slides.element.querySelector('[aria-label="Export format"]'), format);
-	assert.equal(format.value, 'pptx');
+	assert.equal(slides.element.querySelector('[role="combobox"][aria-label="Export format"]'), format);
+	assert.equal(format.textContent, 'PPTX');
 	assert.equal(slides.element.querySelectorAll('.ash-design-page-properties').length, 1);
 	assert.equal(slides.element.querySelectorAll('.ash-design-resources, .ash-interaction-properties, .ash-design-guide-row').length, 0);
+});
+
+test('Canvas editor owns the grid capability and exposes the grid switch only for modes that opt in', () => {
+	using child = services.createChild();
+	using copies = registerCanvasWorkingCopies(child);
+	using editors = child.createInstance(CanvasEditorService);
+	child.registerInstance(ICanvasEditorService, editors);
+	const host = browser.window.document.createElement('section');
+	browser.window.document.body.append(host);
+	using cleanupHost = toDisposable(() => host.remove());
+	browser.window.document.body.append(host);
+	using cleanup = toDisposable(() => host.remove());
+
+	using designPane = createPropertiesPane(child, host, 'design');
+	using designWorkspace = child.createInstance(CanvasWorkspace, copies.createArtifactDocument('design', []));
+	designWorkspace.create(host);
+	designWorkspace.setVisible(true);
+	const design = editors.activeEditor.get()!;
+	assert.equal(design.hasGrid, true);
+	assert.equal(design.gridSize, 12);
+	assert.equal(design.showGrid, true);
+	assert.equal(design.canvasDomNode.classList.contains('show-grid'), true);
+	const gridSwitch = designPane.element.querySelector<HTMLInputElement>('.ash-design-guide-row input[role="switch"]')!;
+	assert.ok(gridSwitch);
+	assert.equal(gridSwitch.checked, true);
+	gridSwitch.click();
+	assert.equal(design.showGrid, false);
+	assert.equal(design.canvasDomNode.classList.contains('show-grid'), false);
+	gridSwitch.click();
+	assert.equal(design.showGrid, true);
+	assert.equal(design.canvasDomNode.classList.contains('show-grid'), true);
+
+	for (const kind of ['whiteboard', 'slides'] as const) {
+		using workspace = child.createInstance(CanvasWorkspace, copies.createArtifactDocument(kind, kind === 'slides' ? createSlides() : []));
+		workspace.create(host);
+		workspace.setVisible(true);
+		const editor = editors.activeEditor.get()!;
+		assert.equal(editor.hasGrid, false, kind);
+		assert.equal(editor.showGrid, false, kind);
+		assert.equal(editor.canvasDomNode.classList.contains('show-grid'), false, kind);
+		assert.equal(editor.properties.layoutGuide, undefined, kind);
+	}
 });
 
 test('Motion shares edits, isolates playheads and inserts assets into the displayed scene', async () => {
 	using child = services.createChild();
 	using copies = registerCanvasWorkingCopies(child);
 	const host = browser.window.document.createElement('section');
+	browser.window.document.body.append(host);
+	using cleanupHost = toDisposable(() => host.remove());
 	const { createMotionTemplate, motionTemplates } = await import('../../contrib/motion/common/motionTemplates.js');
 	const film = () => copies.createArtifactDocument('motion', createMotionTemplate({ template: motionTemplates()[4], seconds: 5, ratio: '16:9' }));
 	const doc = film();
@@ -1590,6 +1655,8 @@ test('Motion renders independently of CanvasEditor, follows reduced motion and u
 	using child = services.createChild();
 	using copies = registerCanvasWorkingCopies(child);
 	const host = browser.window.document.createElement('section');
+	browser.window.document.body.append(host);
+	using cleanupHost = toDisposable(() => host.remove());
 	using preferences = new WorkbenchConfigurationService();
 	using accessibility = new AccessibilityService({ root: host, configurationService: preferences, contextKeyService: contextKeys });
 	child.registerInstance(IAccessibilityService, accessibility);
@@ -1631,7 +1698,7 @@ test('Motion renders independently of CanvasEditor, follows reduced motion and u
 	assert.equal(paneContainer.querySelector('.ash-sessions-design-view'), null);
 	const { createMotionTemplate, motionTemplates } = await import('../../contrib/motion/common/motionTemplates.js');
 	doc.model.applyEdit(createMotionTemplate({ template: motionTemplates()[4], seconds: 5, ratio: '16:9' }));
-	const options = [...properties.element.querySelectorAll<HTMLOptionElement>('select[aria-label="Export format"] option')].map(option => option.textContent);
+	const options = readSelectBoxLabels(properties.element.querySelector<HTMLElement>('[role="combobox"][aria-label="Export format"]')!);
 	assert.ok(options.includes('Export MP4'));
 	assert.ok(options.includes('Export current frame as PNG'));
 	assert.match(properties.getPropertiesHelp(), /export format/u);
@@ -1646,6 +1713,8 @@ test('Design page instances share the window document and retain independent edi
 	using firstPage = child.createInstance(CanvasWorkspace, copies.getDocument(CanvasWorkspaceId.Design));
 	using secondPage = child.createInstance(CanvasWorkspace, copies.getDocument(CanvasWorkspaceId.Design));
 	const host = browser.window.document.createElement('section');
+	browser.window.document.body.append(host);
+	using cleanupHost = toDisposable(() => host.remove());
 	browser.window.document.body.append(host);
 	using hostCleanup = toDisposable(() => host.remove());
 	firstPage.create(host);
@@ -1717,11 +1786,11 @@ test('Frame image properties, package media, backup recovery and SVG export keep
 	assert.deepEqual(recovered.readMedia(asset.versions[0]), bytes);
 	assert.deepEqual(recovered.model.value, beforeSave);
 	assert.equal(recovered.isDirty, true);
-	await exportFromProperties(view, 'svg');
+	await exportFromProperties(view, 'SVG');
 	assert.match(fileContent, /href="data:image\/png;base64,/u);
 	assert.equal(controller.isDirty, false);
 	editor.selectShape(image.id);
-	const blend = view.propertiesDomNode.querySelector<HTMLSelectElement>('[aria-label="Layer blend mode"]')!; blend.value = 'plus-darker'; blend.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
+	chooseSelectBox(view.propertiesDomNode.querySelector<HTMLElement>('[role="combobox"][aria-label="Layer blend mode"]')!, 'Plus darker');
 	const filterSource = view.domNode.querySelector('feImage')!.getAttribute('href')!;
 	assert.match(decodeURIComponent(filterSource.slice(filterSource.indexOf(',') + 1)), /href="data:image\/png;base64,/u);
 	controller.model.undo();
@@ -1785,11 +1854,6 @@ test('Frame rotation keeps keyboard movement in canvas directions and unclipped 
 	const overflowing = { ...frame, rotation: 0, children: [{ ...child, x: -50, y: -20 }] };
 	assert.match(exportCanvasSvg(documentFromShapes([overflowing])), /viewBox="50 180 150 120"/u);
 	assert.match(exportCanvasSvg(documentFromShapes([{ ...overflowing, clip: true }])), /viewBox="100 200 100 100"/u);
-	const { generateDesignCode } = await import('../../contrib/design/browser/designCodeGenerator.js');
-	const motion = { duration: 1000, loop: false, keyframes: [{ offset: 0, x: -50, y: -20, rotation: 0, opacity: 1 }, { offset: 1, x: 40, y: -20, rotation: 0, opacity: 1 }] };
-	const code = generateDesignCode(documentFromShapes([{ ...overflowing, children: [{ ...overflowing.children[0], motion }] }]));
-	assert.match(code, new RegExp(`@keyframes ash-design-object-${child.id}-motion`, 'u'));
-	assert.match(code, /overflow: visible/u);
 });
 
 test('Saving drains later edits and exporting retains the document identity and undo history', async () => {
@@ -2041,7 +2105,7 @@ class ArtifactFixture extends Disposable {
 	}
 }
 
-test('Whiteboard help keeps canvas shortcuts without Design file and code instructions', async () => {
+test('Whiteboard help keeps canvas shortcuts without Design file and motion instructions', async () => {
 	const { AccessibleViewRegistry } = await import('../../../platform/accessibility/browser/accessibleViewRegistry.js');
 	const help = AccessibleViewRegistry.getImplementations().find(entry => entry.name === 'sessionsDesignCanvasHelp')!;
 	using fixture = new ArtifactFixture();
@@ -2052,11 +2116,11 @@ test('Whiteboard help keeps canvas shortcuts without Design file and code instru
 	};
 	const design = content(CanvasWorkspaceId.Design);
 	assert.match(design, /Open design accepts a package/);
-	assert.match(design, /Code shows generated HTML/);
+	assert.match(design, /Motion opens an animation timeline/);
 	const board = content(CanvasWorkspaceId.Whiteboard);
 	assert.match(board, /Shift\+F10/);
 	assert.match(board, /Choose a shape, then click or drag on the board/);
-	assert.doesNotMatch(board, /Open design accepts a package|Code shows generated HTML/);
+	assert.doesNotMatch(board, /Open design accepts a package|Motion opens an animation timeline/);
 });
 
 test('Whiteboard offers object links only on images and publishes the same destination as Slides', async () => {
@@ -2269,7 +2333,7 @@ test('Layout, history and toolbar actions reject stale selections and hidden can
 	fixture.showHome();
 	const mode = editor.currentMode, tool = editor.currentTool;
 	await fixture.runCommand('sessions.design.tool.rectangle', editor);
-	await fixture.runCommand('sessions.design.mode.code', { canvasEditor: editor });
+	await fixture.runCommand('sessions.design.mode.draw', { canvasEditor: editor });
 	assert.equal(editor.currentTool, tool);
 	assert.equal(editor.currentMode, mode);
 });
@@ -2945,31 +3009,11 @@ test('Design leaves the canvas available for other tools and hides the empty vie
 	assert.equal(editor.domNode.querySelector<HTMLElement>('.ash-design-start')?.hidden, false);
 });
 
-test('Design owns HTML preview and retires the independent Make entry', () => {
+test('Design retires the independent Make entry and omits Code mode', () => {
 	using fixture = new ArtifactFixture();
 	fixture.openMode(CanvasWorkspaceId.Design);
-	const preview = fixture.page.domNode.querySelector<HTMLIFrameElement>('.ash-design-html-preview')!;
-	const picker = fixture.page.domNode.querySelector<HTMLElement>('.ash-design-start')!;
-	assert.equal(preview.hidden, true);
-	fixture.click('Code');
-	fixture.click('Preview HTML');
-	assert.equal(preview.hidden, false);
-	assert.equal(picker.hidden, true);
-	assert.match(preview.srcdoc, /doctype html/iu);
-	const html = new browser.window.DOMParser().parseFromString(preview.srcdoc, 'text/html');
-	assert.match(html.querySelector('style')!.textContent, /^\.ash-design-scene \{ position: relative;/mu);
-	assert.match(html.querySelector('style')!.textContent, /^\.ash-design-object \{ position: absolute;/mu);
-	fixture.page.setVisible(false);
-	assert.equal(preview.srcdoc, '');
-	fixture.page.setVisible(true);
-	assert.match(preview.srcdoc, /doctype html/iu);
-	fixture.click('Preview HTML');
-	assert.equal(preview.hidden, true);
-	assert.equal(picker.hidden, true);
-	fixture.click('Design');
-	assert.equal(picker.hidden, false);
-	assert.equal(preview.srcdoc, '');
 	assert.equal(CommandsRegistry.hasCommand('sessions.artifacts.open.make'), false);
+	assert.equal(CommandsRegistry.hasCommand('sessions.design.mode.code'), false);
 });
 
 test('Artifacts opens a published file independently of the original chat', async () => {
@@ -3661,14 +3705,13 @@ test('Design layout properties edit nested geometry, rename layers and save the 
 	pressCanvas(view, 'A', { shiftKey: true });
 	const editor = getCanvasEditor(view.domNode)!;
 	const input = (label: string): HTMLInputElement => view.propertiesDomNode.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
-	const select = (label: string, value: string): void => {
-		const control = view.propertiesDomNode.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
-		control.value = value; control.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
+	const select = (label: string, choice: string): void => {
+		chooseSelectBox(view.propertiesDomNode.querySelector<HTMLElement>(`[role="combobox"][aria-label="${label}"]`)!, choice);
 	};
 	input('Layer name').value = 'Navigation';
 	input('Layer name').dispatchEvent(new browser.window.Event('change', { bubbles: true }));
 	assert.match(view.layersDomNode.textContent!, /Navigation/u);
-	select('Layout flow', 'vertical');
+	select('Layout flow', 'Vertical');
 	input('Gap').value = '24';
 	input('Gap').dispatchEvent(new browser.window.Event('change', { bubbles: true }));
 	const frame = model.value.shapes[0];
@@ -3677,7 +3720,7 @@ test('Design layout properties edit nested geometry, rename layers and save the 
 	assert.deepEqual([frame.width, frame.height, frame.children[1].y], [144, 208, 116]);
 	assert.match(editor.getAccessibleContent(), /Navigation[\s\S]*Vertical auto layout; gap 24/u);
 	editor.selectShape(frame.children[0].id);
-	select('Width sizing', 'fill');
+	select('Width sizing', 'Fill container');
 	assert.equal(input('X').disabled, true, 'auto layout owns child position');
 	const filled = model.value.shapes[0] as typeof frame;
 	assert.equal(filled.autoLayout!.width, 'fixed');
@@ -3685,10 +3728,6 @@ test('Design layout properties edit nested geometry, rename layers and save the 
 	editor.selectShape(frame.id);
 	input('Width').value = '300'; input('Width').dispatchEvent(new browser.window.Event('change', { bubbles: true }));
 	assert.equal((model.value.shapes[0] as typeof frame).children[0].width, 276);
-	const { generateDesignCode } = await import('../../contrib/design/browser/designCodeGenerator.js');
-	const html = generateDesignCode(model.value);
-	assert.match(html, /display: flex; flex-direction: column;[^{]*row-gap: 24px/u);
-	assert.match(html, /width: auto; align-self: stretch/u);
 	await view.editor.workingCopy.saveDocument();
 	assert.deepEqual(await readSaved(), model.value);
 	assert.equal(view.editor.workingCopy.isDirty, false);
@@ -3696,10 +3735,10 @@ test('Design layout properties edit nested geometry, rename layers and save the 
 	assert.equal((model.value.shapes[0] as typeof frame).children[0].width, 120);
 	editor.redo();
 	assert.equal(view.editor.workingCopy.isDirty, false);
-	select('Layout flow', 'none');
+	select('Layout flow', 'Free layout');
 	assert.equal((model.value.shapes[0] as typeof frame).autoLayout, undefined);
 	editor.selectShape(frame.children[0].id);
-	select('Horizontal constraint', 'end');
+	select('Horizontal constraint', 'Right');
 	editor.selectShape(frame.id);
 	input('Width').value = '400'; input('Width').dispatchEvent(new browser.window.Event('change', { bubbles: true }));
 	assert.equal((model.value.shapes[0] as typeof frame).children[0].x, 112);
@@ -3827,10 +3866,10 @@ test('Chinese Design layout controls and accessibility help describe the editing
 		using view = createView();
 		pressCanvas(view, 'r'); pressCanvas(view, 'A', { shiftKey: true });
 		assert.ok(view.propertiesDomNode.querySelector('input[aria-label="图层名称"]'));
-		assert.ok(view.propertiesDomNode.querySelector('select[aria-label="布局方向"]'));
+		assert.ok(view.propertiesDomNode.querySelector('[role="combobox"][aria-label="布局方向"]'));
 		assert.ok(view.propertiesDomNode.querySelector('input[aria-label="间距"]'));
 		assert.match(view.propertiesDomNode.textContent!, /适应内容/u);
-		assert.ok(view.propertiesDomNode.querySelector('select[aria-label="自动换行"]'));
+		assert.ok(view.propertiesDomNode.querySelector('[role="combobox"][aria-label="自动换行"]'));
 		assert.ok(view.propertiesDomNode.querySelector('input[aria-label="最小宽度"]'));
 		assert.ok(view.propertiesDomNode.querySelector('input[aria-label="列数"]'));
 		assert.match(chinese.bundles.ash['sessions.design.responsiveLayoutHelp'], /跨越单元格[\s\S]*尺寸限制/u);
@@ -3846,18 +3885,14 @@ test('Automatic tracks and manual placement skip hidden and absolutely positione
 	pressCanvas(view, 'A', { shiftKey: true });
 	const editor = getCanvasEditor(view.domNode)!;
 	const frame = () => editor.workingCopy.model.value.shapes[0] as Extract<CanvasShape, { kind: 'frame'; }>;
-	const field = (label: string) => view.propertiesDomNode.querySelector<HTMLSelectElement>('select[aria-label="' + label + '"]')!;
-	const select = (label: string, value: string) => {
-		const input = field(label);
-		input.value = value;
-		input.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
-	};
-	select('Layout flow', 'grid');
+	const field = (label: string) => view.propertiesDomNode.querySelector<HTMLElement>('[role="combobox"][aria-label="' + label + '"]')!;
+	const select = (label: string, choice: string) => chooseSelectBox(field(label), choice);
+	select('Layout flow', 'Grid');
 	const [hidden, overlay, ...visible] = frame().children;
 	editor.commands.updateShape({ ...frame(), children: [{ ...hidden, visible: false }, { ...overlay, layoutPositioning: 'absolute' }, ...visible] });
-	assert.equal(field('Row track').options.length, 1);
+	assert.equal(readSelectBoxLabels(field('Row track')).length, 1);
 	const positions = frame().children.slice(2).map(child => [child.x, child.y]);
-	select('Cell positioning', 'manual');
+	select('Cell positioning', 'Manual');
 	assert.deepEqual(frame().children.slice(0, 2).map(child => child.gridCell), [undefined, undefined]);
 	assert.deepEqual(frame().children.slice(2).map(child => child.gridCell), [{ column: 1, row: 1 }, { column: 2, row: 1 }]);
 	assert.deepEqual(frame().children.slice(2).map(child => [child.x, child.y]), positions);
@@ -3872,8 +3907,8 @@ test('Design grid, wrapping and size limits edit one undoable document and rejec
 	const frame = (): Extract<CanvasShape, { kind: 'frame'; }> => model.value.shapes[0] as Extract<CanvasShape, { kind: 'frame'; }>;
 	const input = (name: string): HTMLInputElement => view.propertiesDomNode.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!;
 	const number = (name: string, value: string): void => { const field = input(name); field.value = value; field.dispatchEvent(new browser.window.Event('change', { bubbles: true })); };
-	const select = (name: string, value: string): void => { const field = view.propertiesDomNode.querySelector<HTMLSelectElement>(`select[aria-label="${name}"]`)!; field.value = value; field.dispatchEvent(new browser.window.Event('change', { bubbles: true })); };
-	select('Wrap', 'wrap'); number('Width', '300'); number('Line gap', '16');
+	const select = (name: string, choice: string): void => { chooseSelectBox(view.propertiesDomNode.querySelector<HTMLElement>(`[role="combobox"][aria-label="${name}"]`)!, choice); };
+	select('Wrap', 'Wrap'); number('Width', '300'); number('Line gap', '16');
 	assert.deepEqual(frame().children.map(child => [child.x, child.y]), [[12, 12], [144, 12], [12, 108]]);
 	assert.equal(frame().height, 200);
 	number('Max width', '280');
@@ -3883,21 +3918,21 @@ test('Design grid, wrapping and size limits edit one undoable document and rejec
 	assert.equal(frame().sizeLimits?.minWidth, undefined);
 	number('Min width', '200'); number('Max width', '');
 	assert.deepEqual(frame().sizeLimits, { minWidth: 200 });
-	select('Layout flow', 'grid');
+	select('Layout flow', 'Grid');
 	assert.equal(frame().autoLayout?.wrap, false);
 	assert.equal(frame().autoLayout?.grid?.columns.length, 2);
 	number('Columns', '3'); number('Rows', '2');
-	select('Column track', '1'); select('Column sizing', 'fixed'); number('Column pixels / fraction', '50');
+	select('Column track', '2'); select('Column sizing', 'Fixed'); number('Column pixels / fraction', '50');
 	assert.deepEqual(frame().autoLayout?.grid?.columns[1], { sizing: 'fixed', value: 50 });
 	number('Rows', '');
 	assert.equal(frame().autoLayout?.grid?.autoRows, true);
-	select('Cell positioning', 'manual');
+	select('Cell positioning', 'Manual');
 	const child = frame().children[0];
 	editor.selectShape(child.id);
 	number('Column span', '2'); number('Row', '2');
 	assert.equal(frame().children[0].sizing?.width, 'fill');
 	assert.deepEqual(frame().children[0].gridCell, { column: 1, row: 2, columnSpan: 2 });
-	select('Horizontal cell alignment', 'end');
+	select('Horizontal cell alignment', 'End');
 	number('Max width', '80');
 	assert.equal(frame().children[0].width, 80);
 	assert.match(editor.getAccessibleContent(), /Grid auto layout[\s\S]*Column span 2[\s\S]*Width limits: None to 80/u);
@@ -3910,10 +3945,6 @@ test('Design grid, wrapping and size limits edit one undoable document and rejec
 	assert.equal(frame().children[0].sizeLimits?.maxWidth, 80);
 	await view.editor.workingCopy.saveDocument();
 	assert.deepEqual(await readSaved(), model.value);
-	const { generateDesignCode } = await import('../../contrib/design/browser/designCodeGenerator.js');
-	assert.match(generateDesignCode(model.value), /display: grid; grid-template-columns:[^;]+50px/u);
-	assert.match(generateDesignCode(model.value), /grid-column: 1 \/ span 2; grid-row: 2 \/ span 1/u);
-	assert.match(generateDesignCode(model.value), /max-width: 80px/u);
 	editor.selectShape(frame().id);
 	assert.equal(input('Column pixels / fraction').value, '1', 'returning to the frame resets the track picker and its value together');
 	number('Columns', '1'); number('Rows', '1');
@@ -3943,8 +3974,7 @@ test('Design component controls create variants, preserve text overrides, reset,
 	content.value = 'Custom instance'; content.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
 	assert.equal(view.propertiesDomNode.querySelector<HTMLInputElement>('input[aria-label="X"]')!.disabled, true);
 	editor.selectShape(instance.id);
-	const choice = view.propertiesDomNode.querySelector<HTMLSelectElement>('select[aria-label="Variant: State"]')!;
-	choice.value = 'Variant 1'; choice.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
+	chooseSelectBox(view.propertiesDomNode.querySelector<HTMLElement>('[role="combobox"][aria-label="Variant: State"]')!, 'Variant 1');
 	assert.match(editor.getAccessibleContent(), /Instance of[\s\S]*Custom instance/u);
 	button('Reset all overrides'); assert.doesNotMatch(editor.getAccessibleContent(), /Custom instance/u);
 	editor.undo(); assert.match(editor.getAccessibleContent(), /Custom instance/u);
@@ -3969,7 +3999,7 @@ test('Chinese component labels, variants and accessibility instructions use the 
 		[...view.propertiesDomNode.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '添加变体')!.click();
 		assert.ok(view.propertiesDomNode.querySelector('input[aria-label="属性名称：状态"]'));
 		[...view.propertiesDomNode.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '创建实例')!.click();
-		assert.ok(view.propertiesDomNode.querySelector('select[aria-label="变体：状态"]'));
+		assert.ok(view.propertiesDomNode.querySelector('[role="combobox"][aria-label="变体：状态"]'));
 		assert.ok([...view.propertiesDomNode.querySelectorAll('button')].find(button => button.textContent === '重置全部覆盖'));
 		assert.match(getCanvasEditor(view.domNode)!.getAccessibleContent(), /主组件[\s\S]*的实例/u);
 		assert.match(chinese.bundles.ash['sessions.design.componentsHelp'], /嵌套实例[\s\S]*撤销/u);
@@ -3980,19 +4010,24 @@ test('Design resource controls bind modes, reject invalid values, create styles 
 	using view = createView(); const editor = getCanvasEditor(view.domNode)!; const model = editor.workingCopy.model;
 	pressCanvas(view, 'r'); const id = model.value.shapes[0].id;
 	const button = (name: string): HTMLButtonElement => [...view.propertiesDomNode.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === name)!;
-	const input = (key: string): HTMLInputElement => view.propertiesDomNode.querySelector<HTMLInputElement>(`[data-resource-control="${key}"]`)!;
-	const change = (key: string, value: string): void => { const field = input(key); field.focus(); field.value = value; field.dispatchEvent(new browser.window.Event('change', { bubbles: true })); };
+	const control = (key: string): HTMLElement => view.propertiesDomNode.querySelector<HTMLElement>(`[data-resource-control="${key}"]`)!;
+	const input = (key: string): HTMLInputElement => control(key) as HTMLInputElement;
+	const change = (key: string, value: string): void => {
+		const field = control(key);
+		if (field.getAttribute('role') === 'combobox') { chooseSelectBox(field, value); return; }
+		field.focus(); (field as HTMLInputElement).value = value; field.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
+	};
 	button('Create collection').click(); change('collectionName', 'Theme'); button('Add mode').click();
 	const collection = model.value.resources!.collections[0]; const light = collection.defaultMode; const dark = collection.modes[1].id;
 	change(`modeName:${dark}`, 'Dark'); button('Create variable').click(); change('variableName', 'Brand');
 	const variable = model.value.resources!.variables[0].id;
 	change(`value:${light}`, '#abcdef'); assert.equal(browser.window.document.activeElement?.getAttribute('data-resource-control'), `value:${light}`);
 	const version = model.version; change(`value:${light}`, 'bad color'); assert.equal(model.version, version); assert.ok(input(`value:${light}`).validationMessage);
-	change(`value:${light}`, '#abcdef'); change(`value:${dark}`, '#123456'); change('binding', variable);
-	assert.equal(model.value.shapes[0].fill, '#abcdef'); change(`mode:${collection.id}`, dark); assert.equal(model.value.shapes[0].fill, '#123456');
+	change(`value:${light}`, '#abcdef'); change(`value:${dark}`, '#123456'); change('binding', 'Brand');
+	assert.equal(model.value.shapes[0].fill, '#abcdef'); change(`mode:${collection.id}`, 'Dark'); assert.equal(model.value.shapes[0].fill, '#123456');
 	button('Create style from selection').click(); assert.equal(model.value.resources!.styles.length, 1); assert.equal(model.value.resources!.styles[0].bindings?.fill, variable);
-	assert.equal(input('binding').value, '@style');
-	change('binding', ''); assert.equal(model.value.shapes[0].fill, '#123456'); assert.equal(model.value.shapes[0].styleBindings?.fill, undefined); editor.undo();
+	assert.equal(control('binding').textContent, 'From style: Brand');
+	change('binding', 'Literal value'); assert.equal(model.value.shapes[0].fill, '#123456'); assert.equal(model.value.shapes[0].styleBindings?.fill, undefined); editor.undo();
 	assert.match(editor.getAccessibleContent(), /Brand/u);
 	await editor.workingCopy.saveDocument(); const saved = await readSaved(); assert.equal(saved.shapes[0].id, id); assert.equal(saved.shapes[0].styleBindings?.fill, saved.resources!.styles[0].id);
 	editor.undo(); assert.equal(model.value.resources!.styles.length, 0); editor.redo(); assert.equal(model.value.resources!.styles.length, 1);
@@ -4388,7 +4423,6 @@ test('Design text, effect and layout guide styles render safely and artwork expo
 	controller.model.applyEdit([{ id: generateUuid(), kind: 'frame', x: 0, y: 0, width: 200, height: 100, rotation: 0, fill: '#ffffff', clip: false, children: [label], layoutGuide: { size: 8, color: '#ff000040' } }]);
 	const text = view.domNode.querySelector<HTMLElement>('[data-artifact-canvas-text]')!; assert.equal(text.style.fontFamily, 'serif'); assert.equal(text.style.fontWeight, '700'); assert.equal((text.children[1] as HTMLElement).style.lineHeight, '30px'); assert.ok(view.domNode.querySelector('[data-layout-guide]'));
 	const { exportCanvasSvg } = await import('../../contrib/canvas/browser/export/canvasSvgExport.js'); const svg = exportCanvasSvg(controller.model.value); assert.ok(!svg.includes('data-layout-guide')); assert.match(svg, /drop-shadow/u); assert.match(svg, /letter-spacing: 2px/u);
-	const { generateDesignCode } = await import('../../contrib/design/browser/designCodeGenerator.js'); const code = generateDesignCode(controller.model.value); assert.match(code, /filter: drop-shadow\(0px 4px 4px #00000080\)/u);
 });
 
 test('Chinese Design resource controls and accessibility help use translated names', async () => {
@@ -4401,7 +4435,7 @@ test('Chinese Design resource controls and accessibility help use translated nam
 		assert.match(view.propertiesDomNode.textContent!, /设计资源/u); assert.match(view.propertiesDomNode.textContent!, /发布组件库/u);
 		const button = [...view.propertiesDomNode.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '创建集合')!; button.click();
 		assert.ok(view.propertiesDomNode.querySelector('input[aria-label="集合名称"]'));
-		assert.ok(view.propertiesDomNode.querySelector('select[aria-label="变量类型"]'));
+		assert.ok(view.propertiesDomNode.querySelector('[role="combobox"][aria-label="变量类型"]'));
 		assert.match(chinese.bundles.ash['sessions.design.resourcesHelp'], /接受更新.*保留实例覆盖/u);
 	} finally { resetNlsResolver(); }
 });
@@ -4503,9 +4537,13 @@ test('Editing interactions and transitions supports saving, undo and keyboard fo
 	controller.model.replace(documentFromShapes([home, detail])); editor.selectShape(home.id);
 	const root = view.propertiesDomNode.querySelector<HTMLDetailsElement>('.ash-interaction-properties')!; root.open = true;
 	const click = (name: string): void => { const button = [...root.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === name); assert.ok(button, name); button.click(); };
-	const change = (name: string, value: string): void => { const input = root.querySelector<HTMLInputElement | HTMLSelectElement>(`[aria-label="${name}"]`)!; input.focus(); input.value = value; input.dispatchEvent(new browser.window.Event('change', { bubbles: true })); };
+	const change = (name: string, value: string): void => {
+		const field = root.querySelector<HTMLElement>(`[aria-label="${name}"]`)!;
+		if (field.getAttribute('role') === 'combobox') { chooseSelectBox(field, value); return; }
+		field.focus(); (field as HTMLInputElement).value = value; field.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
+	};
 	click('Add interaction'); assert.equal(controller.model.value.shapes[0].flowStart, 'Flow 1');
-	change('Transition', 'smart'); change('Duration (ms)', '450'); change('Easing', 'easeInOut');
+	change('Transition', 'Smart animate'); change('Duration (ms)', '450'); change('Easing', 'Ease in and out');
 	assert.equal(browser.window.document.activeElement?.getAttribute('aria-label'), 'Easing');
 	assert.deepEqual(controller.model.value.shapes[0].interactions![0].actions[0].transition, { type: 'smart', duration: 450, easing: 'easeInOut', direction: 'left' });
 	editor.undo(); assert.equal(controller.model.value.shapes[0].interactions![0].actions[0].transition.easing, 'easeOut'); editor.redo();
@@ -4590,7 +4628,7 @@ test('Chinese interaction properties, triggers and accessible descriptions use t
 		assert.equal(root.querySelector('summary')!.textContent, '交互');
 		assert.ok([...root.querySelectorAll('button')].some(button => button.textContent === '播放预览'));
 		[...root.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '添加交互')!.click();
-		assert.ok(root.querySelector('select[aria-label="触发器"]')); assert.ok(root.querySelector('select[aria-label="过渡"]'));
+		assert.ok(root.querySelector('[role="combobox"][aria-label="触发器"]')); assert.ok(root.querySelector('[role="combobox"][aria-label="过渡"]'));
 		assert.match(view.editor.getAccessibleContent(), /点击／轻触时.*跳转至/u);
 		const play = view.domNode.querySelector<HTMLButtonElement>('[aria-label="在画布上播放“Home”"]');
 		assert.ok(play);
@@ -4631,7 +4669,7 @@ test('Change to authoring and preview preserve editable component instances', as
 	editor.selectShape(main.id);
 	const properties = view.propertiesDomNode.querySelector('.ash-interaction-properties')!;
 	[...properties.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Add interaction')!.click();
-	assert.equal(properties.querySelector<HTMLSelectElement>('[aria-label="Action"]')!.value, 'changeTo');
+	assert.equal(properties.querySelector<HTMLElement>('[role="combobox"][aria-label="Action"]')!.textContent, 'Change to');
 	const instanceId = commands.components.createInstance(main.id)!; const instance = model.value.shapes.find(shape => shape.id === instanceId)!;
 	const page = { ...home, id: generateUuid(), children: [instance] };
 	model.applyEdit([...model.value.shapes.filter(shape => shape.id !== instanceId), page]); editor.selectShape(page.id); const saved = serializeCanvasDocument(model.value);
@@ -4648,15 +4686,19 @@ test('The interaction editor supports expressions, branches and custom springs, 
 	const collection = commands.resources.addCollection('State'), variable = commands.resources.addVariable(collection, 'count', 'number');
 	editor.selectShape(home.id); const root = view.propertiesDomNode.querySelector<HTMLDetailsElement>('.ash-interaction-properties')!; root.open = true;
 	const control = (key: string) => { const node = root.querySelector<HTMLElement>(`[data-interaction-control="${key}"]`); assert.ok(node, key); return node; };
-	const change = (key: string, value: string): void => { const input = control(key) as HTMLInputElement; input.focus(); input.value = value; input.dispatchEvent(new browser.window.Event('change', { bubbles: true })); };
-	control('add').click(); change('actions.0.action', 'setVariable'); change('actions.0.value', 'count + 1');
+	const change = (key: string, value: string): void => {
+		const field = control(key);
+		if (field.getAttribute('role') === 'combobox') { chooseSelectBox(field, value); return; }
+		field.focus(); (field as HTMLInputElement).value = value; field.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
+	};
+	control('add').click(); change('actions.0.action', 'Set variable'); change('actions.0.value', 'count + 1');
 	assert.equal(model.value.shapes[0].interactions![0].actions[0].variableId, variable);
-	const version = model.version; change('actions.0.value', 'count + true'); assert.equal(model.version, version); assert.equal(control('actions.0.value').getAttribute('aria-invalid'), 'true'); assert.match(root.querySelector('[role="alert"]')!.textContent!, /expression/u);
-	change('actions.0.value', 'count + 1'); control('actions.add').click(); change('actions.1.action', 'conditional'); change('actions.1.branch.0.condition', 'count >= 1 and count < 4');
-	control('actions.1.branch.0.add').click(); change('actions.1.branch.0.0.action', 'navigate'); change('actions.1.branch.0.0.destination', detail.id); change('actions.1.branch.0.0.transition', 'smart'); change('actions.1.branch.0.0.easing', 'spring'); change('actions.1.branch.0.0.mass', '1.5'); change('actions.1.branch.0.0.damping', '9');
+	const version = model.version; change('actions.0.value', 'count + true'); assert.equal(model.version, version); assert.equal(control('actions.0.value').getAttribute('aria-invalid'), 'true'); assert.match(root.querySelector('[role="alert"]:not([hidden])')!.textContent!, /expression/u);
+	change('actions.0.value', 'count + 1'); control('actions.add').click(); change('actions.1.action', 'Conditional'); change('actions.1.branch.0.condition', 'count >= 1 and count < 4');
+	control('actions.1.branch.0.add').click(); change('actions.1.branch.0.0.action', 'Navigate to'); change('actions.1.branch.0.0.destination', 'Detail'); change('actions.1.branch.0.0.transition', 'Smart animate'); change('actions.1.branch.0.0.easing', 'Custom spring'); change('actions.1.branch.0.0.mass', '1.5'); change('actions.1.branch.0.0.damping', '9');
 	assert.equal(browser.window.document.activeElement, control('actions.1.branch.0.0.damping'));
 	assert.match(root.querySelector('.ash-interaction-spring')!.getAttribute('aria-label')!, /mass 1.5.*damping 9/u);
-	control('actions.1.branch.1.add').click(); change('actions.1.branch.1.0.action', 'navigate'); change('actions.1.branch.1.0.destination', dialog.id);
+	control('actions.1.branch.1.add').click(); change('actions.1.branch.1.0.action', 'Navigate to'); change('actions.1.branch.1.0.destination', 'Dialog');
 	control('actions.1.elseIf').click(); change('actions.1.branch.1.condition', 'count == 4');
 	assert.equal(model.value.shapes[0].interactions![0].actions[1].branches!.length, 3);
 	control('actions.1.branch.1.remove').click(); control('actions.1.up').click(); assert.equal(model.value.shapes[0].interactions![0].actions[0].action, 'conditional');
@@ -4702,9 +4744,13 @@ test('Chinese action chains, condition errors and spring parameters use localize
 		using view = createView(); const { home, detail } = interactionScreens(); view.editor.workingCopy.model.replace(documentFromShapes([home, detail])); view.editor.selectShape(home.id);
 		const root = view.propertiesDomNode.querySelector('.ash-interaction-properties')!;
 		const click = (text: string) => [...root.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === text)!.click();
-		const change = (label: string, value: string) => { const input = root.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!; input.value = value; input.dispatchEvent(new browser.window.Event('change', { bubbles: true })); };
-		click('添加交互'); change('过渡', 'smart'); change('缓动', 'spring'); assert.ok(root.querySelector('[aria-label="刚度"]')); assert.match(root.querySelector('.ash-interaction-spring')!.getAttribute('aria-label')!, /收敛时长/u);
-		change('操作', 'conditional'); change('条件', '2'); assert.match(root.querySelector('[role="alert"]')!.textContent!, /布尔值/u); assert.ok([...root.querySelectorAll('button')].some(button => button.textContent === '添加否则如果'));
+		const change = (label: string, value: string) => {
+			const field = root.querySelector<HTMLElement>(`[aria-label="${label}"]`)!;
+			if (field.getAttribute('role') === 'combobox') { chooseSelectBox(field, value); return; }
+			(field as HTMLInputElement).value = value; field.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
+		};
+		click('添加交互'); change('过渡', '智能动画'); change('缓动', '自定义弹簧'); assert.ok(root.querySelector('[aria-label="刚度"]')); assert.match(root.querySelector('.ash-interaction-spring')!.getAttribute('aria-label')!, /收敛时长/u);
+		change('操作', '条件判断'); change('条件', '2'); assert.match(root.querySelector('[role="alert"]:not([hidden])')!.textContent!, /布尔值/u); assert.ok([...root.querySelectorAll('button')].some(button => button.textContent === '添加否则如果'));
 		assert.match(chinese.bundles.ash['sessions.design.interactions.help'], /动画依次播放.*自定义弹簧/u);
 	} finally { resetNlsResolver(); }
 });
@@ -4715,13 +4761,17 @@ test('Interaction scroll controls save undoable settings and preview handles whe
 	const fixed: CanvasShape = { ...target, id: generateUuid(), name: 'Toolbar', y: 10, height: 30 };
 	model.replace(documentFromShapes([{ ...home, height: 200, children: [fixed, target] }])); editor.selectShape(home.id);
 	const root = view.propertiesDomNode.querySelector('.ash-interaction-properties')!;
-	const control = (key: string) => root.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-interaction-control="${key}"]`)!;
-	const change = (key: string, value: string) => { control(key).focus(); control(key).value = value; control(key).dispatchEvent(new browser.window.Event('change', { bubbles: true })); };
-	change('overflow', 'vertical'); editor.selectShape(fixed.id); change('scrollPosition', 'fixed');
+	const control = (key: string) => root.querySelector<HTMLElement>(`[data-interaction-control="${key}"]`)!;
+	const change = (key: string, value: string) => {
+		const field = control(key);
+		if (field.getAttribute('role') === 'combobox') { chooseSelectBox(field, value); return; }
+		field.focus(); (field as HTMLInputElement).value = value; field.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
+	};
+	change('overflow', 'Vertical'); editor.selectShape(fixed.id); change('scrollPosition', 'Fixed');
 	assert.match(view.layersDomNode.textContent!, /Toolbar \(Fixed\)/u);
-	control('add').click(); change('actions.0.action', 'scrollTo'); change('actions.0.destination', target.id); change('actions.0.transition', 'scroll');
+	control('add').click(); change('actions.0.action', 'Scroll to'); change('actions.0.destination', 'Destination'); change('actions.0.transition', 'Animate');
 	assert.equal(control('actions.0.direction'), null); assert.equal(browser.window.document.activeElement, control('actions.0.transition'));
-	editor.undo(); assert.equal(control('actions.0.transition').value, 'instant');
+	editor.undo(); assert.equal(control('actions.0.transition').textContent, 'Instant');
 	await editor.workingCopy.saveDocument(); assert.deepEqual(await readSaved(), model.value);
 	const saved = serializeCanvasDocument(model.value), version = model.version;
 	editor.getContribution(InteractionEditor)!.showPreview(); const preview = view.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!, scene = preview.querySelector('.ash-interaction-preview-scene')!;
@@ -4769,7 +4819,7 @@ test('Chinese interaction overflow, fixed positioning, Scroll to and keyboard he
 		const target: CanvasShape = { id: generateUuid(), kind: 'rectangle', name: '页脚', x: 0, y: 900, width: 100, height: 60, rotation: 0, fill: '#ff0000' };
 		view.editor.workingCopy.model.replace(documentFromShapes([{ ...home, overflowDirection: 'vertical', children: [target] }])); editor.selectShape(home.id);
 		const root = view.propertiesDomNode.querySelector('.ash-interaction-properties')!; assert.ok(root.querySelector('[aria-label="溢出滚动"]'));
-		editor.selectShape(target.id); const field = root.querySelector<HTMLSelectElement>('[aria-label="滚动定位"]')!; assert.deepEqual([...field.options].map(option => option.textContent), ['随父层滚动', '固定', '粘性']);
+		editor.selectShape(target.id); const field = root.querySelector<HTMLElement>('[role="combobox"][aria-label="滚动定位"]')!; assert.deepEqual(readSelectBoxLabels(field), ['随父层滚动', '固定', '粘性']);
 		assert.match(chinese.bundles.ash['sessions.design.interactions.scrollHelp'], /粘性.*直接父层边界/u);
 		editor.getContribution(InteractionEditor)!.showPreview(); assert.match(view.domNode.querySelector('.ash-interaction-preview [data-scroll-y]')!.getAttribute('aria-label')!, /垂直滚动位置/u);
 	} finally { resetNlsResolver(); }
@@ -4915,14 +4965,14 @@ test('Linked text styles stay within the character selection and preserve subseq
 		editor().focus(); const node = editor().querySelector('span')!.firstChild!; const range = browser.window.document.createRange(); range.setStart(node, start); range.setEnd(node, end);
 		const selection = browser.window.getSelection()!; selection.removeAllRanges(); selection.addRange(range); browser.window.document.dispatchEvent(new browser.window.Event('selectionchange'));
 	};
-	const applyStyle = () => { const control = view.propertiesDomNode.querySelector<HTMLSelectElement>('[aria-label="Text selection style"]')!; control.focus(); control.value = styleId; control.dispatchEvent(new browser.window.Event('change', { bubbles: true })); };
+	const applyStyle = () => { chooseSelectBox(view.propertiesDomNode.querySelector<HTMLElement>('[role="combobox"][aria-label="Text selection style"]')!, 'Body'); };
 	select(0, 5); applyStyle();
 	let shape = model.value.shapes[0] as typeof original;
 	assert.deepEqual(shape.textRuns?.map(run => [run.start, run.end, run.styleId]), [[0, 5, styleId]]);
 	assert.equal(shape.textRuns![0].style.fontSize, 32); assert.equal(shape.fontSize, original.fontSize);
 	select(5, 5); assert.match(view.editor.getAccessibleContent(), /Text selection 5–5/u, 'selected caret');
 	assert.ok(view.domNode.querySelector('.ash-canvas-text-toolbar [aria-label="Body 32"]'));
-	assert.equal(view.propertiesDomNode.querySelector<HTMLSelectElement>('[aria-label="Text selection style"]')!.value, styleId);
+	assert.equal(view.propertiesDomNode.querySelector<HTMLElement>('[role="combobox"][aria-label="Text selection style"]')!.textContent, 'Body');
 	applyStyle();
 	assert.match(view.editor.getAccessibleContent(), /Text selection 5–5/u, 'style preserves caret');
 	// JSDOM collapses DOM selection after focusin; place the browser caret explicitly.
@@ -4958,7 +5008,7 @@ test('Vector compound paths save, open and recover with editable handles and loc
 		const path: CanvasShape = { ...base, kind: 'path', ...contour, strokeWidth: 4, strokeCap: 'round', strokeJoin: 'bevel', dashArray: [12, 4], subpaths: [{ ...contour, nodes: contour.nodes.map(node => ({ ...node, x: node.x / 2, incoming: { x: -1, y: node.y } })) }] };
 		controller.model.replace(documentFromShapes([path])); view.editor.selectShape(path.id);
 		assert.ok(view.propertiesDomNode.querySelector('[aria-label="控制柄镜像"]')); assert.ok(view.propertiesDomNode.querySelector('[aria-label="描边端点"]'));
-		const input = view.propertiesDomNode.querySelector<HTMLSelectElement>('[aria-label="轮廓"]')!; input.value = '1'; input.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
+		chooseSelectBox(view.propertiesDomNode.querySelector<HTMLElement>('[role="combobox"][aria-label="轮廓"]')!, '2');
 		assert.equal(view.propertiesDomNode.querySelector<HTMLInputElement>('[aria-label="入控制点 X"]')!.value, '-200');
 		assert.match(chinese.bundles.ash['sessions.design.vectorHelp'], /原始图层仍可编辑/u);
 		view.editor.selectShape(new DocumentCommands(controller.model).addShape('rectangle', { x: 300, y: 300 })); view.editor.selectShapes(controller.model.value.shapes.map(shape => shape.id));
@@ -5012,9 +5062,7 @@ test('Delete and Backspace defer to the active path node or gradient stop, then 
 	pressCanvas(view, 'Escape');
 	assert.deepEqual(canDeleteShape(), [true, true]);
 
-	const fill = view.propertiesDomNode.querySelector<HTMLSelectElement>('[aria-label="Fill type"]')!;
-	fill.value = 'linear';
-	fill.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
+	chooseSelectBox(view.propertiesDomNode.querySelector<HTMLElement>('[role="combobox"][aria-label="Fill type"]')!, 'Linear gradient');
 	await clickAction({ domNode: view.propertiesDomNode }, 'Add gradient stop');
 	assert.deepEqual(canDeleteShape(), [false, false]);
 	pressCanvas(view, 'Backspace');
@@ -5044,19 +5092,19 @@ test('SVG gradients preserve the color on each side of a transparent stop', asyn
 test('Gradient properties commit stacks and keyboard edits atomically and persist their SVG appearance', async () => {
 	using view = createView(); view.layout({ width: 800, height: 600 });
 	const controller = view.editor.workingCopy, commands = new DocumentCommands(controller.model), id = commands.addShape('rectangle', { x: 100, y: 100 }); view.editor.selectShape(id);
-	const select = (label: string, value: string) => { const input = view.propertiesDomNode.querySelector<HTMLSelectElement>(`[aria-label="${label}"]`)!; input.value = value; input.dispatchEvent(new browser.window.Event('change', { bubbles: true })); };
-	select('Fill type', 'linear'); assert.equal(controller.model.value.shapes[0].fills?.[0].type, 'linear'); assert.equal(view.domNode.querySelectorAll('linearGradient').length, 1);
+	const select = (label: string, choice: string) => chooseSelectBox(view.propertiesDomNode.querySelector<HTMLElement>(`[role="combobox"][aria-label="${label}"]`)!, choice);
+	select('Fill type', 'Linear gradient'); assert.equal(controller.model.value.shapes[0].fills?.[0].type, 'linear'); assert.equal(view.domNode.querySelectorAll('linearGradient').length, 1);
 	await clickAction({ domNode: view.propertiesDomNode }, 'Add gradient stop'); const before = controller.model.value.shapes[0];
 	pressCanvas(view, 'ArrowRight'); const paint = controller.model.value.shapes[0].fills![0]; assert.equal(paint.stops[1].position, .11);
 	controller.model.undo(); assert.deepEqual(controller.model.value.shapes[0], before);
-	await clickAction({ domNode: view.propertiesDomNode }, 'Duplicate fill'); select('Fill blend mode', 'multiply');
+	await clickAction({ domNode: view.propertiesDomNode }, 'Duplicate fill'); select('Fill blend mode', 'Multiply');
 	assert.equal(controller.model.value.shapes[0].fills!.length, 2); assert.equal(controller.model.value.shapes[0].fills![0].blendMode, 'multiply');
 	await controller.saveDocument(); assert.deepEqual(await readSaved(), controller.model.value);
 	const backup = controller.backup(); controller.model.replace(documentFromShapes([])); controller.restoreBackup(backup); view.editor.selectShape(id);
 	assert.equal(view.domNode.querySelectorAll('linearGradient').length, 2);
-	await exportFromProperties(view, 'svg'); assert.match(fileContent, /linearGradient/u); assert.match(fileContent, /mix-blend-mode: multiply/u);
+	await exportFromProperties(view, 'SVG'); assert.match(fileContent, /linearGradient/u); assert.match(fileContent, /mix-blend-mode: multiply/u);
 	view.editor.selectShape(id);
-	select('Layer blend mode', 'normal'); assert.equal(view.domNode.querySelector<SVGElement>('.ash-sessions-design-shapes > [data-shape-id]')!.style.isolation, 'isolate');
+	select('Layer blend mode', 'Normal'); assert.equal(view.domNode.querySelector<SVGElement>('.ash-sessions-design-shapes > [data-shape-id]')!.style.isolation, 'isolate');
 	await clickAction({ domNode: view.propertiesDomNode }, 'Remove fill'); await clickAction({ domNode: view.propertiesDomNode }, 'Remove fill');
 	assert.deepEqual(controller.model.value.shapes[0].fills, []); assert.equal(view.domNode.querySelectorAll('[data-paint-id]').length, 0);
 });
@@ -5078,27 +5126,25 @@ test('Effect properties save complete stacks, reject invalid input and retain on
 	using view = createView(); view.layout({ width: 800, height: 600 });
 	const controller = view.editor.workingCopy, commands = new DocumentCommands(controller.model);
 	const id = commands.addShape('rectangle', { x: 100, y: 100 }); view.editor.selectShape(id);
-	const select = (label: string, value: string) => { const input = view.propertiesDomNode.querySelector<HTMLSelectElement>(`[aria-label="${label}"]`)!; input.value = value; input.dispatchEvent(new browser.window.Event('change', { bubbles: true })); };
+	const select = (label: string, choice: string) => chooseSelectBox(view.propertiesDomNode.querySelector<HTMLElement>(`[role="combobox"][aria-label="${label}"]`)!, choice);
 	const number = (label: string, value: string) => { const input = view.propertiesDomNode.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!; input.value = value; input.dispatchEvent(new browser.window.Event('change', { bubbles: true })); };
 	await clickAction({ domNode: view.propertiesDomNode }, 'Add effect');
 	const before = serializeCanvasDocument(controller.model.value);
 	number('Effect blur', '-1'); assert.equal(serializeCanvasDocument(controller.model.value), before);
 	number('Effect blur', '12'); number('Shadow spread', '-4');
 	await clickAction({ domNode: view.propertiesDomNode }, 'Duplicate effect');
-	select('Effect type', 'inner-shadow');
-	await clickAction({ domNode: view.propertiesDomNode }, 'Add effect'); select('Effect type', 'layer-blur');
+	select('Effect type', 'Inner shadow');
+	await clickAction({ domNode: view.propertiesDomNode }, 'Add effect'); select('Effect type', 'Layer blur');
 	assert.equal(view.propertiesDomNode.querySelector<HTMLButtonElement>('[aria-label="Duplicate effect"]')!.disabled, true);
-	await clickAction({ domNode: view.propertiesDomNode }, 'Add effect'); select('Effect type', 'background-blur');
+	await clickAction({ domNode: view.propertiesDomNode }, 'Add effect'); select('Effect type', 'Background blur');
 	const { canvasEffects } = await import('../../contrib/canvas/common/model/canvasEffects.js');
 	const effects = canvasEffects(controller.model.value.shapes[0]);
 	assert.deepEqual(effects.map(effect => effect.type), ['background-blur', 'layer-blur', 'inner-shadow', 'drop-shadow']);
 	assert.equal(view.domNode.querySelectorAll(`.ash-sessions-design-shapes [data-shape-id="${id}"]`).length, 1);
 	await controller.saveDocument(); assert.deepEqual((await readSaved()).shapes[0].effects, effects);
-	await exportFromProperties(view, 'svg');
+	await exportFromProperties(view, 'SVG');
 	assert.match(fileContent, /feGaussianBlur/u); assert.match(fileContent, /shadow-cutout-/u); assert.match(fileContent, /background-mask-/u);
 	assert.ok(!fileContent.includes('data-shape-id'));
-	const { generateDesignCode } = await import('../../contrib/design/browser/designCodeGenerator.js');
-	assert.match(generateDesignCode(controller.model.value), /layer-blur-/u);
 	controller.model.undo(); assert.equal(canvasEffects(controller.model.value.shapes[0])[0].type, 'drop-shadow');
 	controller.model.redo(); assert.deepEqual(canvasEffects(controller.model.value.shapes[0]), effects);
 });
@@ -5176,8 +5222,7 @@ test('Progressive blur edits normalized positions with keyboard and cancels a dr
 	const invalid = view.propertiesDomNode.querySelector<HTMLInputElement>('[aria-label="Start blur"]')!;
 	invalid.value = '-5'; invalid.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
 	assert.equal(serializeCanvasDocument(model.value), before);
-	const select = view.propertiesDomNode.querySelector<HTMLSelectElement>('[aria-label="Effect type"]')!;
-	select.value = 'background-blur'; select.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
+	chooseSelectBox(view.propertiesDomNode.querySelector<HTMLElement>('[role="combobox"][aria-label="Effect type"]')!, 'Background blur');
 	assert.deepEqual(read(), { ...effect, type: 'background-blur' });
 	await view.editor.workingCopy.saveDocument();
 	assert.deepEqual(await readSaved(), model.value);
@@ -5629,20 +5674,23 @@ test('Artifact export follows the document kind for Design, Slides, Whiteboard a
 	using fixture = new AutoSaveFixture();
 	using copies = registerCanvasWorkingCopies(fixture.child);
 	const examples = [
-		['design', ['Export SVG', 'Export PNG', 'Export website', 'Export code'], ['svg', 'png', 'sessions.artifacts.design.exportWebsite', 'html']],
+		['design', ['Export SVG', 'Export PNG', 'Export website'], ['svg', 'png', 'sessions.artifacts.design.exportWebsite']],
 		['whiteboard', ['Export PNG', 'Export SVG'], ['png', 'svg']],
 		['slides', ['Export PPTX', 'Export PDF', 'Export PNG'], ['pptx', 'pdf', 'png']],
 		['motion', ['Export MP4', 'Export animated GIF', 'Export cover as PNG', 'Export SVG'], ['sessions.motion.export.mp4', 'sessions.motion.export.gif', 'sessions.motion.export.png', 'svg']],
 	] as const;
-	for (const [kind, labels, properties] of examples) {
+	for (const [kind, labels] of examples) {
 		const shapes = kind === 'motion' ? createMotionTemplate({ template: motionTemplates()[4], seconds: 5, ratio: '16:9' }) : createSlides();
 		const document = copies.createArtifactDocument(kind, shapes);
 		const source = canvasExportSource(document);
 		assert.deepEqual(artifactExportActions(source).map(action => action.label), [...labels, 'Ash source file (.ash)'], kind);
 		const { ArtifactExportSection } = await import('../../contrib/artifact/browser/artifactExportSection.js');
 		using section = new ArtifactExportSection(browser.window.document);
+		browser.window.document.body.append(section.element);
+		using cleanupSection = toDisposable(() => section.element.remove());
 		section.update(source);
-		assert.deepEqual(Array.from(section.element.querySelectorAll('option'), option => option.value), [...properties, 'ash'], kind);
+		const expected = source.formats.map(format => format.property?.label ?? format.label);
+		assert.deepEqual(readSelectBoxLabels(section.element.querySelector<HTMLElement>('[role="combobox"][aria-label="Export format"]')!), expected, kind);
 	}
 });
 
@@ -7076,8 +7124,10 @@ test('Design autosave status and Slides artifact export use Chinese localization
 		assert.ok(!labels.includes('保存副本'));
 		assert.deepEqual(labels.filter(label => label.startsWith('导出 ')), []);
 		const section = canvas.properties.getExportSection();
+		browser.window.document.body.append(section);
+		using cleanupSection = toDisposable(() => section.remove());
 		assert.equal(section.getAttribute('aria-label'), '导出');
-		assert.deepEqual(Array.from(section.querySelectorAll('option'), option => option.text), ['PPTX', 'PDF', 'PNG', 'Ash 源文件 (.ash)']);
+		assert.deepEqual(readSelectBoxLabels(section.querySelector<HTMLElement>('[role="combobox"]')!), ['PPTX', 'PDF', 'PNG', 'Ash 源文件 (.ash)']);
 		services.get(IContextMenuService).hideContextMenu();
 	} finally { resetNlsResolver(); }
 });
@@ -7208,9 +7258,8 @@ test('Stroke and both shadow types share color controls, keep alpha and close pi
 	button('Stroke color').click(); assert.ok(browser.window.document.querySelector('.ash-color-picker'));
 	pressCanvas(view, 'r'); assert.equal(browser.window.document.querySelector('.ash-color-picker'), null);
 	button('Add effect').click();
-	for (const type of ['drop-shadow', 'inner-shadow']) {
-		const select = view.propertiesDomNode.querySelector<HTMLSelectElement>('select[aria-label="Effect type"]')!;
-		select.value = type; select.dispatchEvent(new browser.window.Event('change'));
+	for (const type of ['Drop shadow', 'Inner shadow']) {
+		chooseSelectBox(view.propertiesDomNode.querySelector<HTMLElement>('[role="combobox"][aria-label="Effect type"]')!, type);
 		change('Shadow color', '123456'); change('Shadow opacity (%)', '40');
 		const effects = model.value.shapes[1].effects; assert.ok(Array.isArray(effects));
 		assert.equal(effects[0].color, '#12345666');

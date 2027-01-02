@@ -1,7 +1,9 @@
+import { VSBuffer } from '../../../../../base/common/buffer.js';
 import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { IFileDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
+import { IDesktopFileDownloadService } from '../../../../../platform/files/common/diskFileSystemProviderClient.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
@@ -55,8 +57,52 @@ export class CanvasExporter extends Disposable {
 	async save(output: CanvasExport, document: CanvasDocument, isCurrent: () => boolean): Promise<URI | undefined> {
 		const valid = () => !this.lifetime.aborted && isCurrent() && (!('generate' in output) || output.isCurrent?.() !== false);
 		if (!valid()) return;
+		const filters = [{ name: output.extension.toUpperCase(), extensions: [output.extension] }];
+		const desktop = this.services.getOptional(IDesktopFileDownloadService);
 		try {
-			const resource = await this.dialogs.showSaveDialog({ title: output.title, defaultUri: this.workspace.getWorkspace().folders[0]?.uri.joinPathSegment(output.filename), filters: [{ name: output.extension.toUpperCase(), extensions: [output.extension] }] });
+			if (desktop) {
+				return await desktop.save(output.filename, async target => {
+					if (!valid()) { target.cancel(); return; }
+					if ('generate' in output) {
+						const controller = this.controller = new AbortController();
+						using onTargetCancel = target.token.onCancellationRequested(() => controller.abort());
+						const signal = AbortSignal.any([controller.signal, this.lifetime]);
+						const current = () => !signal.aborted && valid();
+						if (!current()) { target.cancel(); return; }
+						this.progress.fire(0);
+						const bytes = await output.generate(signal, progress => {
+							if (!current()) controller.abort();
+							else this.progress.fire(progress);
+						}, this.services, document);
+						if (bytes instanceof Uint8Array) {
+							if (!current()) { target.cancel(); return; }
+							this.controller = undefined;
+							this.progress.fire(undefined);
+							await target.write(VSBuffer.wrap(bytes));
+							await target.finish();
+						} else {
+							try {
+								if (!current()) { target.cancel(); return; }
+								for await (const chunk of bytes.stream()) {
+									if (!current()) { controller.abort(); signal.throwIfAborted(); }
+									await target.write(VSBuffer.wrap(chunk));
+								}
+								if (!current()) { controller.abort(); signal.throwIfAborted(); }
+								await target.finish();
+							} finally {
+								await bytes.dispose();
+							}
+						}
+					} else {
+						const content = 'render' in output ? await output.render(document, this.lifetime) : output.content;
+						if (!valid()) { target.cancel(); return; }
+						await target.write(typeof content === 'string' ? VSBuffer.fromString(content) : VSBuffer.wrap(content));
+						if (!valid()) { target.cancel(); return; }
+						await target.finish();
+					}
+				}, { title: output.title, filters });
+			}
+			const resource = await this.dialogs.showSaveDialog({ title: output.title, defaultUri: this.workspace.getWorkspace().folders[0]?.uri.joinPathSegment(output.filename), filters });
 			if (!resource || !valid()) return;
 			if ('generate' in output) {
 				const controller = this.controller = new AbortController();

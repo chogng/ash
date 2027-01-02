@@ -4,11 +4,15 @@ import { interactionVariants, defaultInteractionTransition, flattenInteractionAc
 import { flattenCanvasShapes } from '../../canvas/common/model/canvasShapes.js';
 import { CanvasEditorMode } from '../../canvasEditor/common/canvasEditorModes.js';
 import { InteractionCommands } from '../common/interactionCommands.js';
-import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { defaultButtonStyles, defaultCheckboxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import './interactions.css';
 import { addDisposableListener, h, svg } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
+import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
+import { Checkbox } from '../../../../base/browser/ui/toggle/toggle.js';
+import { propertyFieldGroup, propertySelectStyles } from '../../canvasEditor/browser/properties/canvasPropertyFields.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -65,7 +69,7 @@ export class InteractionEditor extends Disposable implements ICanvasEditorContri
 		this.commands = new InteractionCommands(context.workingCopy.model);
 		this.fields = h(context.ownerDocument, 'div', { className: 'ash-interaction-fields' });
 		this.domNode = h(context.ownerDocument, 'details', { className: 'ash-design-property-section ash-interaction-properties' }, h(context.ownerDocument, 'summary', {}, localize('sessions.design.interactions.title', 'Interactions'), h(context.ownerDocument, 'span', { className: 'ash-design-property-disclosure', attributes: { 'aria-hidden': 'true' } })), this.fields);
-		this.connections = this._register(new InteractionConnections(context, this.commands, interactionId => { if (interactionId) { this.interactionId = interactionId; } this.domNode.open = true; this.update(this.scale, this.active, true); this.fields.querySelector<HTMLElement>('select')?.focus(); }));
+		this.connections = this._register(new InteractionConnections(context, this.commands, interactionId => { if (interactionId) { this.interactionId = interactionId; } this.domNode.open = true; this.update(this.scale, this.active, true); this.fields.querySelector<HTMLElement>('[role="combobox"]')?.focus(); }));
 		this.preview = this._register(instantiation.createInstance(InteractionPreview, context, url => { void opener.open(URI.parse(url), { openExternal: true, allowCommands: false }).catch(error => status(String(error))); }));
 		this.previewDomNode = this.preview.domNode;
 		this.playButtons = this._register(new ArtboardPlayButtons(context, frameId => this.showPreview({ frameId, onCanvas: true })));
@@ -220,17 +224,24 @@ export class InteractionEditor extends Disposable implements ICanvasEditorContri
 	}
 	private expression(key: string, label: string, value: InteractionExpression, expected: string | undefined, change: (value: InteractionExpression) => void): void {
 		const variables = getCanvasResourceCatalog(this.context.workingCopy.model.value.resources).variables;
-		const input = h(this.context.ownerDocument, 'input', { properties: { type: 'text', value: formatInteractionExpression(value, variables), maxLength: 8192 } });
-		const error = h(this.context.ownerDocument, 'span', { className: 'ash-interaction-error', attributes: { id: `interaction-expression-${generateUuid()}`, role: 'alert' } });
-		input.setAttribute('aria-describedby', error.id);
+		const { field } = propertyFieldGroup(this.parent ?? this.fields, label);
+		const box = this.controls.add(new InputBox(field, {
+			presentation: 'compact', ariaLabel: label, enabled: !this.context.workingCopy.isBusy,
+		}));
+		const input = box.inputElement;
+		input.dataset.interactionControl = key;
+		input.maxLength = 8192;
+		box.value = formatInteractionExpression(value, variables);
 		const commit = (): void => {
+			if (this.context.workingCopy.isBusy) return;
 			try {
 				const expression = parseInteractionExpression(input.value, variables), type = interactionExpressionType(expression, variables);
 				if (expected && type && expected !== type && !(expected === 'color' && expression.kind === 'literal' && isCanvasColor(expression.value))) { throw new TypeError(localize('sessions.design.interactions.expressionType', 'This expression must produce a {0} value.', ({ number: localize('sessions.design.interactions.numberType', 'number'), string: localize('sessions.design.interactions.stringType', 'string'), boolean: localize('sessions.design.interactions.booleanType', 'boolean'), color: localize('sessions.design.interactions.colorType', 'color') } as Record<string, string>)[expected])); }
-				input.removeAttribute('aria-invalid'); error.textContent = ''; change(expression);
-			} catch (cause) { input.setAttribute('aria-invalid', 'true'); error.textContent = cause instanceof Error ? cause.message : String(cause); }
+				box.showValidation(''); change(expression);
+			} catch (cause) { box.showValidation(cause instanceof Error ? cause.message : String(cause)); }
 		};
-		this.control(key, label, input, commit); (this.parent ?? this.fields).append(error);
+		this.controls.add(addDisposableListener(input, 'input', () => box.showValidation('')));
+		this.controls.add(addDisposableListener(input, 'change', commit));
 		this.controls.add(addDisposableListener(input, 'keydown', event => { if (event.key === 'Enter') { event.preventDefault(); commit(); } }));
 		if (variables.length) { this.select(`${key}.insert`, localize('sessions.design.interactions.insertVariable', 'Insert variable'), '', [['', localize('sessions.design.interactions.chooseVariable', 'Choose a variable…')], ...variables.map(variable => [variable.id, variable.name] as const)], id => { if (id) { const reference = formatInteractionExpression({ kind: 'variable', id }, variables); input.setRangeText(reference, input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length, 'end'); input.focus(); } }); }
 	}
@@ -290,15 +301,51 @@ export class InteractionEditor extends Disposable implements ICanvasEditorContri
 			onClick: () => { if (!this.context.workingCopy.isBusy) { run(); } },
 		})); button.enabled = enabled && !this.context.workingCopy.isBusy; button.element.dataset.interactionControl = key;
 	}
-	private control<T extends HTMLInputElement | HTMLSelectElement>(key: string, label: string, input: T, run: () => void): T {
-		input.dataset.interactionControl = key; input.setAttribute('aria-label', label); input.disabled = this.context.workingCopy.isBusy;
-		(this.parent ?? this.fields).append(h(this.context.ownerDocument, 'label', { className: input instanceof this.context.ownerDocument.defaultView!.HTMLInputElement && input.type === 'checkbox' ? 'ash-interaction-checkbox' : 'ash-interaction-field' }, label, input));
-		this.controls.add(addDisposableListener(input, 'change', () => { if (!this.context.workingCopy.isBusy) { run(); } })); return input;
-	}
 	private select(key: string, label: string, value: string, options: readonly (readonly [string, string])[], change: (value: string) => void): void {
-		const input = h(this.context.ownerDocument, 'select'); input.replaceChildren(...options.map(([id, text]) => h(this.context.ownerDocument, 'option', { properties: { value: id } }, text))); input.value = value; this.control(key, label, input, () => change(input.value));
+		const { field } = propertyFieldGroup(this.parent ?? this.fields, label);
+		const items = options.map(([id, text]) => ({ value: id, label: text }));
+		const selectedValue = items.some(item => item.value === value) ? value : items[0]?.value;
+		const control = this.controls.add(new SelectBox(field, {
+			ariaLabel: label, presentation: 'field', compactIndicator: true, options: items, selectedValue,
+			enabled: !this.context.workingCopy.isBusy,
+		}, propertySelectStyles));
+		control.element.querySelector<HTMLElement>('[role="combobox"]')?.setAttribute('data-interaction-control', key);
+		this.controls.add(control.onDidSelect(({ value: next }) => { if (!this.context.workingCopy.isBusy) change(next); }));
 	}
-	private input(key: string, label: string, value: string, change: (value: string) => void): void { const input = h(this.context.ownerDocument, 'input', { properties: { type: 'text', value, maxLength: 2048 } }); this.control(key, label, input, () => change(input.value.trim())); }
-	private number(key: string, label: string, value: number, min: number, max: number, change: (value: number) => void): void { const input = h(this.context.ownerDocument, 'input', { properties: { type: 'number', step: 'any', value: `${value}`, min: `${min}`, max: `${max}` } }); this.control(key, label, input, () => { if (input.checkValidity() && Number.isFinite(input.valueAsNumber)) { change(input.valueAsNumber); } else { this.update(this.scale, this.active, true); } }); }
-	private check(key: string, label: string, value: boolean, change: (value: boolean) => void): void { const input = h(this.context.ownerDocument, 'input', { properties: { type: 'checkbox', checked: value } }); this.control(key, label, input, () => change(input.checked)); }
+	private input(key: string, label: string, value: string, change: (value: string) => void): void {
+		const { field } = propertyFieldGroup(this.parent ?? this.fields, label);
+		const box = this.controls.add(new InputBox(field, {
+			presentation: 'compact', ariaLabel: label, enabled: !this.context.workingCopy.isBusy,
+		}));
+		const input = box.inputElement;
+		input.dataset.interactionControl = key;
+		input.maxLength = 2048;
+		box.value = value;
+		this.controls.add(addDisposableListener(input, 'change', () => { if (!this.context.workingCopy.isBusy) change(input.value.trim()); }));
+	}
+	private number(key: string, label: string, value: number, min: number, max: number, change: (value: number) => void): void {
+		const { field } = propertyFieldGroup(this.parent ?? this.fields, label);
+		const box = this.controls.add(new InputBox(field, {
+			presentation: 'compact', type: 'number', ariaLabel: label, selectOnFocus: true, enabled: !this.context.workingCopy.isBusy,
+		}));
+		box.step = 'any';
+		const input = box.inputElement;
+		input.dataset.interactionControl = key;
+		input.min = String(min);
+		input.max = String(max);
+		box.value = `${value}`;
+		this.controls.add(addDisposableListener(input, 'change', () => {
+			if (this.context.workingCopy.isBusy) return;
+			if (input.checkValidity() && Number.isFinite(input.valueAsNumber)) { change(input.valueAsNumber); }
+			else { this.update(this.scale, this.active, true); }
+		}));
+	}
+	private check(key: string, label: string, value: boolean, change: (value: boolean) => void): void {
+		const checkbox = this.controls.add(new Checkbox(this.parent ?? this.fields, {
+			...defaultCheckboxStyles, label, ariaLabel: label, contentPlacement: 'before-control',
+			checked: value, enabled: !this.context.workingCopy.isBusy,
+			onChange: checked => { if (!this.context.workingCopy.isBusy) change(checked); },
+		}));
+		checkbox.input.dataset.interactionControl = key;
+	}
 }

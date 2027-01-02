@@ -24,6 +24,7 @@ class LiveSurface extends CanvasSurface<InstanceType<RenderEngine['bindings']['C
 	private decoder = 0;
 	private area?: PaintArea;
 	private background?: string;
+	private showGrid = false;
 	get paintsBackground(): boolean {
 		return !!this.background && this.background.length === 9 && !this.background.toLowerCase().endsWith('ff');
 	}
@@ -93,11 +94,12 @@ class LiveSurface extends CanvasSurface<InstanceType<RenderEngine['bindings']['C
 		return ready;
 	}
 
-	paint(area: PaintArea, shapes: readonly CanvasShape[], images: ReadonlyMap<string, CanvasImageSource>, layers: CanvasVisibleShapes, editingId?: string, background?: string): boolean {
+	paint(area: PaintArea, shapes: readonly CanvasShape[], images: ReadonlyMap<string, CanvasImageSource>, layers: CanvasVisibleShapes, editingId?: string, background?: string, showGrid = false): boolean {
 		const scene = projectCanvasEdits(shapes, this.nodes, layers, editingId, this.uploads);
 		if (!this.resolveImages(scene.versions, images)) return false;
 		const backdrop = scene.needsBackground ? background : undefined;
-		if (this.area === area && this.background === backdrop && !scene.changed && this.nodes) return true;
+		const grid = !!backdrop && showGrid;
+		if (this.area === area && this.background === backdrop && this.showGrid === grid && !scene.changed && this.nodes) return true;
 		const { canvas } = this.context;
 		const { x, y } = area;
 		const pixels = Math.min(area.pixels, 8192 / area.width, 8192 / area.height, Math.sqrt(16 * 1024 * 1024 / (area.width * area.height)));
@@ -110,14 +112,15 @@ class LiveSurface extends CanvasSurface<InstanceType<RenderEngine['bindings']['C
 			canvas.style.width = `${width / pixels}px`;
 			canvas.style.height = `${height / pixels}px`;
 		}
-		if (scene.placement && this.area === area && this.background === backdrop) {
+		if (scene.placement && this.area === area && this.background === backdrop && this.showGrid === grid) {
 			const { slots, shape } = scene.placement;
 			this.present(this.renderer.place(new Uint32Array(slots), shape.x, shape.y, shape.rotation));
 		} else {
-			this.present(this.renderer.update(JSON.stringify({ view: { x, y, pixels, width, height, background: backdrop, grid: !!backdrop }, edits: scene.edits })));
+			this.present(this.renderer.update(JSON.stringify({ view: { x, y, pixels, width, height, background: backdrop, grid }, edits: scene.edits })));
 		}
 		this.uploads.clear();
 		this.background = backdrop;
+		this.showGrid = grid;
 		this.nodes = scene.nodes;
 		this.area = area;
 		return true;
@@ -170,7 +173,7 @@ export class CanvasLiveView extends Disposable {
 		}));
 	}
 
-	paint(area: PaintArea, shapes: readonly CanvasShape[], images: ReadonlyMap<string, CanvasImageSource>, layers: CanvasVisibleShapes, editingId?: string, background?: string): boolean {
+	paint(area: PaintArea, shapes: readonly CanvasShape[], images: ReadonlyMap<string, CanvasImageSource>, layers: CanvasVisibleShapes, editingId?: string, background?: string, showGrid = false): boolean {
 		if (this.loading || this.failed === shapes || this.lost) return false;
 		this.failed = undefined;
 		const geometry = ensureCanvasVectorGeometry(shapes);
@@ -187,7 +190,7 @@ export class CanvasLiveView extends Disposable {
 			return false;
 		}
 		try {
-			return this.surface.value.paint(area, shapes, images, layers, editingId, background);
+			return this.surface.value.paint(area, shapes, images, layers, editingId, background, showGrid);
 		} catch (error) {
 			// A partial patch cannot be reused. Rebuild from the next full projection.
 			this.failed = shapes;

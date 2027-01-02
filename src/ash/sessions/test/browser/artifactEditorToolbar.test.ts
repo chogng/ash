@@ -120,9 +120,7 @@ suite('Canvas editor toolbar reuses shared action views', () => {
 			await page.evaluate(() => window.ashArtifactEditorToolbarFixture.setBusy(true));
 			await expect(hand).toBeDisabled();
 			await expect(dropdown).toBeDisabled();
-			await page.evaluate(() => { window.ashArtifactEditorToolbarFixture.setBusy(false); window.ashArtifactEditorToolbarFixture.setCodeMode(true); });
-			await expect(hand).toBeDisabled();
-			await page.evaluate(() => window.ashArtifactEditorToolbarFixture.setCodeMode(false));
+			await page.evaluate(() => window.ashArtifactEditorToolbarFixture.setBusy(false));
 			await expect(hand).toBeEnabled();
 			await dropdown.click();
 			await page.evaluate(() => window.ashArtifactEditorToolbarFixture.dispose());

@@ -1,9 +1,11 @@
 import '../../../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
+import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { Event } from '../../../../../base/common/event.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { IFileDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
+import { IDesktopFileDownloadService } from '../../../../../platform/files/common/diskFileSystemProviderClient.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
@@ -49,4 +51,45 @@ test('A snapshot can be saved without a working copy and stale output cannot ove
 	}, snapshot, () => current);
 	assert.equal(skipped, undefined);
 	assert.equal((await files.readFile(resource)).content, original);
+});
+
+test('Desktop exports stream through IDesktopFileDownloadService without workspace file-service writes', async () => {
+	using services = new InstantiationService();
+	const unexpected = (): never => { throw new Error('Unexpected service call'); };
+	services.registerInstance(IFileService, { writeFile: unexpected, writeFileBytes: unexpected, writeFileStream: unexpected } as unknown as IFileService);
+	services.registerInstance(IFileDialogService, {
+		_serviceBrand: undefined, pickFolderAndOpen: unexpected, pickWorkspaceAndOpen: unexpected,
+		pickFileToSave: unexpected, showSaveConfirm: unexpected, showOpenDialog: unexpected, showSaveDialog: unexpected,
+	});
+	services.registerInstance(IWorkspaceContextService, {
+		_serviceBrand: undefined, onDidChangeWorkspace: Event.None, onDidChangeWorkspaceFolders: Event.None,
+		onDidChangeWorkbenchState: Event.None, onDidChangeWorkspaceName: Event.None,
+		getWorkspace: () => ({ id: 'canvas', folders: [] }), getWorkbenchState: () => WorkbenchState.EMPTY,
+		getWorkspaceFolder: () => null,
+	});
+	const destination = URI.file('/outside-workspace/site.html');
+	const written: string[] = [];
+	let finished = false;
+	services.registerInstance(IDesktopFileDownloadService, {
+		_serviceBrand: undefined,
+		async save(name, transfer, options) {
+			assert.equal(name, 'site.html');
+			assert.equal(options?.title, 'Export website');
+			assert.deepEqual(options?.filters, [{ name: 'HTML', extensions: ['html'] }]);
+			await transfer({
+				token: CancellationToken.None,
+				write: async data => { written.push(data.toString()); },
+				finish: async () => { finished = true; },
+				cancel: () => { },
+			});
+			return finished ? destination : undefined;
+		},
+	});
+	using exporter = services.createInstance(CanvasExporter, new AbortController().signal);
+	const saved = await exporter.save({
+		title: 'Export website', extension: 'html', filename: 'site.html', content: '<!doctype html><main></main>',
+	}, documentFromShapes([rectangle]), () => true);
+	assert.equal(saved?.toString(), destination.toString());
+	assert.equal(finished, true);
+	assert.equal(written.join(''), '<!doctype html><main></main>');
 });

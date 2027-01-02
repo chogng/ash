@@ -1,6 +1,5 @@
 import { ITelemetryService } from '../../../../platform/telemetry/common/telemetry.js';
 import { NullTelemetryService } from '../../../../platform/telemetry/common/telemetryUtils.js';
-import '../../../contrib/design/browser/designCode.contribution.js';
 import '../../../contrib/design/browser/designActions.js';
 import { InMemoryStorageService, IStorageService } from '../../../../platform/storage/common/storage.js';
 import { registerTestComponentServices } from '../../../../workbench/test/common/testEditorServices.js';
@@ -40,7 +39,6 @@ declare global {
 	interface Window {
 		ashArtifactEditorToolbarFixture: {
 			setBusy(busy: boolean): void;
-			setCodeMode(enabled: boolean): void;
 			setKind(kind: 'design' | 'docs'): void;
 			hideMenu(): void;
 			dispose(): void;
@@ -139,7 +137,6 @@ if (query.has('navigation')) {
 update();
 window.ashArtifactEditorToolbarFixture = {
 	setBusy(value) { busy = value; update(); },
-	setCodeMode(value) { mode = value ? CanvasEditorMode.Code : CanvasEditorMode.Design; update(); },
 	setKind(value) { kind.set(value); },
 	hideMenu() { contextMenu.hide(); },
 	dispose() { resources.dispose(); },

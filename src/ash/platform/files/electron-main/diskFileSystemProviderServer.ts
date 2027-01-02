@@ -17,12 +17,22 @@ interface Download {
 	writing: boolean;
 }
 
+export interface IDownloadTargetFilter {
+	readonly name: string;
+	readonly extensions: readonly string[];
+}
+
+export interface IDownloadTargetOptions {
+	readonly title?: string;
+	readonly filters?: readonly IDownloadTargetFilter[];
+}
+
 /** Adds the desktop profile and OS home locations to the validated storage channel. */
 export class DiskFileSystemProviderChannel extends AbstractDiskFileSystemProviderChannel<string> {
 	private readonly downloads = this._register(new DisposableMap<string, DisposableStore & { readonly download: Download; }>());
 
 	constructor(provider: DiskFileSystemProvider, private readonly userDataHome: URI, private readonly userHome: URI,
-		private readonly chooseDownloadTarget?: (context: string, name: string) => Promise<URI | undefined>,
+		private readonly chooseDownloadTarget?: (context: string, name: string, options?: IDownloadTargetOptions) => Promise<URI | undefined>,
 	) {
 		super(provider);
 	}
@@ -35,6 +45,7 @@ export class DiskFileSystemProviderChannel extends AbstractDiskFileSystemProvide
 			|| typeof value.name !== 'string' || value.name.length > 255) {
 			throw new TypeError('Invalid file download request');
 		}
+		const targetOptions = parseDownloadTargetOptions(value);
 		const key = `${context}:${value.id}`;
 		const name = value.name.replace(/[\\/:*?"<>|\u0000-\u001f]/gu, '_');
 		return (listener, thisArgs, disposables) => {
@@ -55,12 +66,12 @@ export class DiskFileSystemProviderChannel extends AbstractDiskFileSystemProvide
 				};
 				try {
 					if (lifetime.isDisposed) return;
-					const destination = await chooseTarget(context, name && name !== '.' && name !== '..' ? name : 'download');
+					const destination = await chooseTarget(context, name && name !== '.' && name !== '..' ? name : 'download', targetOptions);
 					if (lifetime.isDisposed) return;
 					if (!destination) { send({ kind: 'dismissed' }); return; }
 					using provider = new DiskFileSystemProvider([dirname(destination)]);
 					download.completion = provider.writeFileStream(destination, download.input, download.cancellation.token);
-					send({ kind: 'ready' });
+					send({ kind: 'ready', resource: destination.toString() });
 					await download.completion;
 				} catch (error) {
 					send({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
@@ -107,4 +118,30 @@ export class DiskFileSystemProviderChannel extends AbstractDiskFileSystemProvide
 		}
 		return super.call(context, command, value, token);
 	}
+}
+
+function parseDownloadTargetOptions(value: Record<string, unknown>): IDownloadTargetOptions | undefined {
+	let title: string | undefined;
+	if (value.title !== undefined) {
+		if (typeof value.title !== 'string' || value.title.length > 200) throw new TypeError('Invalid file download title');
+		title = value.title;
+	}
+	let filters: IDownloadTargetFilter[] | undefined;
+	if (value.filters !== undefined) {
+		if (!Array.isArray(value.filters) || value.filters.length > 32) throw new TypeError('Invalid file download filters');
+		filters = value.filters.map(entry => {
+			if (!isRecord(entry) || typeof entry.name !== 'string' || entry.name.length > 128
+				|| !Array.isArray(entry.extensions) || entry.extensions.length === 0 || entry.extensions.length > 32) {
+				throw new TypeError('Invalid file download filter');
+			}
+			const extensions = entry.extensions.map(extension => {
+				if (typeof extension !== 'string' || !/^(\*|[a-zA-Z0-9._-]{1,32})$/u.test(extension)) {
+					throw new TypeError('Invalid file download filter extension');
+				}
+				return extension;
+			});
+			return { name: entry.name, extensions };
+		});
+	}
+	return title !== undefined || filters !== undefined ? { title, filters } : undefined;
 }

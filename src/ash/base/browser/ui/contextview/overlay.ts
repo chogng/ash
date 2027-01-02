@@ -1,4 +1,4 @@
-import { addDisposableListener, closestAcrossShadowRoots, getActiveElement, isComposedAncestor } from '../../dom.js';
+import { addDisposableListener, closestAcrossShadowRoots, getActiveElement, getShadowRoot, isComposedAncestor, isHTMLElement } from '../../dom.js';
 import { onUnexpectedError } from '../../../common/errors.js';
 import { toDisposable, type IDisposable } from '../../../common/lifecycle.js';
 
@@ -10,6 +10,23 @@ export interface IOverlayPresentation {
 }
 
 const presentations = new WeakMap<HTMLElement, IOverlayPresentation>();
+const overlayContainers = new WeakSet<HTMLElement>();
+
+/** Marks a window or workbench surface as the popup host for controls inside it. */
+export function registerOverlayContainer(root: HTMLElement): IDisposable {
+	overlayContainers.add(root);
+	return toDisposable(() => overlayContainers.delete(root));
+}
+
+/** Resolves the nearest modal dialog, registered overlay host, shadow root, or theme root. */
+export function resolveOverlayContainer(anchor: Element): HTMLElement | ShadowRoot {
+	for (let current: Element | null = anchor; current; current = current.parentElement) {
+		if (isHTMLElement(current) && (current.tagName === 'DIALOG' || overlayContainers.has(current))) {
+			return current;
+		}
+	}
+	return getShadowRoot(anchor) ?? anchor.closest<HTMLElement>('[data-color-scheme]') ?? anchor.ownerDocument.body;
+}
 
 /** Limit alternative overlay placement to a single workbench, including its nested popovers. */
 export function registerOverlayPresentation(root: HTMLElement, presentation: IOverlayPresentation): IDisposable {

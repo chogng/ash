@@ -12,6 +12,7 @@ export interface DockedView {
 }
 
 const dockedTabs = new Map<string, readonly string[]>();
+const dockedTitles = new Set<string>();
 
 /** The first container is the default when entering this set of docked views. */
 export function registerDockedViewTabs(...ids: string[]): void {
@@ -20,4 +21,13 @@ export function registerDockedViewTabs(...ids: string[]): void {
 
 export function getDockedViewTabs(id: string): readonly string[] | undefined {
 	return dockedTabs.get(id);
+}
+
+/** Opt a single docked view container into displaying the shared part title header. */
+export function registerDockedViewTitle(id: string): void {
+	dockedTitles.add(id);
+}
+
+export function hasDockedViewTitle(id: string): boolean {
+	return dockedTitles.has(id);
 }

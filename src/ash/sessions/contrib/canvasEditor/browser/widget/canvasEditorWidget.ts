@@ -108,6 +108,8 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 	private presentationActive = false;
 	private readonly retryWriter: RunOnceScheduler;
 	public readonly contextKeys: IContextKeyService;
+	public readonly gridSize: number | undefined;
+	private gridVisible: boolean;
 	private tool = CanvasTool.Select;
 	private mode = CanvasEditorMode.Design;
 	private readonly input: CanvasEditorInputController;
@@ -123,7 +125,10 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		@INotificationService private readonly notifications: INotificationService,
 	) {
 		super();
-		this.shapes = getCanvasDocumentOptions(workingCopy.kind)?.shapes ?? [];
+		const options = getCanvasDocumentOptions(workingCopy.kind);
+		this.shapes = options?.shapes ?? [];
+		this.gridSize = options?.grid?.size;
+		this.gridVisible = this.gridSize !== undefined;
 		this.selection = this._register(new CanvasSelection(workingCopy.model));
 		this.commands = new DocumentCommands(workingCopy.model, () => this.currentPage?.id);
 		this.domNode = h(ownerDocument, 'section', { className: 'ash-sessions-design-view', attributes: { role: 'region', 'aria-label': localize('sessions.design.canvas', 'Design canvas'), tabindex: '0' } });
@@ -164,6 +169,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		this.editingView = new Lazy(() => {
 			const view = this._register(instantiationService.createInstance(CanvasEditorView, this.canvasDomNode, this.overlayDomNode, this.scene, () => this.renderShapes()));
 			view.setTool(this.tool);
+			view.setGrid(this.gridVisible, this.gridSize);
 			view.applyTransform(this.camera);
 			return view;
 		});
@@ -496,6 +502,16 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		this.camera.fitBounds(entry.world, this.dimension.width, height, { x: 24, y: 50 });
 		this.applyTransform();
 	}
+	public get hasGrid(): boolean { return this.gridSize !== undefined; }
+	public get showGrid(): boolean { return this.gridVisible; }
+
+	public setShowGrid(visible: boolean): void {
+		if (!this.hasGrid || this.gridVisible === visible) return;
+		this.gridVisible = visible;
+		this.editingView.rawValue?.setGrid(this.gridVisible, this.gridSize);
+		this.renderShapes();
+	}
+
 	/** The properties pane can live outside the presenting editor group. */
 	public setPresentationActive(active: boolean): void {
 		this.presentationActive = active;
@@ -868,7 +884,8 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		const editPath = this.selection.editingVector && !selected.some(entry => this.commands.components.isInstanceChild(entry.shape.id));
 		editing.render({
 			shapes, camera: this.camera, size: this.canvasSize, editingId: this.text.editingId,
-			background: this.isInfiniteCanvas ? this.properties.background ?? '#ffffff' : undefined,
+			background: this.isInfiniteCanvas ? this.properties.background : undefined,
+			showGrid: this.gridVisible,
 			selectedShapes: worlds,
 			images: this.imageSources,
 			draft: this.input.draft,

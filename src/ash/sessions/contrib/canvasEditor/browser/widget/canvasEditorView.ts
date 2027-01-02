@@ -25,6 +25,7 @@ interface CanvasRenderState {
 	readonly shapes: readonly CanvasShape[];
 	readonly editingId?: string;
 	readonly background?: string;
+	readonly showGrid?: boolean;
 	readonly images: ReadonlyMap<string, CanvasImageSource>;
 	readonly selectedShapes: readonly CanvasShape[];
 	readonly draft: CanvasShape | undefined;
@@ -100,6 +101,11 @@ export class CanvasEditorView extends Disposable {
 		this.domNode.classList.toggle('drawing-tool', tool !== CanvasTool.Hand && tool !== CanvasTool.Select);
 	}
 
+	public setGrid(visible: boolean, size?: number): void {
+		if (size !== undefined) this.domNode.style.setProperty('--ash-canvas-grid-size', `${size}px`);
+		this.domNode.classList.toggle('show-grid', visible && size !== undefined);
+	}
+
 	public applyTransform(viewport: CanvasViewport): void {
 		this.worldDomNode.style.transform = `translate(${viewport.panX}px, ${viewport.panY}px) scale(${viewport.scale})`;
 		this.domNode.style.setProperty('--ash-canvas-pan-x', `${viewport.panX}px`);
@@ -113,7 +119,7 @@ export class CanvasEditorView extends Disposable {
 		if (width && height || !this.domNode.ownerDocument.defaultView?.Path2D) {
 			this.board.render(state.shapes, state.images, {
 				...state.camera.toWorld({ x: 0, y: 0 }), width: width / state.scale, height: height / state.scale,
-			}, state.scale, state.opacity, state.editingId, state.background);
+			}, state.scale, state.opacity, state.editingId, state.background, state.showGrid);
 		}
 		this.domNode.style.backgroundColor = this.board.paintsBackground ? 'transparent' : state.background ?? '';
 		const draft = state.draft;

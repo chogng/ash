@@ -1,4 +1,25 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
+
+export async function chooseSelectOption(page: Page, combobox: Locator, choice: string | { readonly index: number; }): Promise<void> {
+	await combobox.click();
+	const listbox = page.getByRole('listbox');
+	await expect(listbox).toBeVisible();
+	const option = typeof choice === 'string'
+		? listbox.getByRole('option', { name: choice, exact: true })
+		: listbox.getByRole('option').nth(choice.index);
+	await option.click();
+	await expect(listbox).toBeHidden();
+}
+
+export async function readSelectOptions(page: Page, combobox: Locator): Promise<string[]> {
+	await combobox.click();
+	const listbox = page.getByRole('listbox');
+	await expect(listbox).toBeVisible();
+	const labels = await listbox.getByRole('option').evaluateAll(nodes => nodes.map(node => node.textContent?.trim() ?? ''));
+	await page.keyboard.press('Escape');
+	await expect(listbox).toBeHidden();
+	return labels;
+}
 
 export async function startArtifactChat(page: Page, name = 'Chat'): Promise<void> {
 	const conversation = page.locator('[data-part="sessions"]');
@@ -22,7 +43,7 @@ export async function openArtifactExport(page: Page) {
 
 export async function exportArtifactFormat(page: Page, label: string) {
 	const section = await openArtifactExport(page);
-	await section.getByRole('combobox', { name: 'Export format' }).selectOption({ label });
+	await chooseSelectOption(page, section.getByRole('combobox', { name: 'Export format' }), label);
 	const button = section.getByRole('button', { name: 'Export', exact: true });
 	await button.click();
 	return button;

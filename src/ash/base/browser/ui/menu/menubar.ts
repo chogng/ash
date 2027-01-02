@@ -1,5 +1,5 @@
 import './menubar.css';
-import { addDisposableListener, getActiveElement, getComposedEventTarget, getShadowRoot, h, isComposedAncestor, isHTMLElement } from '../../dom.js';
+import { addDisposableListener, getActiveElement, getComposedEventTarget, h, isComposedAncestor, isHTMLElement } from '../../dom.js';
 import { observeResize } from '../../observer.js';
 import { Separator, SubmenuAction, type IAction, type IActionRunner } from '../../../common/actions.js';
 import { Emitter } from '../../../common/event.js';
@@ -10,6 +10,7 @@ import type { ResolvedKeybinding } from '../../../common/keybindings.js';
 import { Button, type IButtonStyles } from '../button/button.js';
 import type { IKeybindingLabelStyles } from '../keybindinglabel/keybindinglabel.js';
 import { AnchorAlignment, AnchorPosition, ContextView, ContextViewFocusRestore } from '../contextview/contextview.js';
+import { resolveOverlayContainer } from '../contextview/overlay.js';
 import { Menu, MENU_MNEMONIC_REGEX, cleanMnemonic, HorizontalDirection, VerticalDirection, type IMenuDirection, type IMenuOptions, type IMenuStyles } from './menu.js';
 import { localize } from '../../../../nls.js';
 
@@ -249,7 +250,7 @@ export class MenuBar extends Disposable {
 		const lifetime = this.popup.value = new DisposableStore();
 		const host = this.options.contextViewContainer?.ownerDocument === this.container.ownerDocument
 			? this.options.contextViewContainer
-			: getShadowRoot(this.element) ?? this.element.closest<HTMLElement>('dialog, [data-color-scheme]') ?? this.container.ownerDocument.body;
+			: resolveOverlayContainer(this.element);
 		const view = lifetime.add(new ContextView(host));
 		const menu = lifetime.add(new Menu(view.element, actions, {
 			className: 'ash-menubar-popup',

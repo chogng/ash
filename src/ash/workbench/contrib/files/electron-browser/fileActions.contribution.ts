@@ -4,7 +4,8 @@ import { localize2, type ILocalizedString } from '../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
-import { IDesktopFileDownloadService, LOCAL_FILE_SYSTEM_CHANNEL_NAME, saveFileDownload, type ILocalFileDownload } from '../../../../platform/files/common/diskFileSystemProviderClient.js';
+import type { URI } from '../../../../base/common/uri.js';
+import { IDesktopFileDownloadService, LOCAL_FILE_SYSTEM_CHANNEL_NAME, saveFileDownload, type IDesktopFileDownloadOptions, type ILocalFileDownload } from '../../../../platform/files/common/diskFileSystemProviderClient.js';
 import { IMainProcessService } from '../../../../platform/ipc/common/mainProcessService.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { INativeHostService } from '../../../common/services.js';
@@ -24,8 +25,8 @@ class DesktopFileDownloadService implements IDesktopFileDownloadService {
 	declare readonly _serviceBrand: undefined;
 	constructor(@IMainProcessService private readonly main: IMainProcessService) { }
 
-	save(name: string, transfer: (target: ILocalFileDownload) => Promise<void>): Promise<void> {
-		return saveFileDownload(this.main.getChannel(LOCAL_FILE_SYSTEM_CHANNEL_NAME), name, transfer);
+	save(name: string, transfer: (target: ILocalFileDownload) => Promise<void>, options?: IDesktopFileDownloadOptions): Promise<URI | undefined> {
+		return saveFileDownload(this.main.getChannel(LOCAL_FILE_SYSTEM_CHANNEL_NAME), name, transfer, options);
 	}
 }
 

@@ -15,11 +15,7 @@
 	margin-bottom: var(--ash-spacing-size120);
 }
 
-.ash-design-text-properties [aria-invalid="true"] {
-	border-color: var(--ash-error-foreground);
-}
-
 .ash-design-text-details > summary:focus-visible {
-	outline: 1px solid var(--ash-focusBorder);
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: 2px;
 }

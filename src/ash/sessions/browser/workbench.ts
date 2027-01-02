@@ -261,6 +261,7 @@ import { ITelemetryService, TelemetryLevel } from '../../platform/telemetry/comm
 import { NullTelemetryService } from '../../platform/telemetry/common/telemetryUtils.js';
 import { IContextMenuService, IContextViewService } from '../../platform/contextview/browser/contextView.js';
 import { ContextViewService } from '../../platform/contextview/browser/contextViewService.js';
+import { registerOverlayContainer } from '../../base/browser/ui/contextview/overlay.js';
 import { setHoverDelegate } from '../../base/browser/ui/hover/hoverDelegate.js';
 import { HoverService, IHoverService } from '../../platform/hover/browser/hoverService.js';
 import { IKeybindingService } from '../../platform/keybinding/common/keybinding.js';
@@ -882,6 +883,7 @@ export abstract class Workbench extends Disposable {
 		// :has() selector that invalidates every role on a grid edit.
 		container.classList.add('ash-sessions-host');
 		container.append(domNode);
+		this._register(registerOverlayContainer(domNode));
 		this._register(toDisposable(() => {
 			domNode.remove();
 			container.classList.remove('ash-sessions-host');

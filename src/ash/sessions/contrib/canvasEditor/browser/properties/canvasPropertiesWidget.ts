@@ -15,11 +15,13 @@ import { PaintPropertiesWidget } from './paintPropertiesWidget.js';
 import { canvasPaints, withCanvasPaintColor } from '../../../canvas/common/model/canvasPaint.js';
 import { VectorPropertiesWidget } from './vectorPropertiesWidget.js';
 import { canvasShapeLabel, canvasShapeNames } from '../../../canvas/common/model/canvasShapes.js';
-import { bindPropertyFields, propertyInput, propertyRow, createCanvasColorPicker } from './canvasPropertyFields.js';
+import { bindPropertyFields, propertyFieldGroup, propertyInput, propertyRow, createCanvasColorPicker } from './canvasPropertyFields.js';
 import { TextPropertiesWidget } from './textPropertiesWidget.js';
 import './canvasPropertiesWidget.css';
 import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
+import { InputBox } from '../../../../../base/browser/ui/inputbox/inputbox.js';
+import { Switch } from '../../../../../base/browser/ui/toggle/toggle.js';
 import { Color } from '../../../../../base/common/color.js';
 import type { IAction } from '../../../../../base/common/actions.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
@@ -37,7 +39,7 @@ export class CanvasPropertiesWidget extends Disposable {
 	public readonly domNode: HTMLElement;
 	private readonly headingDomNode: HTMLElement;
 	private readonly vectorProperties?: VectorPropertiesWidget;
-	private readonly nameInput: HTMLInputElement;
+	private readonly nameInput: InputBox;
 	private readonly arrangementProperties: HTMLElement;
 	private readonly arrangementButtons: { button: Button; enabled: Arrangement; }[] = [];
 	private readonly updates: (() => void)[] = [];
@@ -48,7 +50,7 @@ export class CanvasPropertiesWidget extends Disposable {
 	private currentPage?: CanvasShape;
 	private readonly positionSection: HTMLDetailsElement;
 	private readonly layoutSection: HTMLDetailsElement;
-	private readonly geometryInputs = new Map<GeometryField, HTMLInputElement>();
+	private readonly geometryInputs = new Map<GeometryField, { readonly input: HTMLInputElement; readonly box?: InputBox; }>();
 	private readonly appearanceProperties: HTMLElement;
 	private readonly paints: PaintPropertiesWidget;
 	private readonly effects: EffectPropertiesWidget;
@@ -56,6 +58,7 @@ export class CanvasPropertiesWidget extends Disposable {
 	private readonly fillColors: ColorPicker[] = [];
 	private readonly fillDomNode: HTMLElement;
 	private guide?: HTMLElement;
+	private gridSwitch?: Switch;
 	private exportSection?: ArtifactExportSection;
 	private exportVersion?: string;
 	private exportMode?: CanvasEditorWidget['currentMode'];
@@ -76,10 +79,13 @@ export class CanvasPropertiesWidget extends Disposable {
 		this.domNode.classList.toggle('ash-canvas-page-properties', pageView);
 		this.headingDomNode = h(ownerDocument, 'h2', { className: 'ash-design-properties-heading', attributes: { tabindex: '-1' } });
 		this.domNode.append(this.headingDomNode);
-		this.pageColor = this._register(createCanvasColorPicker(instantiation, ownerDocument, workingCopy.pageViewOptions?.backgroundLabels() ?? {
-			color: localize('sessions.design.pageBackground', 'Page background'),
-			value: localize('sessions.design.pageBackgroundColor', 'Page background color'),
-			opacity: localize('sessions.design.pageBackgroundOpacity', 'Page background opacity (%)'),
+		this.pageColor = this._register(createCanvasColorPicker(instantiation, ownerDocument, {
+			compact: true,
+			...(workingCopy.pageViewOptions?.backgroundLabels() ?? {
+				color: localize('sessions.design.pageBackground', 'Page background'),
+				value: localize('sessions.design.pageBackgroundColor', 'Page background color'),
+				opacity: localize('sessions.design.pageBackgroundOpacity', 'Page background opacity (%)'),
+			}),
 		}));
 		this._register(this.pageColor.onDidChangeColor(color => {
 			const fill = Color.Format.CSS.formatHexA(color, true);
@@ -96,9 +102,11 @@ export class CanvasPropertiesWidget extends Disposable {
 		this.page = h(ownerDocument, 'div', { className: 'ash-design-page-properties' }, this.pageColor.domNode);
 		const layer = this.createSection(localize('sessions.design.layer', 'Layer'));
 		if (pageView) (layer.parentElement as HTMLDetailsElement).open = false;
-		this.nameInput = h(ownerDocument, 'input', { properties: { type: 'text', maxLength: 1024 }, attributes: { 'aria-label': localize('sessions.design.layerName', 'Layer name') } });
-		layer.append(h(ownerDocument, 'label', { className: 'ash-design-property-wide' }, localize('sessions.design.layerName', 'Layer name'), this.nameInput));
-		this._register(addDisposableListener(this.nameInput, 'change', () => {
+		const layerNameLabel = localize('sessions.design.layerName', 'Layer name');
+		const { field: nameField } = propertyFieldGroup(layer, layerNameLabel, true);
+		this.nameInput = this._register(new InputBox(nameField, { presentation: 'compact', ariaLabel: layerNameLabel }));
+		this.nameInput.inputElement.maxLength = 1024;
+		this._register(addDisposableListener(this.nameInput.inputElement, 'change', () => {
 			const shape = this.selectedShape;
 			if (shape && !workingCopy.isBusy) { commands.updateShape({ ...shape, name: this.nameInput.value.trim() }); }
 		}));
@@ -136,14 +144,22 @@ export class CanvasPropertiesWidget extends Disposable {
 		] as const) {
 			const size = field === 'width' || field === 'height';
 			const parent = size ? layout : position;
-			const input = pageView
-				? propertyInput(this._store, propertyRow(parent, label), label, field === 'rotation' ? '°' : 'px')
-				: h(ownerDocument, 'input', { properties: { type: 'number', step: 'any' }, attributes: { 'aria-label': label } });
-			if (size) input.min = '0.001';
-			this.geometryInputs.set(field, input);
-			if (!pageView) {
-				parent.append(h(ownerDocument, 'label', { className: `ash-design-property-field${field === 'rotation' ? ' ash-design-property-wide' : ''}` }, h(ownerDocument, 'span', {}, field === 'width' ? 'W' : field === 'height' ? 'H' : label), input));
+			let input: HTMLInputElement;
+			let box: InputBox | undefined;
+			if (pageView) {
+				input = propertyInput(this._store, propertyRow(parent, label), label, field === 'rotation' ? '°' : 'px');
+			} else {
+				box = this._register(new InputBox(parent, {
+					presentation: 'compact', type: 'number', ariaLabel: label, selectOnFocus: true,
+				}));
+				box.step = 'any';
+				box.element.classList.add('ash-canvas-property-prefixed');
+				if (field === 'rotation') box.element.classList.add('ash-design-property-wide');
+				box.element.prepend(h(ownerDocument, 'span', { className: 'ash-canvas-property-prefix', attributes: { 'aria-hidden': 'true' } }, field === 'width' ? 'W' : field === 'height' ? 'H' : label));
+				input = box.inputElement;
 			}
+			if (size) input.min = '0.001';
+			this.geometryInputs.set(field, { input, box });
 			this._register(addDisposableListener(input, 'change', () => {
 				const shape = this.selectedShape;
 				if (shape && input.checkValidity() && Number.isFinite(input.valueAsNumber)) {
@@ -213,14 +229,13 @@ export class CanvasPropertiesWidget extends Disposable {
 		const frameProperties = h(ownerDocument, 'div', { className: 'ash-design-frame-properties ash-design-property-wide' });
 		layout.append(frameProperties);
 		const frame = () => this.selectedShape?.kind === 'frame' ? this.selectedShape : undefined;
-		const clip = this.fields(frameProperties, 'wide').checkbox(localize('sessions.design.clip', 'Clip contents'), () => !!frame()?.clip, value => {
+		this.fields(frameProperties, 'wide').checkbox(localize('sessions.design.clip', 'Clip contents'), () => !!frame()?.clip, value => {
 			const shape = frame();
 			if (shape) commands.updateShape({ ...shape, clip: value });
 		}, undefined, () => {
 			const shape = frame();
 			return !!shape && !shape.instance && !this.editor.selection.plan.hasInstanceChild;
 		});
-		clip.parentElement!.classList.add('ash-design-property-toggle');
 		const autoLayoutProperties = this.createSection(localize('sessions.design.autoLayout', 'Auto layout'));
 		const autoLayoutFields = h(ownerDocument, 'div', { className: 'ash-design-layout-fields ash-design-property-wide' });
 		this.fields(autoLayoutProperties).select(localize('sessions.design.layoutFlow', 'Layout flow'), [
@@ -242,22 +257,20 @@ export class CanvasPropertiesWidget extends Disposable {
 				if (frame?.kind === 'frame' && frame.autoLayout) { this.updateAutoLayout({ ...frame.autoLayout, [axis]: value }, axis); }
 			});
 		}
+		const notGrid = () => this.selectedLayout?.direction !== 'grid';
 		const alignmentOptions = [['start', localize('sessions.design.start', 'Start')], ['center', localize('sessions.design.center', 'Center')], ['end', localize('sessions.design.end', 'End')]] as const;
-		const crossAlignment = autoLayout.select(localize('sessions.design.crossAlignment', 'Cross-axis alignment'), alignmentOptions, () => this.selectedShape?.kind === 'frame' ? this.selectedShape.autoLayout?.align ?? 'start' : 'start', value => {
+		autoLayout.select(localize('sessions.design.crossAlignment', 'Cross-axis alignment'), alignmentOptions, () => this.selectedShape?.kind === 'frame' ? this.selectedShape.autoLayout?.align ?? 'start' : 'start', value => {
 			const frame = this.selectedShape;
 			if (frame?.kind === 'frame' && frame.autoLayout) { this.updateAutoLayout({ ...frame.autoLayout, align: value }); }
-		});
-		const mainAlignment = autoLayout.select(localize('sessions.design.mainAlignment', 'Main-axis alignment'), [...alignmentOptions, ['space-between', localize('sessions.design.spaceBetween', 'Space between')]], () => this.selectedShape?.kind === 'frame' ? this.selectedShape.autoLayout?.justify ?? 'start' : 'start', value => {
+		}, notGrid);
+		autoLayout.select(localize('sessions.design.mainAlignment', 'Main-axis alignment'), [...alignmentOptions, ['space-between', localize('sessions.design.spaceBetween', 'Space between')]], () => this.selectedShape?.kind === 'frame' ? this.selectedShape.autoLayout?.justify ?? 'start' : 'start', value => {
 			const frame = this.selectedShape;
 			if (frame?.kind === 'frame' && frame.autoLayout) { this.updateAutoLayout({ ...frame.autoLayout, justify: value }); }
-		});
-		const wrap = autoLayout.select(localize('sessions.design.wrap', 'Wrap'), [['none', localize('sessions.design.noWrap', 'No wrap')], ['wrap', localize('sessions.design.wrap', 'Wrap')]], () => this.selectedLayout?.wrap ? 'wrap' : 'none', value => {
+		}, notGrid);
+		autoLayout.select(localize('sessions.design.wrap', 'Wrap'), [['none', localize('sessions.design.noWrap', 'No wrap')], ['wrap', localize('sessions.design.wrap', 'Wrap')]], () => this.selectedLayout?.wrap ? 'wrap' : 'none', value => {
 			const current = this.selectedLayout;
 			if (current && current.direction !== 'grid') { this.updateAutoLayout({ ...current, wrap: value === 'wrap' }); }
-		});
-		this.updates.push(() => {
-			for (const select of [crossAlignment, mainAlignment, wrap]) { select.parentElement!.hidden = this.selectedLayout?.direction === 'grid'; }
-		});
+		}, notGrid);
 		const crossGap = autoLayout.number(localize('sessions.design.lineGap', 'Line gap'), () => this.selectedLayout?.crossGap ?? this.selectedLayout?.gap ?? 0, value => {
 			if (this.selectedLayout) this.updateAutoLayout({ ...this.selectedLayout, crossGap: value });
 		}, () => !!this.selectedLayout?.wrap || this.selectedLayout?.direction === 'grid', { min: 0 });
@@ -266,12 +279,12 @@ export class CanvasPropertiesWidget extends Disposable {
 		});
 		this.updates.push(() => {
 			const grid = this.selectedLayout?.direction === 'grid';
-			for (const [input, label] of [
+			for (const [control, label] of [
 				[crossGap, grid ? localize('sessions.design.rowGap', 'Row gap') : localize('sessions.design.lineGap', 'Line gap')],
 				[gap, grid ? localize('sessions.design.columnGap', 'Column gap') : localize('sessions.design.gap', 'Gap')],
 			] as const) {
-				input.setAttribute('aria-label', label);
-				input.parentElement!.firstChild!.textContent = label;
+				control.input.setAttribute('aria-label', label);
+				control.label.textContent = label;
 			}
 		});
 		for (const [field, label] of [
@@ -305,11 +318,10 @@ export class CanvasPropertiesWidget extends Disposable {
 			['horizontal', localize('sessions.design.horizontalConstraint', 'Horizontal constraint'), localize('sessions.design.left', 'Left'), localize('sessions.design.right', 'Right'), localize('sessions.design.leftRight', 'Left and right')],
 			['vertical', localize('sessions.design.verticalConstraint', 'Vertical constraint'), localize('sessions.design.top', 'Top'), localize('sessions.design.bottom', 'Bottom'), localize('sessions.design.topBottom', 'Top and bottom')],
 		] as const) {
-			const select = this.fields(constraintsProperties).select(label, [['start', start], ['center', localize('sessions.design.center', 'Center')], ['end', end], ['stretch', stretch], ['scale', localize('sessions.design.scale', 'Scale')]], () => this.selectedShape?.constraints?.[axis] ?? 'start', value => {
+			this.fields(constraintsProperties).select(label, [['start', start], ['center', localize('sessions.design.center', 'Center')], ['end', end], ['stretch', stretch], ['scale', localize('sessions.design.scale', 'Scale')]], () => this.selectedShape?.constraints?.[axis] ?? 'start', value => {
 				const shape = this.selectedShape;
 				if (shape && !(shape.kind === 'group' && (value === 'stretch' || value === 'scale'))) { commands.updateShape({ ...shape, constraints: { horizontal: 'start', vertical: 'start', ...shape.constraints, [axis]: value } }); }
-			});
-			this.updates.push(() => { for (const option of select.options) { option.disabled = this.selectedShape?.kind === 'group' && (option.value === 'stretch' || option.value === 'scale'); } });
+			}, undefined, undefined, value => this.selectedShape?.kind === 'group' && (value === 'stretch' || value === 'scale'));
 		}
 		this.updates.push(() => {
 			const shape = this.selectedShape, parent = this.selectedParent;
@@ -324,9 +336,23 @@ export class CanvasPropertiesWidget extends Disposable {
 		});
 	}
 
-	public get layoutGuide(): HTMLElement {
-		const ownerDocument = this.domNode.ownerDocument;
-		return this.guide ??= h(ownerDocument, 'section', { className: 'ash-design-property-section', attributes: { 'aria-label': localize('sessions.design.layoutGuide', 'Layout guide') } }, h(ownerDocument, 'h3', {}, localize('sessions.design.layoutGuide', 'Layout guide')), h(ownerDocument, 'div', { className: 'ash-design-guide-row' }, localize('sessions.design.gridSize', 'Grid · {0} px', 12)));
+	public get layoutGuide(): HTMLElement | undefined {
+		if (!this.editor.hasGrid) return undefined;
+		if (!this.guide) {
+			const ownerDocument = this.domNode.ownerDocument;
+			const row = h(ownerDocument, 'div', { className: 'ash-design-guide-row' });
+			this.gridSwitch = this._register(new Switch(row, {
+				label: localize('sessions.design.gridSize', 'Grid · {0} px', this.editor.gridSize),
+				contentPlacement: 'before-control',
+				checked: this.editor.showGrid,
+				onChange: checked => this.editor.setShowGrid(checked),
+			}));
+			this.guide = h(ownerDocument, 'section', {
+				className: 'ash-design-property-section',
+				attributes: { 'aria-label': localize('sessions.design.layoutGuide', 'Layout guide') },
+			}, h(ownerDocument, 'h3', {}, localize('sessions.design.layoutGuide', 'Layout guide')), row);
+		}
+		return this.guide;
 	}
 
 	public getExportSection(): HTMLElement {
@@ -365,6 +391,7 @@ export class CanvasPropertiesWidget extends Disposable {
 	public createFillPicker(presentation: 'field' | 'swatch' = 'field'): ColorPicker {
 		const picker = this._register(createCanvasColorPicker(this.instantiation, this.domNode.ownerDocument, {
 			swatchOnly: presentation === 'swatch',
+			compact: presentation === 'field',
 			color: localize('sessions.design.fill', 'Fill'),
 			value: localize('sessions.design.fillColor', 'Fill color'),
 			opacity: localize('sessions.design.fillOpacity', 'Fill opacity (%)'),
@@ -568,7 +595,7 @@ export class CanvasPropertiesWidget extends Disposable {
 			['column', localize('sessions.design.cellColumn', 'Column')], ['row', localize('sessions.design.cellRow', 'Row')],
 			['columnSpan', localize('sessions.design.columnSpan', 'Column span')], ['rowSpan', localize('sessions.design.rowSpan', 'Row span')],
 		] as const) {
-			const input = controls.number(label, () => this.selectedShape?.gridCell?.[field] ?? 1, value => {
+			const control = controls.number(label, () => this.selectedShape?.gridCell?.[field] ?? 1, value => {
 				const shape = this.selectedShape;
 				if (!shape || value === undefined) { return; }
 				const axis = field === 'columnSpan' ? 'width' : field === 'rowSpan' ? 'height' : undefined;
@@ -578,12 +605,13 @@ export class CanvasPropertiesWidget extends Disposable {
 					if (updated.kind === 'frame' && updated.autoLayout) { updated = { ...updated, autoLayout: { ...updated.autoLayout, [axis]: 'fixed' } }; }
 				}
 				this.editor.commands.updateShape(updated);
-			}, undefined, { min: 1, max: 1000, integer: true });
+			}, () => (field !== 'column' && field !== 'row') || this.selectedParent?.autoLayout?.grid?.positioning === 'manual', {
+				min: 1, max: 1000, integer: true,
+				enabled: () => !field.endsWith('Span') || this.selectedShape?.kind !== 'group',
+			});
 			this.updates.push(() => {
 				const grid = this.selectedParent?.autoLayout?.grid;
-				input.parentElement!.hidden = (field === 'column' || field === 'row') && grid?.positioning !== 'manual';
-				if (field === 'column' || field === 'columnSpan') { input.max = String(grid?.columns.length ?? 1000); }
-				if (field.endsWith('Span')) { input.disabled ||= this.selectedShape?.kind === 'group'; }
+				if (field === 'column' || field === 'columnSpan') { control.input.max = String(grid?.columns.length ?? 1000); }
 			});
 		}
 		for (const [axis, label] of [['horizontal', localize('sessions.design.cellHorizontalAlignment', 'Horizontal cell alignment')], ['vertical', localize('sessions.design.cellVerticalAlignment', 'Vertical cell alignment')]] as const) {
@@ -634,8 +662,8 @@ export class CanvasPropertiesWidget extends Disposable {
 	public focus(): void {
 		if (!this.selectedShape) { this.headingDomNode.focus(); return; }
 		this.positionSection.open = true;
-		if (this.geometryInputs.get('x')!.disabled) { this.layoutSection.open = true; this.geometryInputs.get('width')!.focus(); }
-		else { this.geometryInputs.get('x')!.focus(); }
+		if (this.geometryInputs.get('x')!.input.disabled) { this.layoutSection.open = true; this.geometryInputs.get('width')!.input.focus(); }
+		else { this.geometryInputs.get('x')!.input.focus(); }
 	}
 
 	public update(shape: CanvasShape | undefined, isVisible: boolean, page?: CanvasShape): void {
@@ -647,10 +675,11 @@ export class CanvasPropertiesWidget extends Disposable {
 		this.page.hidden = this.editor.selection.ids.size > 0 || this.editor.workingCopy.isPageBased && !page;
 		this.pageColor.setColor(Color.Format.CSS.parseHex(this.pageBackground)!, page?.id ?? this.editor.workingCopy.model.value.documentId);
 		this.pageColor.enabled = !this.editor.workingCopy.isBusy && !this.page.hidden && !page?.locked;
+		if (this.gridSwitch) this.gridSwitch.checked = this.editor.showGrid;
 		if (!shape) { for (const picker of this.fillColors) { picker.enabled = false; } }
-		this.nameInput.closest('details')!.hidden = !shape;
+		this.nameInput.element.closest('details')!.hidden = !shape;
 		this.nameInput.value = shape?.name ?? '';
-		this.nameInput.disabled = this.editor.workingCopy.isBusy;
+		this.nameInput.enabled = !this.editor.workingCopy.isBusy;
 		const { selection, workingCopy } = this.editor;
 		this.arrangementProperties.parentElement!.hidden = selection.ids.size === 0;
 		const plan = !workingCopy.isBusy && selection.ids.size > 0 && selection.plan;
@@ -672,11 +701,13 @@ export class CanvasPropertiesWidget extends Disposable {
 		}
 		this.headingDomNode.textContent = canvasShapeLabel(shape);
 		for (const field of ['x', 'y', 'width', 'height', 'rotation'] as const) {
-			const input = this.geometryInputs.get(field)!;
+			const { input, box } = this.geometryInputs.get(field)!;
 			// Suppress floating-point noise in the inspector without rounding the stored geometry.
 			const value = shape[field];
 			input.value = String(Number(this.editor.workingCopy.isPageBased ? value.toFixed(3) : value.toPrecision(15)));
-			input.disabled = this.editor.workingCopy.isBusy || ((field === 'x' || field === 'y') && !!parent?.autoLayout && shape.layoutPositioning !== 'absolute') || (inherited && (field === 'x' || field === 'y' || field === 'rotation' || shape.kind === 'text'));
+			const disabled = this.editor.workingCopy.isBusy || ((field === 'x' || field === 'y') && !!parent?.autoLayout && shape.layoutPositioning !== 'absolute') || (inherited && (field === 'x' || field === 'y' || field === 'rotation' || shape.kind === 'text'));
+			if (box) box.enabled = !disabled;
+			else input.disabled = disabled;
 		}
 		const target = canvasFillTarget(this.editor.workingCopy.kind, shape);
 		const color = Color.Format.CSS.parseHex(this.fillColor(target, shape))!;

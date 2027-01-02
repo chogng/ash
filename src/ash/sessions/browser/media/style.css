@@ -741,6 +741,7 @@
 				.ash-quick-pick,
 				.ash-quick-pick-attached-results,
 				.ash-context-view-menu,
+				.ash-context-view-default:has(> .ash-select-box-list),
 				.ash-hover,
 				.ash-dialog,
 				.ash-notifications-center,
@@ -1129,7 +1130,7 @@
  * consuming space, including on fields with leading or trailing actions. */
 .ash-sessions-window
 	:is(
-		.ash-input-box.ash-input-box-field,
+		.ash-input-box.ash-input-box-field:not(.ash-color-picker-input *),
 		.ash-text-field,
 		input.ash-general-setting-control,
 		input.ash-editor-setting-text

@@ -2,6 +2,7 @@ import '../../../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { Event } from '../../../../../base/common/event.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { createTestEditorServices } from '../../../../../workbench/test/common/testEditorServices.js';
 import { IAssetService } from '../../../../../platform/assets/common/assetService.js';
 import { IMenuService } from '../../../../../platform/actions/common/actions.js';
@@ -62,12 +63,24 @@ test('A standalone canvas gains Ash export when its importer registers and keeps
 	using editor = services.createInstance(CanvasEditorWidget, document, controller);
 	editor.initialize();
 	assert.equal(CommandsRegistry.hasCommand('sessions.design.mode.motion'), false);
-	assert.equal(CommandsRegistry.hasCommand('sessions.design.mode.code'), false);
 	assert.equal(CommandsRegistry.hasCommand('sessions.design.mode.draw'), true);
 	editor.setMode(CanvasEditorMode.Motion);
-	editor.setMode(CanvasEditorMode.Code);
 	assert.equal(editor.hasProperties, true);
 	assert.deepEqual(editor.propertySections, []);
-	const formats = editor.properties.getExportSection().querySelectorAll('option');
-	assert.deepEqual(Array.from(formats, option => option.value), ['svg', 'ash']);
+	controller.model.applyEdit([{ id: generateUuid(), kind: 'rectangle', x: 0, y: 0, width: 100, height: 60, rotation: 0, fill: '#808080', opacity: 1 }]);
+	const section = editor.properties.getExportSection();
+	const scrollTo = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTo');
+	Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value(): void { } });
+	document.body.append(section);
+	try {
+		const trigger = section.querySelector<HTMLElement>('[role="combobox"][aria-label="Export format"]')!;
+		trigger.click();
+		const listbox = document.getElementById(trigger.getAttribute('aria-controls')!)!;
+		assert.deepEqual(Array.from(listbox.querySelectorAll('[role="option"]'), option => option.textContent), ['SVG', 'Ash source file (.ash)']);
+		trigger.click();
+	} finally {
+		section.remove();
+		if (scrollTo) Object.defineProperty(HTMLElement.prototype, 'scrollTo', scrollTo);
+		else Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo');
+	}
 });

@@ -538,7 +538,8 @@ test('Sessions Design contribution keeps its viewport and applies canvas cursor 
 	await expect(page.locator('[data-part="auxiliarybar"]')).toBeVisible();
 	const properties = page.locator('[data-part="auxiliarybar"]');
 	await expect(properties.locator('.ash-composite-bar')).toBeHidden();
-	await expect(properties.locator('.ash-pane-composite-title')).toBeHidden();
+	await expect(properties.locator('.ash-pane-composite-title')).toBeVisible();
+	await expect(properties.locator('.ash-pane-composite-title').getByRole('button', { name: 'Close Properties', exact: true })).toBeVisible();
 	await expect(properties.getByRole('tab')).toHaveCount(0);
 	await expect(properties).toContainText('Select one object to edit its properties.');
 	await expect(canvas.locator('.ash-sessions-design-properties')).toHaveCount(0);
@@ -629,7 +630,7 @@ test('Sessions Design contribution keeps its viewport and applies canvas cursor 
 	await expect(properties.getByRole('tab')).toHaveCount(0);
 	await openDesign();
 	await expect(canvas).toBeVisible();
-	await expect(properties.locator('.ash-pane-composite-title')).toBeHidden();
+	await expect(properties.locator('.ash-pane-composite-title')).toBeVisible();
 	await expect(properties.getByRole('spinbutton', { name: 'X', exact: true })).toHaveValue('42');
 	await expect(canvas.locator('rect[data-shape-id]')).toHaveAttribute('x', '42');
 	await expect(layers.getByRole('treeitem', { name: 'Rectangle', exact: true })).toHaveAttribute(
@@ -811,11 +812,6 @@ test(
 				bytes: Array.from(originalBytes),
 			});
 		}
-		await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Code', exact: true }).click();
-		await expect(canvas.getByRole('textbox', { name: 'Generated code', exact: true })).toHaveValue(
-			/href="data:image\/png;base64,/u,
-		);
-		await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Design', exact: true }).click();
 		await rename(join(directory, 'design.ash'), join(directory, 'moved.ash'));
 		if (target.kind === 'electron') {
 			if (!('windows' in application)) {
@@ -973,7 +969,7 @@ test(
 );
 
 test(
-	'Sessions Design exports SVG and HTML and reopens grouped text and paths through the file service',
+	'Sessions Design exports SVG and reopens grouped text and paths through the file service',
 	{ tag: ['@browser-ui', '@electron-app-server'] },
 	async ({ application, target, testWorkspace, workbench }) => {
 		const page = await workbench.openAgentsWindow(target.kind);
@@ -1070,24 +1066,7 @@ test(
 		}, svg);
 		expect(parsed).toMatchObject({ text: '中文 <script>', selection: false, script: false, error: false });
 		expect(parsed.path).toContain(' C ');
-		await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Code', exact: true }).click();
-		const source = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue();
-		if (target.kind === 'electron' && 'windows' in application) {
-			await application.evaluate(({ dialog }, folder) => {
-				dialog.showSaveDialog = async () => ({ canceled: false, filePath: `${folder}/design.html` });
-			}, directory);
-		}
-		await expect(canvas.getByRole('button', { name: 'Export code', exact: true })).toHaveCount(0);
-		await exportArtifactFormat(page, 'Export code');
-		if (target.kind === 'browser') {
-			const dialog = page.getByRole('dialog', { name: 'Export code', exact: true });
-			await dialog.getByRole('textbox').fill('design.html');
-			await dialog.getByRole('button', { name: 'OK', exact: true }).click();
-		}
-		await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('Exported design.html');
-		expect(await read('design.html')).toBe(source);
 		await expect(canvas).not.toHaveClass(/\bdirty\b/u);
-		await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Design', exact: true }).click();
 		await canvas.focus();
 		await page.keyboard.press('ControlOrMeta+z');
 		const previousCanvas = await canvas.elementHandle();
@@ -1105,6 +1084,44 @@ test(
 		await expect(layer).toHaveCount(1);
 		expect(await layer.evaluate((canvas: HTMLCanvasElement) => canvas.getContext('2d')!
 			.getImageData(0, 0, canvas.width, canvas.height).data.some((value, i) => i % 4 === 3 && value > 0))).toBe(true);
+	},
+);
+
+test(
+	'Sessions Design exports website and Ash file to a user-chosen folder outside the workspace',
+	{ tag: ['@electron-app-server'] },
+	async ({ application, target, workbench }) => {
+		if (!('windows' in application)) {
+			throw new Error('Expected Electron application');
+		}
+		const outsideDir = await mkdtemp(join(tmpdir(), 'ash-design-export-'));
+		try {
+			const page = await workbench.openAgentsWindow(target.kind);
+			await openDesignWithProperties(page);
+			const canvas = page.getByRole('region', { name: 'Design canvas' });
+			await canvas.focus();
+			await page.keyboard.press('f');
+			await canvas.focus();
+			await page.keyboard.press('r');
+			const websitePath = join(outsideDir, 'site.html');
+			await application.evaluate(({ dialog }, filePath) => {
+				dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+			}, websitePath);
+			await exportArtifactFormat(page, 'Export website');
+			await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('Exported site.html');
+			const html = await readFile(websitePath, 'utf8');
+			expect(html).toContain('<!doctype html>');
+			expect(html).toContain('<svg');
+			const sourcePath = join(outsideDir, 'outside.ash');
+			await application.evaluate(({ dialog }, filePath) => {
+				dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+			}, sourcePath);
+			await exportArtifactFormat(page, 'Ash source file (.ash)');
+			await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('Saved outside.ash');
+			expect((await readSavedCanvas(sourcePath)).shapes).toHaveLength(1);
+		} finally {
+			await rm(outsideDir, { recursive: true, force: true });
+		}
 	},
 );
 

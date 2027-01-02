@@ -1,6 +1,6 @@
 import { readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
-import { exportArtifactFormat, openArtifactExport } from '../../../automation/artifacts.js';
+import { exportArtifactFormat, openArtifactExport, readSelectOptions } from '../../../automation/artifacts.js';
 import { expect, test } from '../../../automation/test.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 
@@ -181,7 +181,7 @@ test('Docs exports DOCX, PDF and Markdown files from Properties', { tag: ['@brow
 	await page.keyboard.insertText('Export sample 中文');
 	const section = await openArtifactExport(page);
 	const names = ['Word document (.docx)', 'PDF document (.pdf)', 'Markdown file (.md)'];
-	await expect(section.locator('option')).toHaveText(names);
+	expect(await readSelectOptions(page, section.getByRole('combobox', { name: 'Export format' }))).toEqual(names);
 	await page.screenshot({ path: testInfo.outputPath('docs-export-properties.png') });
 	for (const [index, extension] of ['docx', 'pdf', 'md'].entries()) {
 		const downloading = page.waitForEvent('download');

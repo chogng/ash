@@ -1,21 +1,19 @@
-.ash-design-properties-view:has(> .ash-slide-properties-header) {
+.ash-design-properties-view.ash-slide-properties-view {
 	container: canvas-page-properties / size;
 	overflow: auto;
 	font-size: var(--ash-fontSize-body1);
 }
 
-.ash-slide-properties-header {
+.ash-slide-properties-tabs {
 	--ash-tab-height: var(--ash-spacing-size280);
 	--ash-tab-border-radius: var(--ash-cornerRadius-large);
 	--ash-tabList-itemContentInset: var(--ash-spacing-size80);
 	--ash-tabList-activeBackground: var(--ash-list-hoverBackground);
 	display: flex;
-	flex: none;
+	flex: 1 1 auto;
+	min-width: 0;
 	align-items: center;
-	justify-content: space-between;
-	padding: var(--ash-spacing-size80);
-	gap: var(--ash-spacing-size40);
-	border-bottom: var(--ash-strokeThickness) solid var(--ash-border);
+	padding-inline-start: var(--ash-spacing-size80);
 
 	> .ash-tab-list {
 		min-width: 0;

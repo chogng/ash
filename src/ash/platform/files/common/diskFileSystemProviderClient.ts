@@ -45,23 +45,46 @@ export interface ILocalFileDownload {
 	cancel(): void;
 }
 
+export interface IDesktopFileDownloadFilter {
+	readonly name: string;
+	readonly extensions: readonly string[];
+}
+
+export interface IDesktopFileDownloadOptions {
+	readonly title?: string;
+	readonly filters?: readonly IDesktopFileDownloadFilter[];
+	readonly validateTarget?: (resource: URI) => void;
+}
+
 /** Publishes a downloaded file at a location chosen by the desktop user. */
 export interface IDesktopFileDownloadService {
 	readonly _serviceBrand: undefined;
-	save(name: string, transfer: (target: ILocalFileDownload) => Promise<void>): Promise<void>;
+	save(name: string, transfer: (target: ILocalFileDownload) => Promise<void>, options?: IDesktopFileDownloadOptions): Promise<URI | undefined>;
 }
 
 export const IDesktopFileDownloadService = createDecorator<IDesktopFileDownloadService>('desktopFileDownload');
 
 /** Borrows the Main-owned download until publication, cancellation, or renderer shutdown. */
-export async function saveFileDownload(channel: IChannel, name: string, transfer: (target: ILocalFileDownload) => Promise<void>): Promise<void> {
+export async function saveFileDownload(
+	channel: IChannel,
+	name: string,
+	transfer: (target: ILocalFileDownload) => Promise<void>,
+	options?: IDesktopFileDownloadOptions,
+): Promise<URI | undefined> {
 	const id = generateUuid();
-	const ready = new DeferredPromise<boolean>();
+	const ready = new DeferredPromise<{ readonly accepted: boolean; readonly resource?: URI; }>();
 	using cancellation = new CancellationTokenSource();
 	let failure: Error | undefined;
-	using subscription = channel.listen<unknown>('download', { id, name })(value => {
+	const request = {
+		id,
+		name,
+		...(options?.title ? { title: options.title } : {}),
+		...(options?.filters?.length ? { filters: options.filters.map(filter => ({ name: filter.name, extensions: [...filter.extensions] })) } : {}),
+	};
+	using subscription = channel.listen<unknown>('download', request)(value => {
 		if (isRecord(value) && (value.kind === 'ready' || value.kind === 'dismissed')) {
-			void ready.complete(value.kind === 'ready');
+			const resource = value.kind === 'ready' && typeof value.resource === 'string' ? URI.parse(value.resource) : undefined;
+			void ready.complete({ accepted: value.kind === 'ready', resource });
 		} else {
 			failure = isRecord(value) && value.kind === 'error' && typeof value.message === 'string'
 				? new Error(value.message)
@@ -70,7 +93,8 @@ export async function saveFileDownload(channel: IChannel, name: string, transfer
 			cancellation.cancel();
 		}
 	});
-	if (!await ready.p) return;
+	const opened = await ready.p;
+	if (!opened.accepted) return undefined;
 
 	const token = cancellation.token;
 	let cleanup: Promise<void> | undefined;
@@ -78,6 +102,7 @@ export async function saveFileDownload(channel: IChannel, name: string, transfer
 	const discard = (): Promise<void> => cleanup ??= channel.call('cancelDownload', { id });
 	using cancelRequested = token.onCancellationRequested(() => { void discard().catch(() => undefined); });
 	try {
+		if (opened.resource) options?.validateTarget?.(opened.resource);
 		await transfer({
 			token,
 			write: async data => {
@@ -94,9 +119,11 @@ export async function saveFileDownload(channel: IChannel, name: string, transfer
 			},
 			cancel: () => cancellation.cancel(),
 		});
+		return published ? opened.resource : undefined;
 	} catch (error) {
 		if (failure) throw failure;
 		if (!token.isCancellationRequested || !isCancellationError(error)) throw error;
+		return undefined;
 	} finally {
 		if (!published) await discard();
 	}

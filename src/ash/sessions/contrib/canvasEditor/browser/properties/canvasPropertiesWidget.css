@@ -1,4 +1,14 @@
 .ash-sessions-design-properties {
+	--ash-input-style-input-background: color-mix(
+		in srgb,
+		var(--ash-foreground) 5%,
+		transparent
+	);
+	--ash-input-style-input-border: var(--ash-contrastBorder, transparent);
+	--ash-select-style-select-background: var(
+		--ash-input-style-input-background
+	);
+	--ash-select-style-select-border: var(--ash-input-style-input-border);
 	display: none;
 	min-height: 0;
 	min-width: 0;
@@ -32,7 +42,8 @@
 .ash-design-property-section[hidden],
 .ash-design-frame-properties[hidden],
 .ash-design-layout-fields[hidden],
-.ash-sessions-design-properties label[hidden],
+.ash-design-property-field-group[hidden],
+.ash-sessions-design-properties .ash-toggle[hidden],
 .ash-design-page-properties[hidden] {
 	display: none;
 }
@@ -77,6 +88,7 @@
 .ash-design-property-fields {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
+	align-items: end;
 	gap: var(--ash-spacing-size120) var(--ash-spacing-size80);
 	padding-top: var(--ash-spacing-size120);
 }
@@ -84,6 +96,7 @@
 .ash-design-layout-fields {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
+	align-items: end;
 	gap: var(--ash-spacing-size120) var(--ash-spacing-size80);
 }
 
@@ -97,100 +110,73 @@
 	min-width: 0;
 	white-space: normal;
 	height: auto;
-	min-height: var(--ash-spacing-size320);
-	border-color: var(--ash-contrastBorder);
+	min-height: var(--ash-spacing-size280);
 }
 
 .ash-sessions-design-properties .ash-design-property-wide {
 	grid-column: 1 / -1;
 }
 
-.ash-sessions-design-properties label {
+.ash-design-property-field-group {
 	display: flex;
 	min-width: 0;
 	flex-direction: column;
 	align-items: stretch;
 	gap: var(--ash-spacing-size40);
+}
+
+.ash-design-property-label {
 	color: var(--ash-description-foreground);
 }
 
-.ash-sessions-design-properties
-	input:where(:not(.ash-canvas-property-values input)),
-.ash-sessions-design-properties select {
-	box-sizing: border-box;
+.ash-sessions-design-properties .ash-input-box.ash-input-box-compact {
+	min-width: 0;
+	min-height: var(--ash-spacing-size280);
+	border-radius: var(--ash-cornerRadius-large);
+}
+
+.ash-sessions-design-properties .ash-input-box.ash-canvas-property-prefixed {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	align-items: center;
+
+	> input {
+		min-width: 0;
+	}
+}
+
+.ash-canvas-property-prefix {
+	padding-inline-start: var(--ash-spacing-size80);
+	color: var(--ash-description-foreground);
+	user-select: none;
+}
+
+.ash-sessions-design-properties .ash-select-box.ash-select-box-field {
 	width: 100%;
 	min-width: 0;
-	min-height: var(--ash-spacing-size320);
-	padding: var(--ash-spacing-size40) var(--ash-spacing-size80);
-	color: var(--ash-input-foreground);
-	background: var(--ash-input-background);
-	border: var(--ash-strokeThickness) solid var(--ash-input-border);
-	border-radius: var(--ash-cornerRadius-medium);
-	font: inherit;
+
+	> .ash-select-box-button {
+		min-height: var(--ash-spacing-size280);
+		padding-inline: var(--ash-spacing-size100);
+		border-radius: var(--ash-cornerRadius-large);
+	}
 }
 
-.ash-sessions-design-properties .ash-design-property-field {
-	flex-direction: row;
-	align-items: center;
-	gap: var(--ash-spacing-size80);
-	padding-left: var(--ash-spacing-size80);
-	background: var(--ash-input-background);
-	border: var(--ash-strokeThickness) solid var(--ash-input-border);
-	border-radius: var(--ash-cornerRadius-medium);
-	color: var(--ash-description-foreground);
+.ash-sessions-design-properties .ash-color-picker-input:not(.swatch-only) {
+	--ash-input-background: var(--ash-input-style-input-background);
+	--ash-input-border: var(--ash-input-style-input-border);
+	border-radius: var(--ash-cornerRadius-large);
 }
 
-.ash-design-property-field > span {
-	flex-shrink: 0;
-}
-
-.ash-sessions-design-properties .ash-design-property-field > input {
-	border: 0;
-	background: transparent;
-}
-
-.ash-sessions-design-properties
-	input:where(:not(.ash-canvas-property-values input))[type="number"] {
-	appearance: textfield;
-}
-.ash-sessions-design-properties
-	input:where(
-		:not(.ash-canvas-property-values input)
-	)::-webkit-inner-spin-button {
-	appearance: none;
-}
-
-.ash-sessions-design-properties
-	input:where(:not(.ash-canvas-property-values input)):focus-visible,
-.ash-sessions-design-properties select:focus-visible,
-.ash-design-property-section > summary:focus-visible {
-	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
-	outline-offset: -1px;
-}
-
-.ash-sessions-design-properties
-	input:where(:not(.ash-canvas-property-values input)):disabled,
-.ash-sessions-design-properties textarea:disabled,
-.ash-sessions-design-properties select:disabled {
-	color: var(--ash-muted-foreground);
-}
-
-.ash-sessions-design-properties .ash-design-property-toggle {
-	flex-direction: row;
-	align-items: center;
-	gap: var(--ash-spacing-size80);
+.ash-sessions-design-properties .ash-checkbox {
 	min-height: var(--ash-spacing-size280);
+	gap: var(--ash-spacing-size80);
 	color: var(--ash-foreground);
 }
 
-.ash-sessions-design-properties
-	input:where(:not(.ash-canvas-property-values input))[type="checkbox"] {
-	width: var(--ash-spacing-size160);
-	height: var(--ash-spacing-size160);
-	min-height: var(--ash-spacing-size160);
-	margin: 0;
-	padding: 0;
-	flex-shrink: 0;
+.ash-design-property-section > summary:focus-visible {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: -1px;
 }
 
 .ash-design-fill {
@@ -201,10 +187,13 @@
 }
 
 .ash-design-guide-row {
-	padding: var(--ash-spacing-size80);
-	background: var(--ash-input-background);
-	border: var(--ash-strokeThickness) solid var(--ash-input-border);
-	border-radius: var(--ash-cornerRadius-medium);
+	display: flex;
+	align-items: center;
+	min-height: var(--ash-spacing-size280);
+
+	> .ash-switch {
+		width: 100%;
+	}
 }
 
 .ash-design-properties-heading:focus-visible {
@@ -226,20 +215,6 @@
 
 .ash-sessions-design-properties .ash-design-resource-controls {
 	padding: var(--ash-spacing-size80) 0;
-}
-
-.ash-sessions-design-properties .ash-design-resource-controls label {
-	display: flex;
-	flex-direction: column;
-	gap: var(--ash-spacing-size40);
-	min-width: 0;
-}
-
-.ash-sessions-design-properties .ash-design-resource-controls input,
-.ash-sessions-design-properties .ash-design-resource-controls select {
-	width: 100%;
-	min-width: 0;
-	box-sizing: border-box;
 }
 
 .ash-sessions-design-properties .ash-design-resource-controls p,

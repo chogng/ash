@@ -28,6 +28,7 @@ import { URI } from '../../../common/uri.js';
 import { ActionBar, prepareActions } from '../actionbar/actionbar.js';
 import { ActionViewItem, SeparatorActionViewItem, type ActionViewItemOptions } from '../actionbar/actionViewItems.js';
 import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, ContextView, ContextViewFocusRestore, ContextViewHideReason } from '../contextview/contextview.js';
+import { resolveOverlayContainer } from '../contextview/overlay.js';
 import { getHoverDelegate, HoverHideDelay, HoverPointerGracePeriod } from '../hover/hoverDelegate.js';
 import { appendIcon, getWindowIcon } from '../lxicons/lxicon.js';
 import { KeybindingLabel } from '../keybindinglabel/keybindinglabel.js';
@@ -472,8 +473,7 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 		const sharedView = this.options.submenuOptions?.submenuContextView;
 		if (!this.contextView) {
 			this.contextView = sharedView ?? this._register(new ContextView(
-				this.contextViewContainer ?? trigger.closest('.ash-context-view')?.parentElement ??
-				getShadowRoot(trigger) ?? trigger.closest<HTMLElement>('dialog, [data-color-scheme]') ?? trigger.ownerDocument.body,
+				this.contextViewContainer ?? trigger.closest('.ash-context-view')?.parentElement ?? resolveOverlayContainer(trigger),
 			));
 			if (sharedView) this._register(toDisposable(() => this.close()));
 			else this._register(this.contextView.onDidHide(reason => this.onSubmenuHidden(reason)));

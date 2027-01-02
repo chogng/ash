@@ -1,15 +1,8 @@
 .ash-sessions-design-stage:has(> .ash-design-start:not([hidden])) {
-	--ash-fade-surface: color-mix(
-		in srgb,
-		var(--ash-foreground) 6%,
-		var(--ash-editor-background)
-	);
+	--ash-fade-surface: var(--ash-canvas-workspace-background);
 
 	> .ash-canvas-viewport {
-		background-image: linear-gradient(
-			var(--ash-fade-surface),
-			var(--ash-fade-surface)
-		);
+		background-image: none;
 	}
 }
 

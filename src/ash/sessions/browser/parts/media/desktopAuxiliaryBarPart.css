@@ -5,9 +5,15 @@
 }
 
 .ash-code-editor-groups
-	.ash-desktop-auxiliarybar:not(.has-docked-tabs)
+	.ash-desktop-auxiliarybar:not(.has-docked-tabs, .has-docked-title)
 	> .ash-workbench-part-title {
 	display: none;
+}
+
+.ash-code-editor-groups
+	.ash-desktop-auxiliarybar.has-docked-title
+	> .ash-workbench-part-title {
+	border-bottom: var(--ash-strokeThickness) solid var(--ash-border);
 }
 
 .ash-floating-details

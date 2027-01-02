@@ -10,8 +10,6 @@ An empty design shows [DesignEmptyView](browser/designEmptyView.ts). Choosing a 
 
 Try [Window Garden](../../../../../examples/design-prototypes/WindowGarden.ash) using **Your library → New → Import Ash file…**. Play **Sweet basil**, choose **Add to cart** to open an overlay, then **Keep browsing** to dismiss it or **Confirm pickup** to navigate to another artboard. The example uses local interactions only. Select a button layer in the editor and expand **Interactions** to inspect its trigger, action and destination.
 
-**[Code](browser/designCode.contribution.ts) → Preview HTML** renders the [generated HTML, CSS and SVG](browser/designCodeGenerator.ts) beside the source. It shows layout and CSS animations. The code view releases the preview when hidden.
-
 **[Ask Ash](../canvasEditor/browser/controller/canvasAskActions.ts)** prepares a chat draft with the selected layers or text range. A managed Design keeps its editable canvas in the conversation.
 
 ## Agent-authored prototypes

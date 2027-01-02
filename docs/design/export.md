@@ -26,20 +26,20 @@ before it can offer Export. Individual files already support download.
 These are the current local outputs. A format can require content, such as a
 visible slide or a timed scene.
 
-| Artifact                                                                             | Formats                        | Scope                                                                                                           |
-| ------------------------------------------------------------------------------------ | ------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| [Docs](../../src/ash/sessions/contrib/docs/browser/docsImportExport.ts)              | DOCX, PDF, Markdown            | Current document, including unsaved edits. A DOCX copy preserves the package when available.                    |
-| [Sheets](../../src/ash/sessions/contrib/sheets/common/workbookModel.ts)              | CSV                            | Raw cells of the current worksheet. A filter view does not change the export.                                   |
-| [Data](../../src/ash/sessions/contrib/data/common/dataModel.ts)                      | CSV                            | All original rows of the current source. A shared dashboard shows filtered results.                             |
-| [Slides](../../src/ash/sessions/contrib/slides/browser/slidesImportExport.ts)        | PPTX, PDF, PNG, Ash source     | PPTX and PDF use the deck. PNG uses the current slide in the editor or the cover from a card.                   |
-| [Whiteboard](../../src/ash/sessions/contrib/whiteboard/browser/whiteboardActions.ts) | PNG, SVG, Ash source           | Board artwork. PNG uses a still image for video.                                                                |
-| [Design](../../src/ash/sessions/contrib/design/browser/designExport.ts)              | SVG, PNG, HTML, Ash source     | Vector or raster artwork, runnable HTML source with editable JSON, or a site linking visible frames.            |
-| [Motion](../../src/ash/sessions/contrib/motion/browser/motionExport.ts)              | MP4, GIF, PNG, SVG, Ash source | Film or scene, cover or current frame, and the canvas SVG. Source audio is available for supported MP4 exports. |
+| Artifact                                                                             | Formats                            | Scope                                                                                                           |
+| ------------------------------------------------------------------------------------ | ---------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| [Docs](../../src/ash/sessions/contrib/docs/browser/docsImportExport.ts)              | DOCX, PDF, Markdown                | Current document, including unsaved edits. A DOCX copy preserves the package when available.                    |
+| [Sheets](../../src/ash/sessions/contrib/sheets/common/workbookModel.ts)              | CSV                                | Raw cells of the current worksheet. A filter view does not change the export.                                   |
+| [Data](../../src/ash/sessions/contrib/data/common/dataModel.ts)                      | CSV                                | All original rows of the current source. A shared dashboard shows filtered results.                             |
+| [Slides](../../src/ash/sessions/contrib/slides/browser/slidesImportExport.ts)        | PPTX, PDF, PNG, Ash source         | PPTX and PDF use the deck. PNG uses the current slide in the editor or the cover from a card.                   |
+| [Whiteboard](../../src/ash/sessions/contrib/whiteboard/browser/whiteboardActions.ts) | PNG, SVG, Ash source               | Board artwork. PNG uses a still image for video.                                                                |
+| [Design](../../src/ash/sessions/contrib/design/browser/designExport.ts)              | SVG, PNG, Website HTML, Ash source | Vector or raster artwork, or a standalone website linking visible frames.                                       |
+| [Motion](../../src/ash/sessions/contrib/motion/browser/motionExport.ts)              | MP4, GIF, PNG, SVG, Ash source     | Film or scene, cover or current frame, and the canvas SVG. Source audio is available for supported MP4 exports. |
 
 ## Artifact commands
 
 Open **Properties → Export** in the editor, choose a format and select **Export**.
-The control stays in Properties when the editor switches to Code or Motion.
+The control stays in Properties when the editor switches to Motion.
 The artifact menu, canvas context menus and playback toolbar have no export
 actions. The canvas context menu also omits **Save a copy**.
 
@@ -230,9 +230,7 @@ flowchart TD
   `isCurrent` check. Artifacts builds the same guarded actions for Properties
   and cards. An optional `property` descriptor sets the selector value and label.
 - [Design](../../src/ash/sessions/contrib/design/browser/designExport.ts)
-  distinguishes **Export code** (`design.html`, including editable project
-  data) from **Export website** (`site.html`, visible frames and navigation).
-  Code mode displays a preview. Properties and cards can save the generated source.
+  provides **SVG**, **PNG** and **Export website** (`site.html`, visible frames and navigation).
 - [Motion](../../src/ash/sessions/contrib/motion/browser/motionExport.ts)
   supports the full film and cover on cards. In the player, Properties also
   offers the current frame and the current scene. The player pauses and

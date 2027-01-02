@@ -16,6 +16,7 @@ export class CanvasBoard {
 	private roots?: readonly CanvasShape[];
 	private editingId?: string;
 	private background?: string;
+	private showGrid = false;
 	private rasterized = false;
 
 	get paintsBackground(): boolean { return !!this.live?.paintsBackground; }
@@ -28,7 +29,7 @@ export class CanvasBoard {
 		if (!svg.hasAttribute('display')) svg.setAttribute('display', 'block');
 	}
 
-	render(shapes: readonly CanvasShape[], images: ReadonlyMap<string, CanvasImageSource>, viewport: CanvasBounds, zoom: number, opacity?: ReadonlyMap<string, number>, editingId?: string, background?: string): void {
+	render(shapes: readonly CanvasShape[], images: ReadonlyMap<string, CanvasImageSource>, viewport: CanvasBounds, zoom: number, opacity?: ReadonlyMap<string, number>, editingId?: string, background?: string, showGrid = false): void {
 		const owner = this.svg.ownerDocument.defaultView;
 		const optimized = !this.domPreview && !opacity && (this.live || !this.scene.requiresFullSvg && owner?.Path2D) && viewport.width && viewport.height;
 		const pixels = zoom * (owner?.devicePixelRatio ?? 1);
@@ -50,16 +51,17 @@ export class CanvasBoard {
 			this.layers = undefined;
 		}
 		if (this.area && previous === this.area && shapes === this.roots
-			&& (this.live ? editingId === this.editingId && background === this.background && this.live.matchesImages(images) : !this.scene.hasExternalContent)) return;
+			&& (this.live ? editingId === this.editingId && background === this.background && showGrid === this.showGrid && this.live.matchesImages(images) : !this.scene.hasExternalContent)) return;
 		this.editingId = editingId;
 		this.background = background;
+		this.showGrid = showGrid;
 		this.roots = shapes;
 		if (!!previous !== !!this.area || opacity) this.retained = undefined;
 		if (!opacity) this.retained ??= new WeakMap();
 		let layers = this.layers;
 		layers?.begin(this.area);
 		if (this.live) {
-			const painted = !!(this.area && layers && this.live.paint(this.area, shapes, images, layers, editingId, background));
+			const painted = !!(this.area && layers && this.live.paint(this.area, shapes, images, layers, editingId, background, showGrid));
 			// A lost context can hide the canvas before this render. Track
 			// the SVG representation independently from DOM visibility.
 			if (painted !== this.rasterized) {

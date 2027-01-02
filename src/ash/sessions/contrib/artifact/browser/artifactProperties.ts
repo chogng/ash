@@ -12,7 +12,7 @@ import { AuxiliaryBarVisibleContext, FocusedViewContext } from '../../../../work
 import { ViewContainerLocation } from '../../../../workbench/common/views.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { AgentWindowModeContext, SessionsEntryDetailsContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
-import { SessionsViewRegistry } from '../../../common/views.js';
+import { registerDockedViewTitle, SessionsViewRegistry } from '../../../common/views.js';
 import { chatCreationKinds, type ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import { artifactPropertiesContainerId } from '../common/artifactWorkspace.js';
 import './artifactProperties.css';
@@ -56,6 +56,7 @@ export function registerArtifactProperties(pane: PropertiesViewPaneConstructor, 
 	const viewId = `${id}.view`;
 	SessionsViewRegistry.registerStaticViewContainer({ id, title, localizationKey, location: ViewContainerLocation.AuxiliaryBar, order: 2 });
 	SessionsViewRegistry.registerStaticViews(id, [{ id: viewId, title, localizationKey, ctorDescriptor, canToggleVisibility: false, canMoveView: false }]);
+	registerDockedViewTitle(id);
 
 	const show = options?.show ?? localize2('sessions.artifacts.showProperties', 'Show Properties');
 	const hide = options?.hide ?? localize2('sessions.artifacts.hideProperties', 'Hide Properties');

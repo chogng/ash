@@ -12,7 +12,7 @@ import { PaneCompositePart } from '../../../workbench/browser/parts/paneComposit
 import '../../../workbench/browser/parts/auxiliarybar/media/auxiliaryBarPart.css';
 import { IViewDescriptorService, ViewContainerLocation } from '../../../workbench/common/views.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
-import { getDockedViewTabs } from '../../common/views.js';
+import { getDockedViewTabs, hasDockedViewTitle } from '../../common/views.js';
 import { IPaneCompositePartService } from '../../../workbench/services/panecomposite/browser/panecomposite.js';
 import { IViewsService } from '../../../workbench/services/views/common/viewsService.js';
 
@@ -115,9 +115,11 @@ export class AuxiliaryBarPart extends PaneCompositePart {
 		if (!composite) return;
 		const projection = composite.partTitleProjection;
 		const tabs = getDockedViewTabs(composite.getId());
+		const hasTitle = !tabs && (!!projection || hasDockedViewTitle(composite.getId()));
 		this.compositeBar.setContainerScope(tabs);
 		this.setCompositeBarVisible(!!tabs);
 		this.domNode.classList.toggle('has-docked-tabs', !!tabs);
+		this.domNode.classList.toggle('has-docked-title', hasTitle);
 		this.fallbackTitle.textContent = composite.title;
 		this.setTitleProjection({ ...projection, content: tabs ? undefined : projection?.content ?? this.fallbackTitle });
 	}

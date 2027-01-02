@@ -71,6 +71,7 @@ export abstract class CanvasPropertiesViewPane extends ViewPane {
 
 	protected renderProperties({ properties }: CanvasEditorWidget, _store: DisposableStore): void {
 		properties.domNode.append(properties.page, ...properties.shapeSections);
+		if (properties.layoutGuide) properties.domNode.append(properties.layoutGuide);
 	}
 
 	protected getModeProperties(_editor: CanvasEditorWidget): ICanvasModeProperties | undefined { return undefined; }

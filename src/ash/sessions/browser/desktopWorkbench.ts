@@ -2,6 +2,7 @@ import { bindSashFeedbackPresentation, type IBoundarySashes, Orientation } from 
 import { LayoutPriority } from '../../base/browser/ui/splitview/splitview.js';
 import { addDisposableListener, Dimension, h, type IDimension } from '../../base/browser/dom.js';
 import { registerMenuRegions } from '../../base/browser/ui/contextview/contextview.js';
+import { registerOverlayContainer } from '../../base/browser/ui/contextview/overlay.js';
 import { getWindowId } from '../../base/browser/window.js';
 import { observeElementSize } from '../../base/browser/observer.js';
 import {
@@ -530,6 +531,7 @@ export class DesktopWorkbenchLayout
 		const resources = this.auxiliaryContainers.set(window, new DisposableStore());
 		const { container } = window;
 		resources.add(registerMenuRegions(container.ownerDocument, menuRegions));
+		resources.add(registerOverlayContainer(container));
 		for (const event of ['focus', 'keydown', 'pointerdown'] as const) {
 			resources.add(addDisposableListener(window.window, event, () => this.activateContainer(container), true));
 		}

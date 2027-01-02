@@ -1,74 +1,88 @@
-import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
+import { SelectBox, type SelectOption } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
-import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { defaultButtonStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { artifactExportActions, type ArtifactExportSource } from './artifactExport.js';
 import './artifactExportSection.css';
+
+interface ExportEntry {
+	readonly value: string;
+	readonly label: string;
+	readonly action: IAction;
+}
 
 /** The editor owns the selected format. A refresh can replace the document or the available formats. */
 export class ArtifactExportSection extends Disposable {
 	readonly element: HTMLElement;
-	private readonly select: HTMLSelectElement;
+	private readonly select: SelectBox;
 	private readonly button: Button;
 	private readonly listeners = this._register(new DisposableStore());
-	private actions: readonly IAction[] = [];
+	private entries: readonly ExportEntry[] = [];
+	private selectedValue: string | undefined;
 	private running = false;
 
 	constructor(document: Document, private readonly run: (action: IAction) => Promise<unknown> = async action => action.run()) {
 		super();
 		const label = localize('sessions.artifacts.export', 'Export');
-		this.select = h(document, 'select', { attributes: { 'aria-label': localize('sessions.design.exportFormat', 'Export format') } });
-		const row = h(document, 'div', { className: 'ash-artifact-export-row' }, this.select);
+		const row = h(document, 'div', { className: 'ash-artifact-export-row' });
+		this.select = this._register(new SelectBox(row, {
+			ariaLabel: localize('sessions.design.exportFormat', 'Export format'),
+			presentation: 'field',
+			compactIndicator: true,
+			options: [],
+		}, { ...defaultSelectBoxStyles, selectBackground: undefined, selectBorder: undefined }));
 		this.button = this._register(new Button(row, {
 			...defaultButtonStyles, presentation: 'secondary', label,
 			onClick: () => { void this.submit().catch(onUnexpectedError); },
 		}));
 		this.element = h(document, 'section', { className: 'ash-artifact-export', attributes: { 'aria-label': label } },
 			h(document, 'h3', {}, label), row);
-		this._register(addDisposableListener(this.select, 'change', () => this.refresh()));
+		this._register(this.select.onDidSelect(({ value }) => {
+			this.selectedValue = value;
+			this.refresh();
+		}));
 	}
 
 	update(source: ArtifactExportSource): void {
-		const previous = this.select.value;
 		this.listeners.clear();
-		this.actions = artifactExportActions(source);
-		for (const [index, action] of this.actions.entries()) {
+		const actions = artifactExportActions(source);
+		this.entries = actions.map((action, index) => {
 			const property = source.formats[index].property;
-			const value = property?.value ?? action.id;
-			const label = property?.label ?? action.label;
-			const option = this.select.options[index];
-			if (!option || option.value !== value || option.text !== label) {
-				this.select.options[index] = h(this.element.ownerDocument, 'option', { properties: { value } }, label);
-			}
 			if (action.onDidChange) this.listeners.add(action.onDidChange(() => this.refresh()));
-		}
-		if (this.select.length !== this.actions.length) this.select.length = this.actions.length;
-		if (this.element.hidden !== (this.actions.length === 0)) this.element.hidden = this.actions.length === 0;
-		if (this.select.value !== previous) this.select.value = previous;
-		if (this.select.selectedIndex < 0) this.select.selectedIndex = 0;
+			return {
+				value: property?.value ?? action.id,
+				label: property?.label ?? action.label,
+				action,
+			};
+		});
+		if (this.element.hidden !== (this.entries.length === 0)) this.element.hidden = this.entries.length === 0;
 		this.refresh();
 	}
 
 	refresh(): void {
-		let available = false;
-		for (const [index, action] of this.actions.entries()) {
-			const option = this.select.options[index];
-			const disabled = !action.enabled;
-			if (option.disabled !== disabled) option.disabled = disabled;
-			if (!disabled) available = true;
+		const options: SelectOption[] = this.entries.map(({ value, label, action }) => ({
+			value, label, disabled: !action.enabled,
+		}));
+		const target = this.selectedValue !== undefined && this.entries.some(entry => entry.value === this.selectedValue)
+			? this.selectedValue : this.entries[0]?.value;
+		this.selectedValue = target;
+		if (!sameOptions(this.select.options, options) || this.select.value !== target) {
+			this.select.setOptions(options, target);
 		}
+		const available = this.entries.some(({ action }) => action.enabled);
 		const disabled = this.running || !available;
-		if (this.select.disabled !== disabled) this.select.disabled = disabled;
-		const selected = this.select.selectedOptions[0];
-		const enabled = !disabled && !!selected && !selected.disabled;
+		if (this.select.enabled !== !disabled) this.select.enabled = !disabled;
+		const selected = this.entries[this.select.selectedIndex];
+		const enabled = !disabled && !!selected?.action.enabled;
 		if (this.button.enabled !== enabled) this.button.enabled = enabled;
 	}
 
 	private async submit(): Promise<void> {
-		const action = this.actions[this.select.selectedIndex];
+		const action = this.entries[this.select.selectedIndex]?.action;
 		if (this.running || !action?.enabled) return;
 		this.running = true;
 		this.refresh();
@@ -79,4 +93,9 @@ export class ArtifactExportSection extends Disposable {
 			if (!this.isDisposed) this.refresh();
 		}
 	}
+}
+
+function sameOptions(left: readonly SelectOption[], right: readonly SelectOption[]): boolean {
+	return left.length === right.length && left.every((item, index) =>
+		item.value === right[index].value && item.label === right[index].label && !!item.disabled === !!right[index].disabled);
 }

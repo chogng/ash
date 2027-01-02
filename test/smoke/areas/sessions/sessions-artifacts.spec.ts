@@ -1,7 +1,7 @@
 import { readSavedCanvas } from '../../../automation/canvas.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
-import { exportArtifactFormat, openArtifactExport, startArtifactChat } from '../../../automation/artifacts.js';
+import { chooseSelectOption, exportArtifactFormat, openArtifactExport, readSelectOptions, startArtifactChat } from '../../../automation/artifacts.js';
 import { clickCanvasBackgroundMenu, openDesignWithProperties, inspectCanvasMenu, paintColor, paintPixel } from '../../../automation/design.js';
 import { mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -696,20 +696,16 @@ test('Sessions Design vector booleans keep editable operands, holes, history and
 			return element.getContext('2d')!.getImageData((point.x - box.x) * element.width / box.width, (point.y - box.y) * element.height / box.height, 1, 1).data[3] > 0;
 		});
 	})).toEqual([true, false]);
-	await expect(properties.getByRole('combobox', { name: 'Contour', exact: true }).locator('option')).toHaveCount(2);
-	await properties.getByRole('combobox', { name: 'Contour', exact: true }).selectOption('1');
+	expect(await readSelectOptions(page, properties.getByRole('combobox', { name: 'Contour', exact: true }))).toHaveLength(2);
+	await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Contour', exact: true }), '2');
 	const anchor = properties.getByRole('spinbutton', { name: 'Anchor X', exact: true }); const before = Number(await anchor.inputValue());
 	await canvas.press('ArrowRight'); await expect(anchor).toHaveValue(String(before + 1));
 	await canvas.press('ControlOrMeta+z'); await expect(anchor).toHaveValue(String(before));
 	await page.screenshot({ path: testInfo.outputPath('design-vector-booleans.png') });
 	if (target.kind === 'browser') {
 		await reopenOutlinedDesign(page, 'vectors.ash');
-		await canvas.press('Tab'); await expect(properties.getByRole('combobox', { name: 'Contour', exact: true }).locator('option')).toHaveCount(2);
+		await canvas.press('Tab'); expect(await readSelectOptions(page, properties.getByRole('combobox', { name: 'Contour', exact: true }))).toHaveLength(2);
 	}
-	await canvas.getByRole('button', { name: 'Code', exact: true }).click();
-	const code = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue();
-	expect(code).toContain('"subpaths"'); expect(code).toContain('fill-rule="nonzero"');
-	expect(code).toContain('<path');
 });
 
 test('Sessions Design edits four gradient types, canvas stops and paint stacks through save and reopen', async ({ target, workbench }, testInfo) => {
@@ -728,7 +724,7 @@ test('Sessions Design edits four gradient types, canvas stops and paint stacks t
 	await field('Height', '160');
 	await paintColor(page, '#ff0000');
 	const type = properties.getByRole('combobox', { name: 'Fill type', exact: true });
-	await type.selectOption('linear');
+	await chooseSelectOption(page, type, 'Linear gradient');
 	const surface = canvas.locator('.ash-canvas-surface');
 	await expect(surface).toBeVisible();
 	const colors = () => surface.evaluate((node: HTMLCanvasElement) => {
@@ -740,33 +736,32 @@ test('Sessions Design edits four gradient types, canvas stops and paint stacks t
 	await expect(canvas.locator('[data-gradient-stop]')).toHaveCount(2);
 	await expect.poll(async () => new Set((await colors()).map(color => color.join())).size).toBeGreaterThan(1);
 	await properties.getByRole('button', { name: 'Add gradient stop', exact: true }).click(); await field('Gradient stop position (%)', '50'); await paintColor(page, '#0000ff');
-	const stops = properties.getByRole('combobox', { name: 'Gradient stop', exact: true }); await expect(stops.locator('option')).toHaveCount(3);
+	const stops = properties.getByRole('combobox', { name: 'Gradient stop', exact: true }); expect(await readSelectOptions(page, stops)).toHaveLength(3);
 	await canvas.press('ArrowRight'); await expect(properties.getByRole('spinbutton', { name: 'Gradient stop position (%)', exact: true })).toHaveValue('51');
 	const handle = canvas.locator('[data-gradient-stop]').nth(1), box = await handle.boundingBox(); expect(box).toBeTruthy();
 	await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2); await page.mouse.down(); await page.mouse.move(box!.x + box!.width / 2 + 24, box!.y + box!.height / 2, { steps: 4 }); await page.mouse.up();
 	await expect(properties.getByRole('spinbutton', { name: 'Gradient stop position (%)', exact: true })).toHaveValue('61'); await canvas.press('ControlOrMeta+z'); await expect(properties.getByRole('spinbutton', { name: 'Gradient stop position (%)', exact: true })).toHaveValue('51');
-	for (const next of ['radial', 'angular', 'diamond']) {
+	for (const next of ['Radial gradient', 'Angular gradient', 'Diamond gradient']) {
 		const previous = await colors();
-		await type.selectOption(next);
+		await chooseSelectOption(page, type, next);
 		await expect.poll(colors).not.toEqual(previous);
 	}
 	await field('Gradient start X (%)', '50'); await field('Gradient start Y (%)', '50'); await field('Gradient end X (%)', '100'); await field('Gradient end Y (%)', '50'); await field('Gradient axis X (%)', '50'); await field('Gradient axis Y (%)', '100');
-	await properties.getByRole('button', { name: 'Duplicate fill', exact: true }).click(); await field('Paint opacity (%)', '35'); await properties.getByRole('combobox', { name: 'Fill blend mode', exact: true }).selectOption('screen');
-	await properties.getByRole('button', { name: 'Move fill down', exact: true }).click(); await expect(properties.getByRole('combobox', { name: 'Fill layer', exact: true }).locator('option')).toHaveCount(2);
+	await properties.getByRole('button', { name: 'Duplicate fill', exact: true }).click(); await field('Paint opacity (%)', '35'); await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Fill blend mode', exact: true }), 'Screen');
+	await properties.getByRole('button', { name: 'Move fill down', exact: true }).click(); expect(await readSelectOptions(page, properties.getByRole('combobox', { name: 'Fill layer', exact: true }))).toHaveLength(2);
 	const stack = await colors();
 	const visible = properties.getByRole('checkbox', { name: 'Fill visible', exact: true });
 	await visible.uncheck();
 	await expect(visible).not.toBeChecked();
 	await visible.check();
 	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'gradients.ash'); await canvas.press('Tab'); }
-	await expect(type).toHaveValue('diamond'); await expect(stops.locator('option')).toHaveCount(3);
-	await expect(properties.getByRole('combobox', { name: 'Fill layer', exact: true }).locator('option')).toHaveCount(2);
+	await expect(type).toHaveText('Diamond gradient'); expect(await readSelectOptions(page, stops)).toHaveLength(3);
+	expect(await readSelectOptions(page, properties.getByRole('combobox', { name: 'Fill layer', exact: true }))).toHaveLength(2);
 	await expect.poll(colors).toEqual(stack);
 	const paintedBox = await canvas.locator('.ash-sessions-design-shapes > [data-shape-id]').boundingBox(); expect(paintedBox).toBeTruthy();
 	const corner = await paintPixel(page, paintedBox!.x + 12, paintedBox!.y + 12); expect(corner.slice(0, 3)).toEqual([255, 255, 255]);
 	const center = await paintPixel(page, paintedBox!.x + paintedBox!.width / 2, paintedBox!.y + paintedBox!.height / 2); expect(center[0]).toBeGreaterThan(240); expect(center[1]).toBeLessThan(20); expect(center[2]).toBeLessThan(20);
 	await page.screenshot({ path: testInfo.outputPath('design-gradients.png') });
-	await canvas.getByRole('button', { name: 'Code', exact: true }).click(); const code = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue(); expect(code).toContain('data:image/png;base64,'); expect(code).toContain('mix-blend-mode: screen'); expect(code).toContain('"type": "diamond"');
 });
 
 test('Sessions Design smooths corners and preserves aligned strokes around holes through outlining and reopen', async ({ target, workbench }, testInfo) => {
@@ -796,17 +791,16 @@ test('Sessions Design smooths corners and preserves aligned strokes around holes
 	await canvas.press('ControlOrMeta+a'); await properties.getByRole('button', { name: 'Subtract selection', exact: true }).click(); await canvas.press('ControlOrMeta+e');
 	await field('Stroke width', '10'); const alignment = properties.getByRole('combobox', { name: 'Stroke alignment', exact: true });
 	const inside = (x: number, y: number) => plain.evaluate((path, p) => (path as SVGGeometryElement).isPointInFill(new DOMPoint(p.x, p.y)), { x, y });
-	await alignment.selectOption('inside'); await expect(canvas.locator('path[clip-path]')).toHaveCount(1);
+	await chooseSelectOption(page, alignment, 'Inside'); await expect(canvas.locator('path[clip-path]')).toHaveCount(1);
 	await properties.getByRole('button', { name: 'Outline stroke', exact: true }).click();
 	expect(await inside(-5, 50)).toBe(false); expect(await inside(5, 50)).toBe(true); expect(await inside(45, 50)).toBe(true); expect(await inside(55, 50)).toBe(false); expect(await inside(100, 50)).toBe(false);
-	await canvas.press('ControlOrMeta+z'); await alignment.selectOption('outside'); await expect(canvas.locator('path[mask]')).toHaveCount(1);
+	await canvas.press('ControlOrMeta+z'); await chooseSelectOption(page, alignment, 'Outside'); await expect(canvas.locator('path[mask]')).toHaveCount(1);
 	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'aligned.ash'); await canvas.press('Tab'); }
-	await expect(alignment).toHaveValue('outside');
+	await expect(alignment).toHaveText('Outside');
 	await page.screenshot({ path: testInfo.outputPath('design-stroke-alignment.png') });
 	await properties.getByRole('button', { name: 'Outline stroke', exact: true }).click();
 	expect(await inside(-5, 50)).toBe(true); expect(await inside(5, 50)).toBe(false); expect(await inside(45, 50)).toBe(false); expect(await inside(55, 50)).toBe(true); expect(await inside(100, 50)).toBe(false);
-	await canvas.press('ControlOrMeta+z'); await canvas.getByRole('button', { name: 'Code', exact: true }).click();
-	const code = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue(); expect(code).toContain('maskUnits="userSpaceOnUse"'); expect(code).toContain('"strokeAlignment": "outside"');
+	await canvas.press('ControlOrMeta+z');
 });
 
 test('Sessions Design edits independent arrow endpoints, preserves network endpoints and outlines exported tips', async ({ target, workbench }, testInfo) => {
@@ -826,7 +820,7 @@ test('Sessions Design edits independent arrow endpoints, preserves network endpo
 	await canvas.press('Tab');
 	await field('Stroke width', '12');
 	const start = properties.getByRole('combobox', { name: 'Start endpoint', exact: true }), end = properties.getByRole('combobox', { name: 'End endpoint', exact: true });
-	await start.selectOption('round'); await end.selectOption('triangle-arrow');
+	await chooseSelectOption(page, start, 'Round'); await chooseSelectOption(page, end, 'Triangle arrow');
 	const group = canvas.locator('.ash-sessions-design-shapes > g[data-shape-id]'); const tips = group.locator(':scope > path[fill]:not([fill="none"])');
 	const geometry = await tips.getAttribute('d'); await expect(tips).not.toHaveAttribute('d', '');
 	const tipBounds = await tips.evaluate(path => { const b = (path as SVGGraphicsElement).getBBox(); return { x: b.x, y: b.y, width: b.width, height: b.height }; });
@@ -838,15 +832,14 @@ test('Sessions Design edits independent arrow endpoints, preserves network endpo
 	expect(await outlined.evaluate((path, p) => (path as SVGGeometryElement).isPointInFill(new DOMPoint(p.x, p.y)), besideTip)).toBe(false);
 	for (const key of ['x', 'y', 'width', 'height'] as const) { expect(Math.abs(tipBounds[key] - outlinedBounds[key])).toBeLessThan(.1); }
 	await canvas.press('ControlOrMeta+z'); await expect(tips).toHaveAttribute('d', geometry!); await canvas.press('Escape');
-	await end.selectOption('diamond-arrow'); await properties.getByRole('combobox', { name: 'Width profile', exact: true }).selectOption('both');
-	await expect(end).toHaveValue('butt'); await end.selectOption('line-arrow'); await expect(properties.getByRole('combobox', { name: 'Width profile', exact: true })).toHaveValue('uniform');
+	await chooseSelectOption(page, end, 'Diamond arrow'); await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Width profile', exact: true }), 'Taper both ends');
+	await expect(end).toHaveText('None'); await chooseSelectOption(page, end, 'Line arrow'); await expect(properties.getByRole('combobox', { name: 'Width profile', exact: true })).toHaveText('Uniform');
 	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'arrows.ash'); await canvas.press('Tab'); }
-	await expect(end).toHaveValue('line-arrow');
+	await expect(end).toHaveText('Line arrow');
 	await properties.getByRole('button', { name: 'Convert to vector network', exact: true }).click();
-	const node = properties.getByRole('combobox', { name: 'Path node', exact: true }); await node.selectOption({ value: '1' });
-	const endpoint = properties.getByRole('combobox', { name: 'Endpoint style', exact: true }); await expect(endpoint).toHaveValue('line-arrow'); await endpoint.selectOption('reverse-triangle');
+	const node = properties.getByRole('combobox', { name: 'Path node', exact: true }); await chooseSelectOption(page, node, '2');
+	const endpoint = properties.getByRole('combobox', { name: 'Endpoint style', exact: true }); await expect(endpoint).toHaveText('Line arrow'); await chooseSelectOption(page, endpoint, 'Reverse triangle');
 	await page.screenshot({ path: testInfo.outputPath('design-arrow-endpoints.png') });
-	await canvas.getByRole('button', { name: 'Code', exact: true }).click(); const code = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue(); expect(code).toContain('"endpoint": "reverse-triangle"');
 });
 
 test('Sessions Design rounds editable nodes and previews signed offsets with holes and undo', async ({ target, workbench }, testInfo) => {
@@ -868,8 +861,8 @@ test('Sessions Design rounds editable nodes and previews signed offsets with hol
 	const artwork = canvas.locator('.ash-sessions-design-shapes > path[data-shape-id]');
 	const inside = (x: number, y: number) => artwork.evaluate((path, p) => (path as SVGGeometryElement).isPointInFill(new DOMPoint(p.x, p.y)), { x, y });
 	expect(await inside(1, 1)).toBe(false); expect(await inside(20, 20)).toBe(true);
-	await canvas.press('Enter'); const nodes = properties.getByRole('combobox', { name: 'Path node', exact: true }); await expect(nodes.locator('option')).toHaveCount(4);
-	await nodes.selectOption({ value: '0' }); await field('Node corner radius', '0'); expect(await inside(1, 1)).toBe(true);
+	await canvas.press('Enter'); const nodes = properties.getByRole('combobox', { name: 'Path node', exact: true }); expect(await readSelectOptions(page, nodes)).toHaveLength(4);
+	await chooseSelectOption(page, nodes, '1'); await field('Node corner radius', '0'); expect(await inside(1, 1)).toBe(true);
 	await canvas.press('ControlOrMeta+z'); expect(await inside(1, 1)).toBe(false);
 	await canvas.press('Escape'); await field('Node corner radius', '0');
 	const original = await artwork.getAttribute('d');
@@ -881,15 +874,15 @@ test('Sessions Design rounds editable nodes and previews signed offsets with hol
 	await canvas.press('Enter'); await expect(properties.getByRole('spinbutton', { name: 'Width', exact: true })).toHaveValue('180');
 	await canvas.press('ControlOrMeta+z'); await expect(artwork).toHaveAttribute('d', original!);
 	await properties.getByRole('button', { name: 'Offset vector', exact: true }).click(); await field('Offset amount', '10');
-	await properties.getByRole('combobox', { name: 'Offset join', exact: true }).selectOption('round'); expect(await inside(-9, -9)).toBe(false);
-	await properties.getByRole('combobox', { name: 'Offset join', exact: true }).selectOption('miter'); expect(await inside(-9, -9)).toBe(true);
+	await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Offset join', exact: true }), 'Round'); expect(await inside(-9, -9)).toBe(false);
+	await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Offset join', exact: true }), 'Square'); expect(await inside(-9, -9)).toBe(true);
 	await field('Offset amount', '-1000'); await properties.getByRole('button', { name: 'Apply offset', exact: true }).click(); await expect(artwork).toHaveCount(0);
 	await canvas.press('ControlOrMeta+z'); await expect(artwork).toHaveAttribute('d', original!);
 	await canvas.press('Escape'); await canvas.press('e'); await field('X', '50'); await field('Y', '25'); await field('Width', '100'); await field('Height', '50');
 	await canvas.press('ControlOrMeta+a'); await properties.getByRole('button', { name: 'Subtract selection', exact: true }).click(); await canvas.press('ControlOrMeta+e');
 	await properties.getByRole('button', { name: 'Offset vector', exact: true }).click(); await field('Offset amount', '5');
 	expect(await inside(100, 50)).toBe(false); expect(await inside(-3, 50)).toBe(true);
-	await properties.getByRole('combobox', { name: 'Offset join', exact: true }).selectOption('round');
+	await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Offset join', exact: true }), 'Round');
 	await properties.getByRole('button', { name: 'Apply offset', exact: true }).click();
 	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'offsets.ash'); }
 	expect(await inside(100, 50)).toBe(false);
@@ -912,9 +905,9 @@ test('Sessions Design variable width supports canvas points, numeric editing, ou
 	await canvas.press('v');
 	await canvas.press('Tab');
 	await field('Stroke width', '20');
-	await properties.getByRole('combobox', { name: 'Width profile', exact: true }).selectOption('both');
-	const points = properties.getByRole('combobox', { name: 'Width point', exact: true }); await expect(points.locator('option')).toHaveCount(3);
-	await points.selectOption({ index: 1 }); await field('Width at point', '60');
+	await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Width profile', exact: true }), 'Taper both ends');
+	const points = properties.getByRole('combobox', { name: 'Width point', exact: true }); expect(await readSelectOptions(page, points)).toHaveLength(3);
+	await chooseSelectOption(page, points, { index: 1 }); await field('Width at point', '60');
 	const ribbon = canvas.locator('.ash-sessions-design-shapes > g[data-shape-id] > path'); await expect(ribbon).toHaveCount(1);
 	const wide = await ribbon.getAttribute('d');
 	const center = canvas.locator('[data-width-handle="center"]').nth(1), bounds = (await center.boundingBox())!;
@@ -924,16 +917,16 @@ test('Sessions Design variable width supports canvas points, numeric editing, ou
 	const side = canvas.locator('[data-width-handle="edge"]').nth(2), sideBounds = (await side.boundingBox())!;
 	await page.mouse.move(sideBounds.x + sideBounds.width / 2, sideBounds.y + sideBounds.height / 2); await page.mouse.down(); await page.mouse.move(sideBounds.x + sideBounds.width / 2, sideBounds.y + sideBounds.height / 2 - 15, { steps: 4 }); await page.mouse.up();
 	await expect(ribbon).not.toHaveAttribute('d', wide!); await canvas.press('ControlOrMeta+z'); await expect(ribbon).toHaveAttribute('d', wide!);
-	await viewport.click({ position: { x: 160, y: 180 }, modifiers: ['Control'] }); await expect(points.locator('option')).toHaveCount(4);
-	await canvas.press('Delete'); await expect(points.locator('option')).toHaveCount(3); await canvas.press('ControlOrMeta+z'); await expect(points.locator('option')).toHaveCount(4);
+	await viewport.click({ position: { x: 160, y: 180 }, modifiers: ['Control'] }); expect(await readSelectOptions(page, points)).toHaveLength(4);
+	await canvas.press('Delete'); expect(await readSelectOptions(page, points)).toHaveLength(3); await canvas.press('ControlOrMeta+z'); expect(await readSelectOptions(page, points)).toHaveLength(4);
 	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'widths.ash'); await canvas.press('Tab'); }
-	await expect(points.locator('option')).toHaveCount(4);
+	expect(await readSelectOptions(page, points)).toHaveLength(4);
 	const ribbonBounds = await ribbon.evaluate(path => { const b = (path as SVGGraphicsElement).getBBox(); return { x: b.x, y: b.y, width: b.width, height: b.height }; });
 	await properties.getByRole('button', { name: 'Outline stroke', exact: true }).click();
 	const outlinedBounds = await canvas.locator('.ash-sessions-design-shapes > path[data-shape-id]').evaluate(path => { const b = (path as SVGGraphicsElement).getBBox(); return { x: b.x, y: b.y, width: b.width, height: b.height }; });
 	for (const key of ['x', 'y', 'width', 'height'] as const) { expect(Math.abs(ribbonBounds[key] - outlinedBounds[key])).toBeLessThan(.1); }
 	await expect(canvas.locator('.ash-sessions-design-shapes > path[data-shape-id]')).toHaveCount(1); await expect(properties.getByRole('spinbutton', { name: 'Stroke width', exact: true })).toHaveValue('0');
-	await canvas.press('ControlOrMeta+z'); await expect(points.locator('option')).toHaveCount(4);
+	await canvas.press('ControlOrMeta+z'); expect(await readSelectOptions(page, points)).toHaveLength(4);
 	await page.screenshot({ path: testInfo.outputPath('design-variable-width.png') });
 });
 
@@ -946,13 +939,13 @@ test('Sessions Design branches shared vector nodes and paints network regions', 
 	await canvas.press('v'); await canvas.press('Tab'); await canvas.press('Enter');
 	await properties.getByRole('button', { name: 'Convert to vector network', exact: true }).click();
 	const nodes = properties.getByRole('combobox', { name: 'Path node', exact: true });
-	await expect(nodes.locator('option')).toHaveCount(3);
+	expect(await readSelectOptions(page, nodes)).toHaveLength(3);
 	const anchors = canvas.locator('.ash-sessions-design-path-handle[data-path-point="anchor"]');
 	await canvas.press('p'); await anchors.nth(0).click(); const viewportBox = (await viewport.boundingBox())!; await page.mouse.move(viewportBox.x + 80, viewportBox.y + 240); await page.mouse.down(); await page.mouse.move(viewportBox.x + 100, viewportBox.y + 260); await page.mouse.up();
-	await expect(nodes.locator('option')).toHaveCount(4);
-	await expect(properties.getByRole('combobox', { name: 'Network segment', exact: true }).locator('option')).toHaveCount(4);
+	expect(await readSelectOptions(page, nodes)).toHaveLength(4);
+	expect(await readSelectOptions(page, properties.getByRole('combobox', { name: 'Network segment', exact: true }))).toHaveLength(4);
 	await canvas.press('Escape'); await canvas.press('v');
-	await nodes.selectOption('0');
+	await chooseSelectOption(page, nodes, '1');
 	const before = await canvas.locator('.ash-sessions-design-shapes > g[data-shape-id] > path').last().getAttribute('d');
 	await canvas.press('ArrowRight');
 	await expect(canvas.locator('.ash-sessions-design-shapes > g[data-shape-id] > path').last()).not.toHaveAttribute('d', before!);
@@ -961,14 +954,13 @@ test('Sessions Design branches shared vector nodes and paints network regions', 
 	await properties.getByRole('checkbox', { name: 'Region filled', exact: true }).uncheck();
 	await expect(canvas.locator('.ash-sessions-design-shapes > g[data-shape-id] > path').first()).toHaveAttribute('d', '');
 	await canvas.press('ControlOrMeta+z'); await expect(properties.getByRole('checkbox', { name: 'Region filled', exact: true })).toBeChecked();
-	await properties.getByRole('button', { name: 'Split segment', exact: true }).click(); await expect(nodes.locator('option')).toHaveCount(5);
+	await properties.getByRole('button', { name: 'Split segment', exact: true }).click(); expect(await readSelectOptions(page, nodes)).toHaveLength(5);
 	await properties.getByRole('spinbutton', { name: 'Segment start handle Y', exact: true }).fill('45'); await properties.getByRole('spinbutton', { name: 'Segment start handle Y', exact: true }).press('Tab');
 	await expect(canvas.locator('[data-network-edge="0"][data-path-point="outgoing"]')).toHaveCount(1);
 	const regionColor = properties.getByRole('textbox', { name: 'Region color', exact: true }); await regionColor.fill('#2266cc'); await regionColor.press('Tab');
 	await expect(canvas.locator('.ash-sessions-design-shapes > g[data-shape-id] > path[fill="#2266cc"]')).toHaveCount(1);
-	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'network.ash'); await canvas.press('Tab'); await expect(nodes.locator('option')).toHaveCount(5); await expect(regionColor).toHaveValue('2266CC'); }
+	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'network.ash'); await canvas.press('Tab'); expect(await readSelectOptions(page, nodes)).toHaveLength(5); await expect(regionColor).toHaveValue('2266CC'); }
 	await page.screenshot({ path: testInfo.outputPath('design-vector-network.png') });
-	await canvas.getByRole('button', { name: 'Code', exact: true }).click(); const code = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue(); expect(code).toContain('"network"'); expect(code).toContain('fill="#2266cc"');
 });
 
 test('Sessions Design connects crossings, merges anchors and previews simplification with atomic undo', async ({ target, workbench }, testInfo) => {
@@ -980,11 +972,11 @@ test('Sessions Design connects crossings, merges anchors and previews simplifica
 	await canvas.press('v'); await canvas.press('Tab'); await canvas.press('Enter');
 	const nodes = properties.getByRole('combobox', { name: 'Path node', exact: true }), segments = properties.getByRole('combobox', { name: 'Network segment', exact: true });
 	await properties.getByRole('button', { name: 'Add intersection nodes', exact: true }).click();
-	await expect(nodes.locator('option')).toHaveCount(5); await expect(segments.locator('option')).toHaveCount(6);
-	await expect(properties.getByRole('combobox', { name: 'Fill region', exact: true }).locator('option')).toHaveCount(2);
-	await canvas.press('ControlOrMeta+z'); await expect(nodes.locator('option')).toHaveCount(4);
+	expect(await readSelectOptions(page, nodes)).toHaveLength(5); expect(await readSelectOptions(page, segments)).toHaveLength(6);
+	expect(await readSelectOptions(page, properties.getByRole('combobox', { name: 'Fill region', exact: true }))).toHaveLength(2);
+	await canvas.press('ControlOrMeta+z'); expect(await readSelectOptions(page, nodes)).toHaveLength(4);
 	await canvas.press('p'); await viewport.click({ position: { x: 220, y: 220 } });
-	await expect(nodes.locator('option')).toHaveCount(5); await expect(segments.locator('option')).toHaveCount(6);
+	expect(await readSelectOptions(page, nodes)).toHaveLength(5); expect(await readSelectOptions(page, segments)).toHaveLength(6);
 	await canvas.press('v');
 	const anchors = canvas.locator('.ash-sessions-design-path-handle[data-path-point="anchor"]');
 	const junction = await anchors.evaluateAll(elements => {
@@ -992,28 +984,28 @@ test('Sessions Design connects crossings, merges anchors and previews simplifica
 		const x = (Math.min(...points.map(point => point.rect.x)) + Math.max(...points.map(point => point.rect.x))) / 2, y = (Math.min(...points.map(point => point.rect.y)) + Math.max(...points.map(point => point.rect.y))) / 2;
 		return points.sort((a, b) => Math.hypot(a.rect.x - x, a.rect.y - y) - Math.hypot(b.rect.x - x, b.rect.y - y))[0].index;
 	});
-	await nodes.selectOption({ value: junction });
-	await properties.getByRole('button', { name: 'Cut at node', exact: true }).click(); await expect(nodes.locator('option')).toHaveCount(8);
-	await nodes.selectOption({ value: '7' }); await canvas.press('Shift+ArrowRight'); await canvas.press('Shift+ArrowRight');
+	await chooseSelectOption(page, nodes, { index: Number(junction) });
+	await properties.getByRole('button', { name: 'Cut at node', exact: true }).click(); expect(await readSelectOptions(page, nodes)).toHaveLength(8);
+	await chooseSelectOption(page, nodes, '8'); await canvas.press('Shift+ArrowRight'); await canvas.press('Shift+ArrowRight');
 	const from = (await anchors.nth(7).boundingBox())!, to = (await anchors.nth(Number(junction)).boundingBox())!;
 	await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await page.mouse.down(); await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 5 }); await page.mouse.up();
-	await expect(nodes.locator('option')).toHaveCount(7); await canvas.press('ControlOrMeta+z'); await expect(nodes.locator('option')).toHaveCount(8);
+	expect(await readSelectOptions(page, nodes)).toHaveLength(7); await canvas.press('ControlOrMeta+z'); expect(await readSelectOptions(page, nodes)).toHaveLength(8);
 	await anchors.nth(0).click(); await anchors.nth(1).click({ modifiers: ['Shift'] });
-	await properties.getByRole('button', { name: 'Merge selected nodes', exact: true }).click(); await expect(nodes.locator('option')).toHaveCount(7);
-	await canvas.press('ControlOrMeta+z'); await expect(nodes.locator('option')).toHaveCount(8);
+	await properties.getByRole('button', { name: 'Merge selected nodes', exact: true }).click(); expect(await readSelectOptions(page, nodes)).toHaveLength(7);
+	await canvas.press('ControlOrMeta+z'); expect(await readSelectOptions(page, nodes)).toHaveLength(8);
 	await canvas.press('Escape'); await canvas.press('Escape'); await canvas.press('p');
 	for (const position of [{ x: 100, y: 380 }, { x: 150, y: 380 }, { x: 200, y: 380 }, { x: 250, y: 380 }, { x: 300, y: 380 }]) { await viewport.click({ position }); }
 	await canvas.press('Enter'); await canvas.press('v'); await canvas.press('Tab'); await canvas.press('Tab'); await canvas.press('Enter');
-	await expect(nodes.locator('option')).toHaveCount(5);
+	expect(await readSelectOptions(page, nodes)).toHaveLength(5);
 	await properties.getByRole('button', { name: 'Simplify vector', exact: true }).click();
 	const slider = properties.getByRole('slider', { name: 'Simplification', exact: true }); await expect(slider).toBeVisible();
 	await slider.fill('60'); await expect(properties.getByRole('status').filter({ hasText: '5 → 2 points' })).toBeVisible();
-	await expect(nodes.locator('option')).toHaveCount(5); // Preview never changes the saved document or its history.
-	await slider.press('Escape'); await expect(slider).toBeHidden(); await expect(nodes.locator('option')).toHaveCount(5);
-	await properties.getByRole('button', { name: 'Simplify vector', exact: true }).click(); await properties.getByRole('button', { name: 'Apply simplification', exact: true }).click(); await expect(nodes.locator('option')).toHaveCount(2);
-	await canvas.press('ControlOrMeta+z'); await expect(nodes.locator('option')).toHaveCount(5);
-	await nodes.selectOption({ value: '2' }); await canvas.press('Shift+Delete'); await expect(nodes.locator('option')).toHaveCount(4);
-	await canvas.press('ControlOrMeta+z'); await expect(nodes.locator('option')).toHaveCount(5);
+	expect(await readSelectOptions(page, nodes)).toHaveLength(5); // Preview never changes the saved document or its history.
+	await slider.press('Escape'); await expect(slider).toBeHidden(); expect(await readSelectOptions(page, nodes)).toHaveLength(5);
+	await properties.getByRole('button', { name: 'Simplify vector', exact: true }).click(); await properties.getByRole('button', { name: 'Apply simplification', exact: true }).click(); expect(await readSelectOptions(page, nodes)).toHaveLength(2);
+	await canvas.press('ControlOrMeta+z'); expect(await readSelectOptions(page, nodes)).toHaveLength(5);
+	await chooseSelectOption(page, nodes, '3'); await canvas.press('Shift+Delete'); expect(await readSelectOptions(page, nodes)).toHaveLength(4);
+	await canvas.press('ControlOrMeta+z'); expect(await readSelectOptions(page, nodes)).toHaveLength(5);
 	await properties.getByRole('button', { name: 'Simplify vector', exact: true }).click(); await properties.getByRole('button', { name: 'Apply simplification', exact: true }).click();
 	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'topology.ash'); }
 	await page.screenshot({ path: testInfo.outputPath('design-vector-topology.png') });
@@ -1039,33 +1031,33 @@ test('Sessions Design resolves overlapping lines, self-crossing cubics and tange
 	};
 	await draw([{ x: 100, y: 150 }, { x: 300, y: 150 }, { x: 200, y: 150 }, { x: 400, y: 150 }]);
 	await properties.getByRole('button', { name: 'Add intersection nodes', exact: true }).click();
-	await expect(nodes.locator('option')).toHaveCount(4);
-	await expect(segments.locator('option')).toHaveCount(3);
+	expect(await readSelectOptions(page, nodes)).toHaveLength(4);
+	expect(await readSelectOptions(page, segments)).toHaveLength(3);
 	await canvas.press('Escape'); await canvas.press('Delete');
 	await draw([{ x: 120, y: 180 }, { x: 320, y: 180 }]);
 	await properties.getByRole('button', { name: 'Convert to vector network', exact: true }).click();
 	for (const [name, value] of [['Segment start handle X', '200'], ['Segment start handle Y', '200'], ['Segment end handle X', '-200'], ['Segment end handle Y', '200']]) { await field(name, value); }
-	await properties.getByRole('button', { name: 'Add intersection nodes', exact: true }).click(); await expect(nodes.locator('option')).toHaveCount(4); await expect(segments.locator('option')).toHaveCount(4);
-	await canvas.press('ControlOrMeta+z'); await expect(nodes.locator('option')).toHaveCount(2);
+	await properties.getByRole('button', { name: 'Add intersection nodes', exact: true }).click(); expect(await readSelectOptions(page, nodes)).toHaveLength(4); expect(await readSelectOptions(page, segments)).toHaveLength(4);
+	await canvas.press('ControlOrMeta+z'); expect(await readSelectOptions(page, nodes)).toHaveLength(2);
 	await canvas.press('Escape'); await canvas.press('Delete');
 	await draw([{ x: 100, y: 100 }, { x: 300, y: 100 }, { x: 300, y: 300 }, { x: 100, y: 300 }, { x: 100, y: 100 }], true);
 	await properties.getByRole('button', { name: 'Convert to vector network', exact: true }).click();
 	const anchors = canvas.locator('.ash-sessions-design-path-handle[data-path-point="anchor"]');
-	await anchors.nth(0).click(); await anchors.nth(2).click({ modifiers: ['Shift'] }); await properties.getByRole('button', { name: 'Connect selected nodes', exact: true }).click(); await expect(segments.locator('option')).toHaveCount(5);
-	await anchors.nth(1).click(); await anchors.nth(3).click({ modifiers: ['Shift'] }); await properties.getByRole('button', { name: 'Connect selected nodes', exact: true }).click(); await expect(nodes.locator('option')).toHaveCount(5); await expect(segments.locator('option')).toHaveCount(8);
-	await canvas.press('ControlOrMeta+z'); await expect(nodes.locator('option')).toHaveCount(4); await expect(segments.locator('option')).toHaveCount(5);
-	await canvas.press('ControlOrMeta+z'); await expect(segments.locator('option')).toHaveCount(4);
+	await anchors.nth(0).click(); await anchors.nth(2).click({ modifiers: ['Shift'] }); await properties.getByRole('button', { name: 'Connect selected nodes', exact: true }).click(); expect(await readSelectOptions(page, segments)).toHaveLength(5);
+	await anchors.nth(1).click(); await anchors.nth(3).click({ modifiers: ['Shift'] }); await properties.getByRole('button', { name: 'Connect selected nodes', exact: true }).click(); expect(await readSelectOptions(page, nodes)).toHaveLength(5); expect(await readSelectOptions(page, segments)).toHaveLength(8);
+	await canvas.press('ControlOrMeta+z'); expect(await readSelectOptions(page, nodes)).toHaveLength(4); expect(await readSelectOptions(page, segments)).toHaveLength(5);
+	await canvas.press('ControlOrMeta+z'); expect(await readSelectOptions(page, segments)).toHaveLength(4);
 	// A mirrored handle would bend each adjacent side back through its own endpoint.
 	await anchors.nth(0).click();
 	await anchors.nth(1).click({ modifiers: ['Shift'] });
-	await properties.getByRole('combobox', { name: 'Handle mirroring', exact: true }).selectOption('none');
-	await segments.selectOption('0');
+	await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Handle mirroring', exact: true }), 'None');
+	await chooseSelectOption(page, segments, { index: 0 });
 	await field('Segment start handle Y', String(800 / 3)); await field('Segment end handle Y', String(800 / 3));
-	await properties.getByRole('button', { name: 'Add intersection nodes', exact: true }).click(); await expect(nodes.locator('option')).toHaveCount(5); await expect(segments.locator('option')).toHaveCount(6);
-	await canvas.press('ControlOrMeta+z'); await expect(nodes.locator('option')).toHaveCount(4);
+	await properties.getByRole('button', { name: 'Add intersection nodes', exact: true }).click(); expect(await readSelectOptions(page, nodes)).toHaveLength(5); expect(await readSelectOptions(page, segments)).toHaveLength(6);
+	await canvas.press('ControlOrMeta+z'); expect(await readSelectOptions(page, nodes)).toHaveLength(4);
 	await field('Segment start handle Y', '400'); await field('Segment end handle Y', '400');
-	await properties.getByRole('button', { name: 'Add intersection nodes', exact: true }).click(); await expect(nodes.locator('option')).toHaveCount(6); await expect(segments.locator('option')).toHaveCount(8);
-	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'curve-intersections.ash'); await canvas.press('Tab'); await expect(nodes.locator('option')).toHaveCount(6); await expect(segments.locator('option')).toHaveCount(8); }
+	await properties.getByRole('button', { name: 'Add intersection nodes', exact: true }).click(); expect(await readSelectOptions(page, nodes)).toHaveLength(6); expect(await readSelectOptions(page, segments)).toHaveLength(8);
+	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'curve-intersections.ash'); await canvas.press('Tab'); expect(await readSelectOptions(page, nodes)).toHaveLength(6); expect(await readSelectOptions(page, segments)).toHaveLength(8); }
 });
 
 test('Sessions Design converts shaped variable-font text to editable outlines and restores text with undo', async ({ target, workbench }, testInfo) => {
@@ -1173,7 +1165,7 @@ test('Sessions Design keeps rich outline colors, truncation and font failures at
 	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'outlined-text.ash'); await expect(canvas.locator('.ash-sessions-design-shapes > g[data-shape-id] > path[fill="#cc2200"]')).toHaveCount(1); }
 	await canvas.press('Escape'); await canvas.press('t'); await canvas.locator('.ash-canvas-viewport').click({ position: { x: 160, y: 260 } }); await page.keyboard.press('Escape');
 	await content.fill('office office office office'); await content.press('Tab'); await family.fill('Noto Sans'); await family.press('Tab');
-	await properties.getByRole('combobox', { name: 'Text resizing', exact: true }).selectOption('none');
+	await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Text resizing', exact: true }), 'Fixed size');
 	for (const [label, value] of [['Width', '120'], ['Height', '50']]) { const field = properties.getByRole('spinbutton', { name: label, exact: true }); await field.fill(value); await field.press('Tab'); }
 	await properties.locator('summary').filter({ hasText: /^Type details$/u }).click();
 	await properties.getByRole('checkbox', { name: 'Truncate text', exact: true }).check();
@@ -1213,7 +1205,7 @@ test('Sessions Design stacks shadow and blur effects with cutouts, spread, undo 
 	await action('Move effect down');
 	await expect.poll(async () => (await pixel(-10, 70)).slice(0, 3)).toEqual([255, 0, 0]);
 	await action('Remove effect'); await paintColor(page, '#ffffffff');
-	await properties.getByRole('combobox', { name: 'Effect type', exact: true }).selectOption('inner-shadow');
+	await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Effect type', exact: true }), 'Inner shadow');
 	await field('Shadow spread', '12');
 	await expect.poll(async () => (await pixel(8, 70)).slice(0, 3)).toEqual([255, 0, 0]);
 	await expect.poll(async () => (await pixel(100, 70)).slice(0, 3)).toEqual([255, 255, 255]);
@@ -1221,15 +1213,15 @@ test('Sessions Design stacks shadow and blur effects with cutouts, spread, undo 
 	await expect.poll(async () => (await pixel(8, 70)).slice(0, 3)).toEqual([255, 255, 255]);
 	await canvas.press('ControlOrMeta+z');
 	await expect(properties.getByRole('checkbox', { name: 'Effect visible', exact: true })).toBeChecked();
-	await action('Add effect'); await properties.getByRole('combobox', { name: 'Effect type', exact: true }).selectOption('layer-blur'); await field('Effect blur', '16');
+	await action('Add effect'); await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Effect type', exact: true }), 'Layer blur'); await field('Effect blur', '16');
 	await expect.poll(async () => { const value = await pixel(8, 70); return value[1] > 20 && value[1] < 180; }).toBe(true);
 	await expect(properties.getByRole('button', { name: 'Duplicate effect', exact: true })).toBeDisabled();
-	await action('Add effect'); await properties.getByRole('combobox', { name: 'Effect type', exact: true }).selectOption('background-blur');
+	await action('Add effect'); await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Effect type', exact: true }), 'Background blur');
 	await action('Add effect');
-	await expect(properties.getByRole('combobox', { name: 'Effect', exact: true }).locator('option')).toHaveCount(4);
+	expect(await readSelectOptions(page, properties.getByRole('combobox', { name: 'Effect', exact: true }))).toHaveLength(4);
 	await reopenOutlinedDesign(page, 'Effects stack.ash', application, join(await realpath(testWorkspace.directory), 'Effects stack.ash'));
 	await canvas.press('ControlOrMeta+a');
-	await expect(properties.getByRole('combobox', { name: 'Effect', exact: true }).locator('option')).toHaveCount(4);
+	expect(await readSelectOptions(page, properties.getByRole('combobox', { name: 'Effect', exact: true }))).toHaveLength(4);
 	await page.screenshot({ path: testInfo.outputPath('design-effects-stack.png') });
 });
 
@@ -1256,8 +1248,8 @@ for (const type of ['layer-blur', 'background-blur'] as const) {
 		const name = properties.getByRole('textbox', { name: 'Layer name', exact: true });
 		await name.fill('Progressive blur'); await name.press('Tab');
 		await properties.getByRole('button', { name: 'Add effect', exact: true }).click();
-		await properties.getByRole('combobox', { name: 'Effect type', exact: true }).selectOption(type);
-		await properties.getByRole('combobox', { name: 'Blur mode', exact: true }).selectOption('progressive');
+		await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Effect type', exact: true }), type === 'layer-blur' ? 'Layer blur' : 'Background blur');
+		await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Blur mode', exact: true }), 'Progressive');
 		await field('End blur', '24'); await field('Blur start Y (%)', '25'); await field('Blur end Y (%)', '75');
 		const layer = canvas.locator('.ash-sessions-design-shapes > [data-shape-id]').last();
 		await expect(canvas.locator('.ash-canvas-surface')).toBeVisible();
@@ -1288,7 +1280,7 @@ for (const type of ['layer-blur', 'background-blur'] as const) {
 		// A constant field must match uniform blur exactly.
 		await field('End blur', '24');
 		const equal = (await pixel(112, 120))[0];
-		await properties.getByRole('combobox', { name: 'Blur mode', exact: true }).selectOption('uniform');
+		await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Blur mode', exact: true }), 'Uniform');
 		await expect.poll(async () => Math.abs((await pixel(112, 120))[0] - equal)).toBeLessThanOrEqual(1);
 		await canvas.press('ControlOrMeta+z');
 		await field('Start blur', '0'); await field('Blur start Y (%)', '25'); await field('Blur end Y (%)', '75');
@@ -1307,7 +1299,7 @@ for (const type of ['layer-blur', 'background-blur'] as const) {
 		await reopenOutlinedDesign(page, `Progressive ${type}.ash`, application, join(await realpath(testWorkspace.directory), `Progressive ${type}.ash`));
 		await new QuickAccess(page).runCommand('workbench.sessions.sidebar.designLayers');
 		await page.getByRole('tree', { name: 'Layers', exact: true }).getByText('Progressive blur', { exact: true }).click();
-		await expect(properties.getByRole('combobox', { name: 'Blur mode', exact: true })).toHaveValue('progressive');
+		await expect(properties.getByRole('combobox', { name: 'Blur mode', exact: true })).toHaveText('Progressive');
 		await expect(properties.getByRole('spinbutton', { name: 'Blur start X (%)', exact: true })).toHaveValue('-50');
 		// Reopening the Layers sidebar shifts the viewport origin.
 		box = await layer.boundingBox(); expect(box).toBeTruthy();
@@ -1332,8 +1324,6 @@ for (const type of ['layer-blur', 'background-blur'] as const) {
 		});
 
 		await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Hide Canvas Properties', exact: true }).click();
-		await canvas.getByRole('button', { name: 'Code', exact: true }).click();
-		const code = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue();
 		let preview: Page;
 		if ('windows' in application) {
 			const opened = application.waitForEvent('window');
@@ -1346,10 +1336,6 @@ for (const type of ['layer-blur', 'background-blur'] as const) {
 			preview = await page.context().newPage();
 		}
 		try {
-			await preview.setContent(code);
-			const exported = await preview.locator('[data-design-kind="rectangle"]').last().boundingBox(); expect(exported).toBeTruthy();
-			await expect.poll(async () => Math.abs((await paintPixel(preview, exported!.x + 112, exported!.y + 200))[0] - blurred)).toBeLessThanOrEqual(2);
-			await preview.screenshot({ path: testInfo.outputPath(`progressive-${type}-export.png`) });
 			const svgBounds = await preview.evaluate(async content => {
 				const root = new DOMParser().parseFromString(content, 'image/svg+xml').documentElement;
 				const bounds = root.getAttribute('viewBox')!.split(' ').map(Number);
@@ -1430,7 +1416,7 @@ restartTest('Sessions Slides autosaves a saved artifact and exports an independe
 		await popup.getByRole('button', { name: 'Return to main window' }).click();
 		await expect(pages).toHaveCount(2);
 		const section = await openArtifactExport(page);
-		await expect(section.locator('option')).toHaveText(['PPTX', 'PDF', 'PNG', 'Ash source file (.ash)']);
+		expect(await readSelectOptions(page, section.getByRole('combobox', { name: 'Export format' }))).toEqual(['PPTX', 'PDF', 'PNG', 'Ash source file (.ash)']);
 		await exportArtifactFormat(page, 'Ash source file (.ash)');
 		await expect(workspace.locator('.ash-sessions-design-message')).toHaveText('Saved slides.ash');
 		await page.getByRole('button', { name: 'Hide Canvas Properties' }).click();

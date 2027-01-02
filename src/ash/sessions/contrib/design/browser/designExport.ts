@@ -6,7 +6,6 @@ import { type CanvasPageLayout, renderCanvasPages } from '../../canvas/browser/e
 import type { CanvasDocument } from '../../canvas/common/model/canvasDocument.js';
 import type { CanvasImageSource } from '../../canvas/browser/rendering/canvasMedia.js';
 import { canvasLinkHref, canvasObjectLink } from '../../canvas/common/model/canvasInteractions.js';
-import { generateDesignCode } from './designCodeGenerator.js';
 import { isVisibleFrame } from '../../canvas/common/model/canvasShapes.js';
 
 export const websitePages: CanvasPageLayout = {
@@ -27,7 +26,6 @@ export function generateStandaloneWebsite(document: CanvasDocument, images: Read
 }
 
 export function designExports(document: CanvasExportTarget): readonly ArtifactExportFormat[] {
-	const label = localize('sessions.design.exportCode', 'Export code');
 	return [canvasSvgExport(document), canvasPngExport(document), {
 		id: 'sessions.artifacts.design.exportWebsite', label: localize('sessions.design.exportWebsite', 'Export website'),
 		get enabled() { return !document.isBusy && document.model.value.shapes.some(isVisibleFrame); },
@@ -36,12 +34,5 @@ export function designExports(document: CanvasExportTarget): readonly ArtifactEx
 			const content = generateStandaloneWebsite(snapshot, document.getEmbeddedImageSources(snapshot));
 			if (content) await document.exportDocument({ title: this.label, filename: 'site.html', extension: 'html', content });
 		},
-	}, {
-		id: 'sessions.design.exportCode', label, property: { value: 'html', label },
-		get enabled() { return !document.isBusy; },
-		run: () => document.exportDocument({
-			title: label, filename: 'design.html', extension: 'html',
-			content: generateDesignCode(document.model.value, document.getEmbeddedImageSources()),
-		}),
 	}];
 }

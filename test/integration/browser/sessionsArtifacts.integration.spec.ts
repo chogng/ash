@@ -1,6 +1,6 @@
 import { languagePackCatalog as chineseCatalog } from '../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { readSavedCanvas } from '../../automation/canvas.js';
-import { exportArtifactFormat, openArtifactExport, startArtifactChat } from '../../automation/artifacts.js';
+import { chooseSelectOption, exportArtifactFormat, openArtifactExport, readSelectOptions, startArtifactChat } from '../../automation/artifacts.js';
 import { expectFloatingToolbarLayout } from '../../automation/floatingToolbar.js';
 import { expectLibraryFolderCover, expectLibraryItem } from '../../automation/library.js';
 import { expectInlineInput } from '../../automation/inlineEdit.js';
@@ -1814,7 +1814,8 @@ test('Slide properties follow the current layer and play its entrance in the pre
 	await page.locator('.ash-artifacts-card.slides').click();
 	const header = page.locator('.ash-artifact-editor-header:visible');
 	await header.getByRole('button', { name: 'Show Canvas Properties' }).click();
-	const pane = page.locator('[data-view-id="workbench.sessions.auxiliaryBar.slidesProperties.view"]');
+	const bar = page.locator('[data-part="auxiliarybar"]');
+	const pane = bar.locator('[data-view-id="workbench.sessions.auxiliaryBar.slidesProperties.view"]');
 	const tree = pane.getByRole('tree', { name: 'Layers' });
 	const title = tree.getByText('Studio launch', { exact: true });
 	await title.click();
@@ -1838,8 +1839,8 @@ test('Slide properties follow the current layer and play its entrance in the pre
 	await color.fill('5E5D59');
 	await color.press('Tab');
 	await expect(color).toHaveValue('5E5D59');
-	await pane.getByRole('tab', { name: 'Properties' }).click();
-	await pane.screenshot({ path: testInfo.outputPath('slide-text.png') });
+	await bar.getByRole('tab', { name: 'Properties' }).click();
+	await bar.screenshot({ path: testInfo.outputPath('slide-text.png') });
 	await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.detailsPosition', 'floating'));
 	const floating = page.locator('.ash-floating-details');
 	await expect(floating.getByRole('spinbutton', { name: 'Font size' })).toHaveValue('30');
@@ -1849,7 +1850,7 @@ test('Slide properties follow the current layer and play its entrance in the pre
 	const alignment = pane.getByRole('toolbar', { name: 'Text alignment' });
 	await alignment.getByRole('button', { name: 'Center' }).click();
 	await expect(alignment.getByRole('button', { name: 'Center' })).toHaveAttribute('aria-pressed', 'true');
-	await pane.getByRole('tab', { name: 'Animate' }).click();
+	await bar.getByRole('tab', { name: 'Animate' }).click();
 	await expect(size).toBeHidden();
 	await expect(tree).toBeHidden();
 	await pane.getByRole('button', { name: 'Add animation' }).click();
@@ -1886,26 +1887,26 @@ test('Slide properties follow the current layer and play its entrance in the pre
 	await expect(duration).toHaveValue('0.38');
 	await canvas.press('ControlOrMeta+z');
 	await expect(duration).toBeHidden();
-	await pane.getByRole('tab', { name: 'Properties' }).click();
+	await bar.getByRole('tab', { name: 'Properties' }).click();
 	await expect(size).toHaveValue('30');
 	await tree.getByText('Pilot', { exact: true }).click();
 	await expect(size).toHaveValue('32');
 	for (const theme of ['ash-dark', 'ash-high-contrast-dark']) {
 		await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
-		await pane.screenshot({ path: testInfo.outputPath(`slide-text-${theme}.png`) });
+		await bar.screenshot({ path: testInfo.outputPath(`slide-text-${theme}.png`) });
 	}
 	await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
 	const sash = page.locator('.ash-editor-docked-auxiliarybar-sash[data-details-position="right"]');
 	for (let i = 0; i < 11; i++) await sash.press('ArrowRight');
 	await expect.poll(() => pane.evaluate(node => node.clientWidth)).toBeLessThan(270);
-	await expect(pane.getByRole('tab', { name: 'Animate' })).toBeInViewport();
+	await expect(bar.getByRole('tab', { name: 'Animate' })).toBeInViewport();
 	await expect(size).toBeVisible();
 	expect(await pane.locator('.ash-canvas-page-properties').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-	await pane.screenshot({ path: testInfo.outputPath('slide-text-narrow.png') });
+	await bar.screenshot({ path: testInfo.outputPath('slide-text-narrow.png') });
 	await header.getByRole('button', { name: 'Add slide', exact: true }).click();
 	await expect(title).toHaveCount(0);
 	await expect(pane.getByRole('button', { name: 'Slide background', exact: true })).toBeVisible();
-	await pane.getByRole('button', { name: 'Close slide properties' }).click();
+	await bar.getByRole('button', { name: 'Close Properties', exact: true }).click();
 	await expect(pane).toBeHidden();
 });
 
@@ -1914,11 +1915,12 @@ test('Slide animations group clicks, edit time bars and restore playback on back
 	await page.locator('.ash-artifacts-card.slides').click();
 	const header = page.locator('.ash-artifact-editor-header:visible');
 	await header.getByRole('button', { name: 'Show Canvas Properties' }).click();
-	const pane = page.locator('[data-view-id="workbench.sessions.auxiliaryBar.slidesProperties.view"]');
+	const bar = page.locator('[data-part="auxiliarybar"]');
+	const pane = bar.locator('[data-view-id="workbench.sessions.auxiliaryBar.slidesProperties.view"]');
 	const add = async (name: string, effect: string) => {
-		await pane.getByRole('tab', { name: 'Properties' }).click();
+		await bar.getByRole('tab', { name: 'Properties' }).click();
 		await pane.getByRole('tree', { name: 'Layers' }).getByText(name, { exact: true }).click();
-		await pane.getByRole('tab', { name: 'Animate' }).click();
+		await bar.getByRole('tab', { name: 'Animate' }).click();
 		await pane.getByRole('button', { name: 'Add animation' }).click();
 		await page.getByRole('menuitem', { name: effect, exact: true }).click();
 	};
@@ -2005,9 +2007,10 @@ test('Slide animations use one editable effect and switch its direction in place
 	await page.locator('.ash-artifacts-card.slides').click();
 	const header = page.locator('.ash-artifact-editor-header:visible');
 	await header.getByRole('button', { name: 'Show Canvas Properties' }).click();
-	const pane = page.locator('[data-view-id="workbench.sessions.auxiliaryBar.slidesProperties.view"]');
+	const bar = page.locator('[data-part="auxiliarybar"]');
+	const pane = bar.locator('[data-view-id="workbench.sessions.auxiliaryBar.slidesProperties.view"]');
 	await pane.getByRole('tree', { name: 'Layers' }).getByText('Studio launch', { exact: true }).click();
-	await pane.getByRole('tab', { name: 'Animate' }).click();
+	await bar.getByRole('tab', { name: 'Animate' }).click();
 	const button = (name: string) => pane.getByRole('button', { name, exact: true });
 	const order = pane.getByRole('listbox', { name: 'Order' });
 	const row = order.getByRole('option', { name: /Studio launch/ });
@@ -2101,7 +2104,8 @@ test('Slide animations keep a document exit when switching the editable type and
 	const canvas = await openCompactSlides(page);
 	const header = page.locator('.ash-artifact-editor-header:visible');
 	const pageTwo = canvas.getByRole('button', { name: 'Next page' });
-	const pane = page.locator('[data-view-id="workbench.sessions.auxiliaryBar.slidesProperties.view"]');
+	const bar = page.locator('[data-part="auxiliarybar"]');
+	const pane = bar.locator('[data-view-id="workbench.sessions.auxiliaryBar.slidesProperties.view"]');
 	const button = (name: string) => pane.getByRole('button', { name, exact: true });
 	const rows = pane.getByRole('listbox', { name: 'Order' }).getByRole('option');
 	const effect = pane.getByRole('combobox', { name: 'Effect' });
@@ -2110,7 +2114,7 @@ test('Slide animations keep a document exit when switching the editable type and
 	const select = async () => {
 		await expect(pageTwo).toBeVisible();
 		if (await pageTwo.isEnabled()) await pageTwo.click();
-		await pane.getByRole('tab', { name: 'Animate' }).click();
+		await bar.getByRole('tab', { name: 'Animate' }).click();
 		await expect(rows).toHaveCount(1);
 		await expect(rows).toHaveAccessibleName('Click 1, Launch schedule');
 		await rows.click();
@@ -2209,9 +2213,10 @@ for (const [action, hidden] of [['add', false], ['update', false], ['update', tr
 	const nextPage = canvas.getByRole('button', { name: 'Next page' });
 	await nextPage.click();
 	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Show Canvas Properties' }).click();
-	const pane = page.locator('[data-view-id="workbench.sessions.auxiliaryBar.slidesProperties.view"]');
+	const bar = page.locator('[data-part="auxiliarybar"]');
+	const pane = bar.locator('[data-view-id="workbench.sessions.auxiliaryBar.slidesProperties.view"]');
 	const select = async () => {
-		await pane.getByRole('tab', { name: 'Animate' }).click();
+		await bar.getByRole('tab', { name: 'Animate' }).click();
 		await pane.getByRole('option', { name: 'Click 1, Launch schedule', exact: true }).click();
 	};
 	await select();
@@ -2305,22 +2310,22 @@ test('Artifact tabs reuse the dock and restore their own property controls and s
 			await expect(width).toBeFocused();
 			await width.fill('1024');
 			await width.press('Tab');
-			await expect(pane(kind).getByRole('combobox', { name: 'Export format' }).locator('option')).toHaveText(['PPTX', 'PDF', 'PNG', 'Ash source file (.ash)']);
+			expect(await readSelectOptions(page, pane(kind).getByRole('combobox', { name: 'Export format' }))).toEqual(['PPTX', 'PDF', 'PNG', 'Ash source file (.ash)']);
 			await expect(pane(kind).locator('summary').filter({ hasText: /^(Vector tools|Bézier path|Auto layout|Constraints)$/u })).toHaveCount(0);
 			await expect(pane(kind).getByText('Add auto layout', { exact: true })).toHaveCount(0);
 			await page.screenshot({ path: testInfo.outputPath('slides-properties.png') });
 		} else {
-			await pane(kind).getByRole('combobox', { name: 'Export format' }).selectOption('html');
+			await chooseSelectOption(page, pane(kind).getByRole('combobox', { name: 'Export format' }), 'Export website');
 		}
 	}
 	const host = await dock.elementHandle();
 	await tabs.first().click();
 	await expect(pane('slides').getByRole('spinbutton', { name: 'Width', exact: true })).toHaveValue('1024');
-	await expect(pane('slides').getByRole('combobox', { name: 'Export format' })).toHaveValue('pptx');
+	await expect(pane('slides').getByRole('combobox', { name: 'Export format' })).toHaveText('PPTX');
 	await expect(pane('design')).toBeHidden();
 	await tabs.last().click();
 	await expect(pane('design').locator('.ash-design-resources')).toBeVisible();
-	await expect(pane('design').getByRole('combobox', { name: 'Export format' })).toHaveValue('html');
+	await expect(pane('design').getByRole('combobox', { name: 'Export format' })).toHaveText('Export website');
 	await expect(pane('slides')).toBeHidden();
 	expect(await dock.evaluate((element, firstHost) => element === firstHost, host)).toBe(true);
 	await host!.dispose();
@@ -6812,13 +6817,15 @@ test('Artifact details share the conversation and dock their views in the editor
 		const pane = dock.locator(`[data-view-id="workbench.sessions.auxiliaryBar.${kind}Properties.view"]`);
 		await expect(pane).toBeVisible();
 		await expect(dock.locator('.ash-view-pane:visible')).toHaveCount(1);
+		const close = dock.locator('.ash-workbench-part-title').getByRole('button', { name: 'Close Properties', exact: true });
+		await expect(close).toBeVisible();
 		const formats = pane.getByRole('combobox', { name: 'Export format' });
 		const labels = kind === 'docs' ? ['Word document (.docx)', 'PDF document (.pdf)', 'Markdown file (.md)']
 			: kind === 'sheet' || kind === 'data' ? ['Export CSV']
-				: kind === 'design' ? ['SVG', 'PNG', 'Export website', 'Export code', 'Ash source file (.ash)']
+				: kind === 'design' ? ['SVG', 'PNG', 'Export website', 'Ash source file (.ash)']
 					: kind === 'whiteboard' ? ['PNG', 'SVG', 'Ash source file (.ash)'] : kind === 'slides' ? ['PPTX', 'PDF', 'PNG', 'Ash source file (.ash)']
 						: ['Export MP4', 'Export animated GIF', 'Export current frame as PNG', 'Current scene · Export MP4', 'Current scene · Export animated GIF', 'Export cover as PNG', 'SVG', 'Ash source file (.ash)'];
-		await expect(formats.locator('option')).toHaveText(labels);
+		expect(await readSelectOptions(page, formats)).toEqual(labels);
 		if (kind === 'docs') {
 			const prose = editor.locator('.ash-docs-workspace:visible .stanza-arkdown-prose').first();
 			await expect(prose).toBeVisible();
@@ -6853,9 +6860,14 @@ test('Artifact details share the conversation and dock their views in the editor
 			await expect(comments).toBeFocused();
 		} else {
 			await expect(pane.locator('.ash-sessions-design-properties')).toBeVisible();
+			await expect(pane.locator('.ash-design-guide-row')).toHaveCount(kind === 'design' ? 1 : 0);
 			await expect(pane.locator('.ash-design-resources')).toHaveCount(kind === 'design' ? 1 : 0);
 			await expect(pane.locator('.ash-interaction-properties')).toHaveCount(kind === 'design' ? 1 : 0);
 		}
+		await close.click();
+		await expect(dock).toBeHidden();
+		await toggle.click();
+		await expect(dock).toBeVisible();
 		await toggle.click();
 		await expect(dock).toBeHidden();
 	}
@@ -7005,7 +7017,7 @@ test('Artifact titlebar opens Properties for export, maximizes and toggles the e
 	await expect(title).toBeFocused();
 	await expect(title).toHaveAttribute('aria-expanded', 'false');
 	await header.getByRole('button', { name: '显示画布属性' }).click();
-	await expect(page.getByRole('combobox', { name: '导出格式' }).locator('option')).toHaveText(['PPTX', 'PDF', 'PNG', 'Ash 源文件 (.ash)']);
+	expect(await readSelectOptions(page, page.getByRole('combobox', { name: '导出格式' }))).toEqual(['PPTX', 'PDF', 'PNG', 'Ash 源文件 (.ash)']);
 	await header.getByRole('button', { name: '隐藏画布属性' }).click();
 	await expect(conversation).toBeVisible();
 	const sidebar = (await navigation.boundingBox())!;
@@ -7236,7 +7248,7 @@ for (const kind of ['design', 'slides', 'whiteboard', 'docs', 'sheet', 'data', '
 		const section = await openArtifactExport(page);
 		const label = kind === 'docs' ? 'Word document (.docx)' : kind === 'sheet' || kind === 'data' ? 'Export CSV'
 			: kind === 'slides' ? 'PPTX' : kind === 'whiteboard' ? 'PNG' : 'SVG';
-		await expect(section.locator('option')).toContainText([label]);
+		expect(await readSelectOptions(page, section.getByRole('combobox', { name: 'Export format' }))).toContain(label);
 		await action('Hide ' + (canvasProperties ? 'Canvas ' : '') + 'Properties').click();
 		const openShare = async () => {
 			if (!canvasKind) return action('Share').click();
@@ -7349,10 +7361,13 @@ test('Standalone Design keeps export in Properties and offers sharing on its lib
 	await expect(page.getByRole('menuitem', { name: 'Export', exact: true })).toHaveCount(0);
 	await page.keyboard.press('Escape');
 	const section = await openArtifactExport(page);
-	await expect(section.locator('option')).toHaveText(['SVG', 'PNG', 'Export website', 'Export code', 'Ash source file (.ash)']);
+	const exportFormat = section.getByRole('combobox', { name: 'Export format' });
+	await expect(exportFormat).toHaveText('SVG');
+	await expect(exportFormat).toBeDisabled();
 	await expect(section.getByRole('button', { name: 'Export' })).toBeDisabled();
 	await expect(dialog).toHaveCount(0);
 	await page.locator('.ash-design-start').getByRole('button', { name: 'Square', exact: true }).click();
+	expect(await readSelectOptions(page, exportFormat)).toEqual(['SVG', 'PNG', 'Export website', 'Ash source file (.ash)']);
 	await expect(share).toHaveCount(0);
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	// The first autosave replaces the temporary card with the saved resource.
@@ -7400,22 +7415,21 @@ test('Design exports independent Ash files from the card and Properties and impo
 	expect(await read()).toEqual(fromCard);
 });
 
-test('Design keeps export in Properties while previewing code', { tag: '@artifact-examples' }, async ({ page }) => {
+test('Design keeps export in Properties while editing motion', { tag: '@artifact-examples' }, async ({ page }) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.locator('.ash-artifacts-work-grid .ash-artifacts-card.design').first().click();
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
-	await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Code', exact: true }).click();
-	await expect(canvas.getByRole('button', { name: 'Export code', exact: true })).toHaveCount(0);
-	const source = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue();
+	await expect(canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Code', exact: true })).toHaveCount(0);
+	await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Motion', exact: true }).click();
 	await page.evaluate(() => window.ashSessionsIntegration.chooseExportFile('html'));
-	const button = await exportArtifactFormat(page, 'Export code');
+	const button = await exportArtifactFormat(page, 'Export website');
 	await expect(button).toBeEnabled();
 	const html = await page.evaluate(async () => {
 		const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('inputs');
 		return (await (await dir.getFileHandle('export.html')).getFile()).text();
 	});
-	expect(html).toContain('ash-design-document');
-	expect(html).toBe(source);
+	expect(html).toContain('<!doctype html>');
+	expect(html).toContain('<svg');
 });
 
 test('Library exports the selected Docs draft without opening Share or creating a link', { tag: '@artifact-examples' }, async ({ page }) => {
@@ -7542,26 +7556,27 @@ test('Sessions Design interaction expressions, ordered conditional actions and c
 	await layers.getByRole('treeitem', { name: 'Home', exact: true }).click();
 	await resources.locator(':scope > summary').click(); await resources.locator('[data-resource-section="variables"] > summary').click();
 	await resources.getByRole('button', { name: 'Create collection', exact: true }).click();
-	await resources.getByRole('combobox', { name: 'Variable type', exact: true }).selectOption('number');
+	await chooseSelectOption(page, resources.getByRole('combobox', { name: 'Variable type', exact: true }), 'Number');
 	await resources.getByRole('button', { name: 'Create variable', exact: true }).click();
 	const name = resources.getByRole('textbox', { name: 'Variable name', exact: true }); await name.fill('count'); await name.press('Tab');
 	const initial = resources.getByRole('spinbutton', { name: 'Default: value', exact: true }); await initial.fill('0'); await initial.press('Tab');
 	await resources.locator(':scope > summary').click();
 	const control = (key: string) => interactions.locator(`[data-interaction-control="${key}"]`);
-	const choose = async (key: string, value: string): Promise<void> => { await control(key).selectOption(value); };
+	const choose = async (key: string, label: string): Promise<void> => { await chooseSelectOption(page, control(key), label); };
 	const field = async (key: string, value: string): Promise<void> => { await control(key).fill(value); await control(key).press('Tab'); };
-	await control('add').click(); await choose('actions.0.action', 'setVariable'); await field('actions.0.value', 'count + 1');
-	await control('actions.add').click(); await choose('actions.1.action', 'conditional'); await field('actions.1.branch.0.condition', 'count == 1');
-	await control('actions.1.branch.0.add').click(); await choose('actions.1.branch.0.0.action', 'navigate'); await control('actions.1.branch.0.0.destination').selectOption({ label: 'Cart' });
-	await choose('actions.1.branch.0.0.transition', 'smart'); await choose('actions.1.branch.0.0.easing', 'spring'); await field('actions.1.branch.0.0.mass', '1.5'); await field('actions.1.branch.0.0.damping', '14');
+	await control('add').click(); await choose('actions.0.action', 'Set variable'); await field('actions.0.value', 'count + 1');
+	await control('actions.add').click(); await choose('actions.1.action', 'Conditional'); await field('actions.1.branch.0.condition', 'count == 1');
+	await control('actions.1.branch.0.add').click(); await choose('actions.1.branch.0.0.action', 'Navigate to'); await choose('actions.1.branch.0.0.destination', 'Cart');
+	await choose('actions.1.branch.0.0.transition', 'Smart animate'); await choose('actions.1.branch.0.0.easing', 'Custom spring'); await field('actions.1.branch.0.0.mass', '1.5'); await field('actions.1.branch.0.0.damping', '14');
 	await expect(interactions.getByRole('img', { name: /Spring curve/u })).toBeVisible();
 	await control('actions.1.branch.0.0.damping').focus(); await page.keyboard.press('Alt+F1');
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/animations run in sequence.*Custom spring/u); await page.keyboard.press('Escape');
 	await control('actions.1.branch.0.0.mass').scrollIntoViewIfNeeded(); await page.screenshot({ path: testInfo.outputPath('interaction-custom-spring.png') });
-	await control('actions.1.branch.1.add').click(); await choose('actions.1.branch.1.0.action', 'navigate'); await control('actions.1.branch.1.0.destination').selectOption({ label: 'Empty' });
-	await control('actions.add').click(); await choose('actions.2.action', 'overlay'); await control('actions.2.destination').selectOption({ label: 'Confirmation' });
-	const homeId = await canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]').nth(0).getAttribute('data-shape-id');
-	const cartId = await control('actions.1.branch.0.0.destination').inputValue(), emptyId = await control('actions.1.branch.1.0.destination').inputValue(), confirmationId = await control('actions.2.destination').inputValue();
+	await control('actions.1.branch.1.add').click(); await choose('actions.1.branch.1.0.action', 'Navigate to'); await choose('actions.1.branch.1.0.destination', 'Empty');
+	await control('actions.add').click(); await choose('actions.2.action', 'Open overlay'); await choose('actions.2.destination', 'Confirmation');
+	const roots = canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]');
+	const homeId = await roots.nth(0).getAttribute('data-shape-id');
+	const cartId = (await roots.nth(1).getAttribute('data-shape-id'))!, emptyId = (await roots.nth(2).getAttribute('data-shape-id'))!, confirmationId = (await roots.nth(3).getAttribute('data-shape-id'))!;
 	await interactions.getByRole('button', { name: 'Play preview', exact: true }).click();
 	const preview = canvas.getByRole('region', { name: 'Play preview', exact: true }), scene = preview.locator('.ash-interaction-preview-scene');
 	const activate = async (): Promise<void> => { await preview.getByRole('button', { name: /Home: On click/u }).focus(); await page.keyboard.press('Enter'); await expect(scene).toHaveAttribute('data-screen-id', confirmationId); };
@@ -7598,11 +7613,11 @@ test('Sessions Design interactions connect screens by dragging and play transiti
 	const handle = canvas.locator(`[data-interaction-handle="${homeId}"]`);
 	const from = await handle.boundingBox(); const to = await roots.nth(1).boundingBox(); expect(from).not.toBeNull(); expect(to).not.toBeNull();
 	await page.mouse.move(from!.x + from!.width / 2, from!.y + from!.height / 2); await page.mouse.down(); await page.mouse.move(to!.x + to!.width / 2, to!.y + to!.height / 2, { steps: 8 }); await page.mouse.up();
-	await expect(interactions.getByRole('combobox', { name: 'Destination', exact: true })).toHaveValue(detailId!);
+	await expect(interactions.getByRole('combobox', { name: 'Destination', exact: true })).toHaveText('Detail');
 	await expect(canvas.locator('.ash-interaction-connections > path')).toHaveCount(2);
 	await canvas.press('Escape'); await page.mouse.click((from!.x + from!.width / 2 + to!.x) / 2, from!.y + from!.height / 2);
-	await expect(interactions.getByRole('combobox', { name: 'Destination', exact: true })).toHaveValue(detailId!);
-	await interactions.getByRole('combobox', { name: 'Transition', exact: true }).selectOption('smart');
+	await expect(interactions.getByRole('combobox', { name: 'Destination', exact: true })).toHaveText('Detail');
+	await chooseSelectOption(page, interactions.getByRole('combobox', { name: 'Transition', exact: true }), 'Smart animate');
 	const duration = interactions.getByRole('spinbutton', { name: 'Duration (ms)', exact: true }); await duration.fill('200'); await duration.press('Tab');
 	await interactions.getByRole('combobox', { name: 'Easing', exact: true }).focus(); await page.keyboard.press('Alt+F1');
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Smart animate matches layer names and hierarchy/u); await page.keyboard.press('Escape');
@@ -7641,15 +7656,15 @@ test('Sessions Design interactions connect screens by dragging and play transiti
 	await canvas.press('0');
 	await openArtifactDetails(page);
 	await layers.getByRole('treeitem', { name: 'Home', exact: true }).click();
-	await interactions.getByRole('combobox', { name: 'Action', exact: true }).selectOption('overlay');
-	await interactions.getByRole('combobox', { name: 'Transition', exact: true }).selectOption('dissolve');
+	await chooseSelectOption(page, interactions.getByRole('combobox', { name: 'Action', exact: true }), 'Open overlay');
+	await chooseSelectOption(page, interactions.getByRole('combobox', { name: 'Transition', exact: true }), 'Dissolve');
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await interactions.getByRole('button', { name: 'Play preview', exact: true }).click(); await preview.getByRole('button', { name: /Home: On click/u }).click();
 	await expect(scene).toHaveAttribute('data-screen-id', detailId!); await preview.focus(); await page.keyboard.press('Escape');
 	await expect(scene).toHaveAttribute('data-screen-id', homeId!); await expect(preview).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('interaction-preview.png') });
 	await page.keyboard.press('Escape'); await expect(preview).toBeHidden();
-	await canvas.press('ControlOrMeta+z'); await expect(interactions.getByRole('combobox', { name: 'Transition', exact: true })).toHaveValue('smart');
+	await canvas.press('ControlOrMeta+z'); await expect(interactions.getByRole('combobox', { name: 'Transition', exact: true })).toHaveText('Smart animate');
 });
 
 test('Sessions Design interaction previews component variants with Change to without editing the instance', async ({ page }, testInfo) => {
@@ -7664,7 +7679,7 @@ test('Sessions Design interaction previews component variants with Change to wit
 	await layers.getByRole('treeitem', { name: 'Off', exact: true }).first().click(); await field('Text content', 'On');
 	await layers.getByRole('treeitem', { name: 'Main component: Toggle', exact: true }).last().click();
 	await interactions.locator(':scope > summary').click(); await interactions.getByRole('button', { name: 'Add interaction', exact: true }).click();
-	await expect(interactions.getByRole('combobox', { name: 'Action', exact: true })).toHaveValue('changeTo');
+	await expect(interactions.getByRole('combobox', { name: 'Action', exact: true })).toHaveText('Change to');
 	await properties.getByRole('button', { name: 'Create instance', exact: true }).click();
 	await interactions.getByRole('button', { name: 'Play preview', exact: true }).click();
 	const preview = canvas.getByRole('region', { name: 'Play preview', exact: true });
@@ -7673,7 +7688,7 @@ test('Sessions Design interaction previews component variants with Change to wit
 	await expect(preview.locator('canvas')).toHaveAccessibleName('On');
 	await page.screenshot({ path: testInfo.outputPath('interaction-component.png') });
 	await preview.getByRole('button', { name: 'Close preview', exact: true }).click();
-	await expect(properties.getByRole('combobox', { name: 'Variant: State', exact: true })).toHaveValue('Variant 1');
+	await expect(properties.getByRole('combobox', { name: 'Variant: State', exact: true })).toHaveText('Variant 1');
 });
 
 test('Sessions Design resources bind variable modes and reuse styles with keyboard controls', async ({ page }, testInfo) => {
@@ -7692,9 +7707,9 @@ test('Sessions Design resources bind variable modes and reuse styles with keyboa
 	await field('Default: value', '#6688cc'); await field('Dark: value', '#223355');
 	await resources.locator('[data-resource-section="variables"] > summary').click();
 	await resources.locator('[data-resource-section="bindings"] > summary').click();
-	await resources.getByRole('combobox', { name: 'Variable', exact: true }).selectOption({ label: 'Brand' });
+	await chooseSelectOption(page, resources.getByRole('combobox', { name: 'Variable', exact: true }), 'Brand');
 	await expect(canvas.locator('rect[data-shape-id]')).toHaveAttribute('fill', '#6688cc');
-	await resources.getByRole('combobox', { name: 'Theme mode', exact: true }).selectOption({ label: 'Dark' });
+	await chooseSelectOption(page, resources.getByRole('combobox', { name: 'Theme mode', exact: true }), 'Dark');
 	await expect(canvas.locator('rect[data-shape-id]')).toHaveAttribute('fill', '#223355');
 	await resources.locator('[data-resource-section="styles"] > summary').click();
 	await resources.getByRole('button', { name: 'Create style from selection', exact: true }).click(); await field('Style name', 'Surface');
@@ -7707,9 +7722,11 @@ test('Sessions Design resources bind variable modes and reuse styles with keyboa
 	await page.keyboard.press('Escape'); await expect(resources.getByRole('combobox', { name: 'Apply style', exact: true })).toBeFocused();
 	await resources.locator('[data-resource-section="bindings"] > summary').scrollIntoViewIfNeeded();
 	await page.screenshot({ path: testInfo.outputPath('design-resources.png') });
-	await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Code', exact: true }).click();
-	const code = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue();
-	expect(code).toContain('"resources"'); expect(code).toContain('"styleBindings"'); expect(code).toContain('Surface'); expect(code).toContain('Brand');
+	await page.evaluate(() => window.ashSessionsIntegration.chooseExportFile('ash'));
+	const exportButton = await exportArtifactFormat(page, 'Ash source file (.ash)');
+	await expect(exportButton).toBeEnabled();
+	const saved = JSON.stringify(await readSavedCanvas('export.ash', { page, folder: 'inputs' }));
+	expect(saved).toContain('"resources"'); expect(saved).toContain('"styleBindings"'); expect(saved).toContain('Surface'); expect(saved).toContain('Brand');
 });
 
 test('Sessions Design components inherit overrides and switch variants with keyboard-accessible controls', async ({ page }, testInfo) => {
@@ -7726,12 +7743,12 @@ test('Sessions Design components inherit overrides and switch variants with keyb
 	await properties.getByRole('button', { name: 'Add variant property', exact: true }).click();
 	await field('Property name: Property 2', 'Size');
 	await properties.getByRole('button', { name: 'Create instance', exact: true }).click();
-	await expect(properties.getByRole('combobox', { name: 'Variant: State', exact: true })).toHaveValue('Hover');
+	await expect(properties.getByRole('combobox', { name: 'Variant: State', exact: true })).toHaveText('Hover');
 	await layers.getByRole('treeitem', { name: 'Default label', exact: true }).first().click();
 	await field('Text content', 'My instance');
 	await expect(properties.getByRole('spinbutton', { name: 'X', exact: true })).toBeDisabled();
 	await layers.getByRole('treeitem', { name: 'Instance: Button', exact: true }).click();
-	await properties.getByRole('combobox', { name: 'Variant: State', exact: true }).selectOption({ value: 'Variant 1' });
+	await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Variant: State', exact: true }), 'Variant 1');
 	await expect(canvas.locator('.ash-sessions-design-shapes [data-artifact-canvas-text]')).toContainText(['Default label', 'Default label', 'My instance']);
 	await canvas.press('-'); await canvas.press('-');
 	await properties.getByRole('combobox', { name: 'Variant: State', exact: true }).scrollIntoViewIfNeeded();
@@ -7743,9 +7760,11 @@ test('Sessions Design components inherit overrides and switch variants with keyb
 	await expect(canvas.locator('.ash-sessions-design-shapes [data-artifact-canvas-text]')).toContainText(['Default label', 'Default label', 'My instance']);
 	await canvas.press('ControlOrMeta+z');
 	await expect(layers.getByRole('treeitem', { name: 'Instance: Button', exact: true })).toBeVisible();
-	await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Code', exact: true }).click();
-	const code = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue();
-	expect(code).toContain('"componentId"'); expect(code).toContain('"overrides"'); expect(code).toContain('My instance');
+	await page.evaluate(() => window.ashSessionsIntegration.chooseExportFile('ash'));
+	const exportButton = await exportArtifactFormat(page, 'Ash source file (.ash)');
+	await expect(exportButton).toBeEnabled();
+	const saved = JSON.stringify(await readSavedCanvas('export.ash', { page, folder: 'inputs' }));
+	expect(saved).toContain('"componentId"'); expect(saved).toContain('"overrides"'); expect(saved).toContain('My instance');
 });
 
 async function hasCanvasInk(surface: Locator) {
@@ -7832,6 +7851,9 @@ test('Whiteboard presents sections in order with the shared frame controls', asy
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.whiteboard');
 	const canvas = page.locator('.ash-sessions-design-view:visible');
 	const viewport = canvas.locator('.ash-canvas-viewport');
+	await expect(viewport).not.toHaveClass(/\bshow-grid\b/u);
+	await expect(viewport).toHaveCSS('background-image', 'none');
+	await expect(viewport).toHaveCSS('background-color', await canvasThemeColor(canvas, '--ash-canvas-workspace-background'));
 	for (const x of [50, 440]) {
 		await canvas.getByRole('button', { name: 'Shape tools', exact: true }).click();
 		await page.getByRole('button', { name: 'Section', exact: true }).click();
@@ -8005,13 +8027,13 @@ test('Sessions Design interaction preview scrolls with wheel, drag and keyboard,
 		await canvas.press('r'); await text('Layer name', name); await number('X', x); await number('Y', y); await number('Width', width); await number('Height', height);
 	}
 	await layers.getByRole('treeitem', { name: 'Scrolling page', exact: true }).click(); await number('Width', '300'); await number('Height', '300');
-	await interactions.getByRole('combobox', { name: 'Overflow scrolling', exact: true }).selectOption('vertical');
-	await layers.getByRole('treeitem', { name: 'Sticky heading', exact: true }).click(); await interactions.getByRole('combobox', { name: 'Scroll position', exact: true }).selectOption('sticky');
-	await layers.getByRole('treeitem', { name: 'Jump to footer', exact: true }).click(); await interactions.getByRole('combobox', { name: 'Scroll position', exact: true }).selectOption('fixed');
+	await chooseSelectOption(page, interactions.getByRole('combobox', { name: 'Overflow scrolling', exact: true }), 'Vertical');
+	await layers.getByRole('treeitem', { name: 'Sticky heading', exact: true }).click(); await chooseSelectOption(page, interactions.getByRole('combobox', { name: 'Scroll position', exact: true }), 'Sticky');
+	await layers.getByRole('treeitem', { name: 'Jump to footer', exact: true }).click(); await chooseSelectOption(page, interactions.getByRole('combobox', { name: 'Scroll position', exact: true }), 'Fixed');
 	await interactions.getByRole('button', { name: 'Add interaction', exact: true }).click();
-	await interactions.getByRole('combobox', { name: 'Action', exact: true }).selectOption('scrollTo'); await interactions.getByRole('combobox', { name: 'Destination', exact: true }).selectOption({ label: 'Footer' });
-	await interactions.getByRole('combobox', { name: 'Transition', exact: true }).selectOption('scroll'); await number('Duration (ms)', '250');
-	const footerId = await interactions.getByRole('combobox', { name: 'Destination', exact: true }).inputValue();
+	await chooseSelectOption(page, interactions.getByRole('combobox', { name: 'Action', exact: true }), 'Scroll to'); await chooseSelectOption(page, interactions.getByRole('combobox', { name: 'Destination', exact: true }), 'Footer');
+	await chooseSelectOption(page, interactions.getByRole('combobox', { name: 'Transition', exact: true }), 'Animate'); await number('Duration (ms)', '250');
+	const footerId = (await canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id] > rect[data-shape-id]').nth(2).getAttribute('data-shape-id'))!;
 	await interactions.getByRole('button', { name: 'Play preview', exact: true }).click();
 	const preview = canvas.getByRole('region', { name: 'Play preview', exact: true }), scene = preview.locator('.ash-interaction-preview-scene'), frame = scene.locator(':scope > svg');
 	const bounds = await frame.locator(':scope > rect').first().boundingBox(); expect(bounds).not.toBeNull();
@@ -8089,19 +8111,21 @@ test('Sessions Design composites fill order, opacity and plus darker against the
 	const rect = canvas.locator('.ash-sessions-design-shapes > [data-shape-id]').first(); const box = await rect.boundingBox(); expect(box).toBeTruthy();
 	const color = () => paintPixel(page, box!.x + box!.width * .4, box!.y + box!.height * .7);
 	const expectGray = async (expected: number) => { await expect.poll(async () => (await color()).slice(0, 3).every(value => Math.abs(value - expected) <= 2)).toBe(true); };
-	await fillBlend.selectOption('multiply'); await expectGray(96);
-	await layerBlend.selectOption('normal'); await expectGray(192); await layerBlend.selectOption('pass-through');
-	await fillBlend.selectOption('plus-darker'); await expectGray(65); await layerBlend.selectOption('normal'); await expectGray(192); await layerBlend.selectOption('pass-through'); await field('Paint opacity (%)', '50'); await expectGray(96);
-	await field('Paint opacity (%)', '100'); await fillBlend.selectOption('normal'); await field('Layer opacity (%)', '50'); await expectGray(160); await field('Layer opacity (%)', '100'); await layerBlend.selectOption('plus-darker'); await expectGray(65); await layerBlend.selectOption('pass-through');
+	await chooseSelectOption(page, fillBlend, 'Multiply'); await expectGray(96);
+	await chooseSelectOption(page, layerBlend, 'Normal'); await expectGray(192); await chooseSelectOption(page, layerBlend, 'Pass through');
+	await chooseSelectOption(page, fillBlend, 'Plus darker'); await expectGray(65); await chooseSelectOption(page, layerBlend, 'Normal'); await expectGray(192); await chooseSelectOption(page, layerBlend, 'Pass through'); await field('Paint opacity (%)', '50'); await expectGray(96);
+	await field('Paint opacity (%)', '100'); await chooseSelectOption(page, fillBlend, 'Normal'); await field('Layer opacity (%)', '50'); await expectGray(160); await field('Layer opacity (%)', '100'); await chooseSelectOption(page, layerBlend, 'Plus darker'); await expectGray(65); await chooseSelectOption(page, layerBlend, 'Pass through');
 	await properties.getByRole('button', { name: 'Add fill', exact: true }).click(); await paintColor(page, '#ff0000'); await field('Paint opacity (%)', '100');
 	await expect.poll(async () => (await color()).slice(0, 3)).toEqual([255, 0, 0]);
 	await properties.getByRole('button', { name: 'Move fill down', exact: true }).click(); await expectGray(192); await properties.getByRole('button', { name: 'Move fill up', exact: true }).click();
 	await properties.getByRole('checkbox', { name: 'Fill visible', exact: true }).uncheck(); await expectGray(192);
 	await properties.getByRole('button', { name: 'Remove fill', exact: true }).click(); await properties.getByRole('button', { name: 'Remove fill', exact: true }).click(); await expectGray(128);
-	await canvas.press('ControlOrMeta+z'); await expectGray(192); await fillBlend.selectOption('plus-darker'); await expectGray(65);
+	await canvas.press('ControlOrMeta+z'); await expectGray(192); await chooseSelectOption(page, fillBlend, 'Plus darker'); await expectGray(65);
 	await page.screenshot({ path: testInfo.outputPath('design-paint-blend.png') });
-	await canvas.getByRole('button', { name: 'Code', exact: true }).click(); const code = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue();
-	const preview = await page.context().newPage(); try { await preview.setContent(code); expect((await paintPixel(preview, 80, 112)).slice(0, 3)).toEqual([65, 65, 65]); } finally { await preview.close(); }
+	await page.evaluate(() => window.ashSessionsIntegration.chooseExportFile('svg'));
+	await expect(await exportArtifactFormat(page, 'SVG')).toBeEnabled();
+	const svg = await page.evaluate(async () => { const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('inputs'); return (await (await dir.getFileHandle('export.svg')).getFile()).text(); });
+	const preview = await page.context().newPage(); try { await preview.setContent(`<style>body{margin:0}</style>${svg}`); expect((await paintPixel(preview, 80, 112)).slice(0, 3)).toEqual([65, 65, 65]); } finally { await preview.close(); }
 });
 
 test('Sessions Design paints editable text gradients and exports matching blended glyphs', async ({ page }, testInfo) => {
@@ -8110,17 +8134,18 @@ test('Sessions Design paints editable text gradients and exports matching blende
 	await canvas.press('t'); await canvas.locator('.ash-canvas-viewport').click({ position: { x: 100, y: 100 } }); await page.keyboard.press('Escape');
 	const content = properties.getByRole('textbox', { name: 'Text content', exact: true }); await content.fill('MMMMMM'); await content.press('Tab');
 	const size = properties.getByRole('spinbutton', { name: 'Font size', exact: true }); await size.fill('72'); await size.press('Tab');
-	await paintColor(page, '#ff0000'); await properties.getByRole('combobox', { name: 'Fill type', exact: true }).selectOption('linear');
-	await properties.getByRole('combobox', { name: 'Gradient stop', exact: true }).selectOption({ index: 1 }); await paintColor(page, '#0000ff');
+	await paintColor(page, '#ff0000'); await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Fill type', exact: true }), 'Linear gradient');
+	await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Gradient stop', exact: true }), { index: 1 }); await paintColor(page, '#0000ff');
 	await canvas.press('Escape');
 	const colors = async (preview: Page) => { const png = await preview.screenshot(); return preview.evaluate(async png => { const image = new Image(); image.src = `data:image/png;base64,${png}`; await image.decode(); const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height; const context = canvas.getContext('2d')!; context.drawImage(image, 0, 0); const data = context.getImageData(0, 0, canvas.width, canvas.height).data; let red = 0, blue = 0; for (let i = 0; i < data.length; i += 4) { if (data[i] > 150 && data[i + 1] < 50 && data[i + 2] < 100) { red++; } if (data[i + 2] > 150 && data[i + 1] < 50 && data[i] < 100) { blue++; } } return { red, blue }; }, png.toString('base64')); };
 	const painted = await colors(page); expect(painted.red).toBeGreaterThan(200); expect(painted.blue).toBeGreaterThan(200);
 	await page.screenshot({ path: testInfo.outputPath('design-gradient-text.png') });
-	for (const blend of ['normal', 'plus-darker']) {
-		await properties.getByRole('combobox', { name: 'Fill blend mode', exact: true }).selectOption(blend);
-		await canvas.getByRole('button', { name: 'Code', exact: true }).click(); const code = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue();
-		const preview = await page.context().newPage(); try { await preview.setContent(code); await expect.poll(async () => (await colors(preview)).red).toBeGreaterThan(200); expect((await colors(preview)).blue).toBeGreaterThan(200); } finally { await preview.close(); }
-		await canvas.getByRole('button', { name: 'Design', exact: true }).click();
+	for (const blend of ['Normal', 'Plus darker']) {
+		await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Fill blend mode', exact: true }), blend);
+		await page.evaluate(() => window.ashSessionsIntegration.chooseExportFile('svg'));
+		await expect(await exportArtifactFormat(page, 'SVG')).toBeEnabled();
+		const svg = await page.evaluate(async () => { const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('inputs'); return (await (await dir.getFileHandle('export.svg')).getFile()).text(); });
+		const preview = await page.context().newPage(); try { await preview.setContent(`<style>body{margin:0}</style>${svg}`); await expect.poll(async () => (await colors(preview)).red).toBeGreaterThan(200); expect((await colors(preview)).blue).toBeGreaterThan(200); } finally { await preview.close(); }
 	}
 });
 
@@ -8135,18 +8160,18 @@ test('Sessions Design pen closes paths, inserts exact curve nodes and outlines s
 	await canvas.press('ControlOrMeta+z'); await expect(artwork).toHaveCount(0); await canvas.press('ControlOrMeta+Shift+z'); await expect(artwork).toHaveCount(1);
 	await canvas.press('v'); await canvas.press('Tab'); await canvas.press('Enter');
 	await properties.getByRole('button', { name: 'Make smooth', exact: true }).click();
-	const nodeCount = await properties.getByRole('combobox', { name: 'Path node', exact: true }).locator('option').count();
+	const nodeCount = (await readSelectOptions(page, properties.getByRole('combobox', { name: 'Path node', exact: true }))).length;
 	const before = await artwork.evaluate(node => (node as SVGPathElement).getTotalLength());
 	const point = await artwork.evaluate(node => { const path = node as SVGPathElement; const point = path.getPointAtLength(path.getTotalLength() * .15).matrixTransform(path.getScreenCTM()!); return { x: point.x, y: point.y }; });
 	await canvas.press('p'); await page.mouse.click(point.x, point.y);
-	await expect(properties.getByRole('combobox', { name: 'Path node', exact: true }).locator('option')).toHaveCount(nodeCount + 1);
+	expect(await readSelectOptions(page, properties.getByRole('combobox', { name: 'Path node', exact: true }))).toHaveLength(nodeCount + 1);
 	expect(Math.abs(await artwork.evaluate(node => (node as SVGPathElement).getTotalLength()) - before)).toBeLessThan(.02);
 	await canvas.press('v'); await canvas.press('ControlOrMeta+a');
 	const layerX = await properties.getByRole('spinbutton', { name: 'X', exact: true }).inputValue(); await canvas.press('ArrowRight');
 	await expect(properties.getByRole('spinbutton', { name: 'X', exact: true })).toHaveValue(layerX);
 	await properties.getByRole('checkbox', { name: 'Closed path', exact: true }).uncheck();
 	const stroke = properties.getByRole('spinbutton', { name: 'Stroke width', exact: true }); await stroke.fill('12'); await stroke.press('Tab');
-	await properties.getByRole('combobox', { name: 'Stroke cap', exact: true }).selectOption('round');
+	await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Stroke cap', exact: true }), 'Round');
 	await properties.getByRole('button', { name: 'Outline stroke', exact: true }).click(); await expect(stroke).toHaveValue('0'); await expect(artwork).toHaveAttribute('fill', '#808080');
 	await canvas.press('ControlOrMeta+z'); await expect(stroke).toHaveValue('12');
 	await canvas.press('Alt+F1'); await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Alt\+Shift\+U\/S\/I\/E.*Original layers remain editable/u); await page.keyboard.press('Escape');
@@ -8165,15 +8190,15 @@ test('Sessions Design outlines square caps and dashed strokes as editable contou
 	await expect(canvas).not.toHaveClass(/\bdirty\b/u);
 	await expect(stroke).toHaveValue('12');
 	await stroke.press('Tab');
-	await properties.getByRole('combobox', { name: 'Stroke cap', exact: true }).selectOption('square');
+	await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Stroke cap', exact: true }), 'Square');
 	await properties.getByRole('button', { name: 'Outline stroke', exact: true }).click(); await expect(stroke).toHaveValue('0');
 	const bounds = await path.evaluate(node => { const value = (node as SVGGraphicsElement).getBBox(); return { x: value.x, y: value.y, width: value.width, height: value.height }; });
 	expect(bounds.x).toBeCloseTo(before.x - 6, 2); expect(bounds.y).toBeCloseTo(before.y - 6, 2); expect(bounds.width).toBeCloseTo(132, 2); expect(bounds.height).toBeCloseTo(12, 2);
 	await canvas.press('ControlOrMeta+z');
 	const dash = properties.getByRole('textbox', { name: 'Dash pattern', exact: true }); await dash.fill('12 6'); await dash.press('Tab');
-	await properties.getByRole('combobox', { name: 'Stroke cap', exact: true }).selectOption('butt');
+	await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Stroke cap', exact: true }), 'Butt');
 	await properties.getByRole('button', { name: 'Outline stroke', exact: true }).click(); await expect(stroke).toHaveValue('0');
-	await expect(properties.getByRole('combobox', { name: 'Contour', exact: true }).locator('option')).toHaveCount(7);
+	expect(await readSelectOptions(page, properties.getByRole('combobox', { name: 'Contour', exact: true }))).toHaveLength(7);
 	await canvas.press('r'); await properties.getByRole('button', { name: 'Convert to path', exact: true }).click();
 	await stroke.fill('12'); await stroke.press('Tab'); await dash.fill('12 6'); await dash.press('Tab');
 	await properties.getByRole('button', { name: 'Outline stroke', exact: true }).click(); await expect(stroke).toHaveValue('0');
@@ -8189,7 +8214,7 @@ test('Sessions Design background blur clips to ellipses, ignores previous blurs 
 	await canvas.press('r'); await field('X', '100'); await field('Y', '100'); await field('Width', '120'); await field('Height', '160'); await paintColor(page, '#000000');
 	await canvas.press('e'); await field('X', '120'); await field('Y', '120'); await field('Width', '200'); await field('Height', '120'); await paintColor(page, '#ffffff00');
 	await properties.getByRole('button', { name: 'Add effect', exact: true }).click();
-	await properties.getByRole('combobox', { name: 'Effect type', exact: true }).selectOption('background-blur'); await field('Effect blur', '24');
+	await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Effect type', exact: true }), 'Background blur'); await field('Effect blur', '24');
 	await expect(canvas.locator('.ash-canvas-surface')).toBeVisible();
 	const ellipse = canvas.locator('.ash-sessions-design-shapes > ellipse[data-shape-id]').last();
 	const box = await ellipse.boundingBox(); expect(box).toBeTruthy();
@@ -8200,13 +8225,14 @@ test('Sessions Design background blur clips to ellipses, ignores previous blurs 
 	await expect.poll(async () => Math.abs((await sample())[0] - before)).toBeLessThanOrEqual(2);
 	await expect.poll(async () => (await paintPixel(page, box!.x + 5, box!.y + 5)).slice(0, 3)).toEqual([0, 0, 0]);
 	await page.screenshot({ path: testInfo.outputPath('design-background-blur.png') });
-	await canvas.getByRole('button', { name: 'Code', exact: true }).click();
-	const code = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue();
+	await page.evaluate(() => window.ashSessionsIntegration.chooseExportFile('svg'));
+	await expect(await exportArtifactFormat(page, 'SVG')).toBeEnabled();
+	const svg = await page.evaluate(async () => { const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('inputs'); return (await (await dir.getFileHandle('export.svg')).getFile()).text(); });
 	const preview = await page.context().newPage();
 	try {
-		await preview.setContent(code);
-		const exported = await preview.locator('[data-design-kind="ellipse"]').last().boundingBox(); expect(exported).toBeTruthy();
-		await expect.poll(async () => Math.abs((await paintPixel(preview, exported!.x + 92, exported!.y + 60))[0] - before)).toBeLessThanOrEqual(2);
+		await preview.setContent(`<style>body{margin:0}</style>${svg}`);
+		const exported = await preview.locator('svg').first().boundingBox(); expect(exported).toBeTruthy();
+		await expect.poll(async () => Math.abs((await paintPixel(preview, exported!.x + 112, exported!.y + 80))[0] - before)).toBeLessThanOrEqual(2);
 		await preview.screenshot({ path: testInfo.outputPath('design-background-blur-export.png') });
 	} finally { await preview.close(); }
 });
@@ -8270,12 +8296,12 @@ test('Sessions Design layout edits reflow the canvas and preserve layer identity
 	await properties.getByRole('textbox', { name: 'Layer name', exact: true }).fill('Navigation');
 	await properties.getByRole('textbox', { name: 'Layer name', exact: true }).press('Tab');
 	await expect(layers.getByRole('treeitem', { name: 'Navigation', exact: true })).toBeVisible();
-	await properties.getByRole('combobox', { name: 'Layout flow', exact: true }).selectOption('vertical');
+	await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Layout flow', exact: true }), 'Vertical');
 	const gap = properties.getByRole('spinbutton', { name: 'Gap', exact: true });
 	await gap.fill('24'); await gap.press('Tab');
 	await expect(properties.getByRole('spinbutton', { name: 'Height', exact: true })).toHaveValue('208');
 	await layers.getByRole('treeitem', { name: 'Rectangle', exact: true }).click();
-	await properties.getByRole('combobox', { name: 'Width sizing', exact: true }).selectOption('fill');
+	await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Width sizing', exact: true }), 'Fill container');
 	await expect(properties.getByRole('spinbutton', { name: 'X', exact: true })).toBeDisabled();
 	const rectangle = canvas.locator('rect[data-shape-id]');
 	const id = await rectangle.getAttribute('data-shape-id');
@@ -8289,26 +8315,13 @@ test('Sessions Design layout edits reflow the canvas and preserve layer identity
 	await expect(rectangle).toHaveAttribute('width', '276');
 	await expect(rectangle).toHaveAttribute('data-shape-id', id!);
 	await page.screenshot({ path: testInfo.outputPath('design-layout.png') });
-	await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Code', exact: true }).click();
-	const source = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue();
-	{
-		const preview = await page.context().newPage();
-		try {
-			await preview.setContent(source);
-			const exported = preview.locator(`[data-design-id="${id}"]`);
-			await expect(exported).toHaveCSS('width', '276px');
-			await preview.locator('[data-design-kind="frame"]').evaluate(element => { (element as HTMLElement).style.width = '400px'; });
-			await expect(exported).toHaveCSS('width', '376px');
-		} finally { await preview.close(); }
-	}
-	await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Design', exact: true }).click();
 	await canvas.press('Alt+F1');
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Shift\+A[\s\S]*Constraints/);
 	await page.keyboard.press('Escape');
 	await expect(canvas).toBeFocused();
-	await properties.getByRole('combobox', { name: 'Layout flow', exact: true }).selectOption('none');
+	await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Layout flow', exact: true }), 'Free layout');
 	await layers.getByRole('treeitem', { name: 'Rectangle', exact: true }).click();
-	await properties.getByRole('combobox', { name: 'Horizontal constraint', exact: true }).selectOption('end');
+	await chooseSelectOption(page, properties.getByRole('combobox', { name: 'Horizontal constraint', exact: true }), 'Right');
 	await layers.getByRole('treeitem', { name: 'Navigation', exact: true }).click();
 	await width.fill('400'); await width.press('Tab');
 	await layers.getByRole('treeitem', { name: 'Rectangle', exact: true }).click();
@@ -8323,7 +8336,7 @@ test('Sessions Design layout edits reflow the canvas and preserve layer identity
 	await expect(canvas.locator('rect[data-shape-id]')).toHaveCount(1);
 });
 
-test('Sessions Design grid and wrap respect size limits in the canvas and responsive HTML', async ({ page }, testInfo) => {
+test('Sessions Design grid and wrap respect size limits in the canvas', async ({ page }, testInfo) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const canvas = page.getByRole('region', { name: 'Design canvas' });
@@ -8333,55 +8346,24 @@ test('Sessions Design grid and wrap respect size limits in the canvas and respon
 		const field = properties.getByRole('spinbutton', { name, exact: true });
 		await field.fill(value); await field.press('Tab');
 	};
-	const select = async (name: string, value: string): Promise<void> => { await properties.getByRole('combobox', { name, exact: true }).selectOption({ value }); };
+	const select = async (name: string, label: string): Promise<void> => { await chooseSelectOption(page, properties.getByRole('combobox', { name, exact: true }), label); };
 	await canvas.press('r'); await canvas.press('e'); await canvas.press('r'); await canvas.press('e');
 	await canvas.press('ControlOrMeta+a'); await canvas.press('Shift+A');
-	await select('Wrap', 'wrap'); await number('Width', '300'); await number('Line gap', '16');
+	await select('Wrap', 'Wrap'); await number('Width', '300'); await number('Line gap', '16');
 	await expect(properties.getByRole('spinbutton', { name: 'Height', exact: true })).toHaveValue('200');
-	const source = async (): Promise<string> => {
-		await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Code', exact: true }).click();
-		const value = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue();
-		await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Design', exact: true }).click();
-		return value;
-	};
-	const wrapped = await source();
-	{
-		const preview = await page.context().newPage();
-		try {
-			await preview.setContent(wrapped);
-			const frame = preview.locator('[data-design-kind="frame"]');
-			const children = frame.locator(':scope > .ash-design-object');
-			await expect(frame).toHaveCSS('height', '200px');
-			await expect(children.nth(2)).toHaveJSProperty('offsetTop', 108);
-			await frame.evaluate(element => { (element as HTMLElement).style.width = '200px'; });
-			await expect(frame).toHaveCSS('height', '392px');
-			await expect(children.nth(3)).toHaveJSProperty('offsetTop', 300);
-		} finally { await preview.close(); }
-	}
-	await select('Layout flow', 'vertical'); await number('Height', '200'); await select('Frame width sizing', 'hug');
+	await select('Layout flow', 'Vertical'); await number('Height', '200'); await select('Frame width sizing', 'Hug contents');
 	await expect(properties.getByRole('spinbutton', { name: 'Width', exact: true })).toHaveValue('280');
-	const vertical = await source();
-	{
-		const preview = await page.context().newPage();
-		try {
-			await preview.setContent(vertical);
-			const frame = preview.locator('[data-design-kind="frame"]');
-			await expect(frame).toHaveCSS('width', '280px');
-			await frame.evaluate(element => { (element as HTMLElement).style.height = '400px'; });
-			await expect(frame).toHaveCSS('width', '144px');
-		} finally { await preview.close(); }
-	}
-	await select('Layout flow', 'grid');
+	await select('Layout flow', 'Grid');
 	await number('Max width', '360'); await number('Width', '500');
 	await expect(properties.getByRole('spinbutton', { name: 'Width', exact: true })).toHaveValue('360');
-	await select('Column track', '1');
-	await expect(properties.getByRole('combobox', { name: 'Column track', exact: true })).toHaveValue('1');
+	await select('Column track', '2');
+	await expect(properties.getByRole('combobox', { name: 'Column track', exact: true })).toHaveText('2');
 	await number('Column pixels / fraction', '2');
 	await layers.getByRole('treeitem', { name: 'Rectangle', exact: true }).last().click();
 	await number('Column span', '2');
 	await expect(properties.getByRole('spinbutton', { name: 'Width', exact: true })).toHaveValue('336');
 	await number('Max width', '200');
-	await select('Horizontal cell alignment', 'end');
+	await select('Horizontal cell alignment', 'End');
 	await expect(properties.getByRole('spinbutton', { name: 'X', exact: true })).toHaveValue('148');
 	await canvas.press('ControlOrMeta+z');
 	await expect(properties.getByRole('spinbutton', { name: 'X', exact: true })).toHaveValue('12');
@@ -8394,23 +8376,6 @@ test('Sessions Design grid and wrap respect size limits in the canvas and respon
 	await page.screenshot({ path: testInfo.outputPath('design-grid.png') });
 	await properties.getByRole('spinbutton', { name: 'Row pixels / fraction', exact: true }).scrollIntoViewIfNeeded();
 	await page.screenshot({ path: testInfo.outputPath('design-grid-controls.png') });
-	const gridSource = await source();
-	expect(gridSource).toContain('grid-template-columns: minmax(0, 1fr) minmax(0, 2fr)');
-	{
-		const preview = await page.context().newPage();
-		try {
-			await preview.setContent(gridSource);
-			const frame = preview.locator('[data-design-kind="frame"]');
-			const spanning = frame.locator(':scope > .ash-design-object').first();
-			await expect(spanning).toHaveCSS('width', '336px');
-			await frame.evaluate(element => { (element as HTMLElement).style.width = '320px'; });
-			// Chromium rounds fractional grid tracks to layout subpixels.
-			await expect.poll(async () => (await spanning.boundingBox())!.width).toBeCloseTo(296, 1);
-			await frame.evaluate(element => { (element as HTMLElement).style.width = '800px'; });
-			await expect(frame).toHaveCSS('width', '360px');
-			await expect(spanning).toHaveCSS('width', '336px');
-		} finally { await preview.close(); }
-	}
 	await canvas.press('Alt+F1');
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Wrap moves[\s\S]*Grid[\s\S]*Size limits/u);
 });
@@ -8476,47 +8441,46 @@ test('Sessions Design typography wraps, preserves rich ranges and exports respon
 	const edit = canvas.getByRole('textbox', { name: 'Edit text', exact: true });
 	await expect(edit).toBeFocused(); await page.keyboard.type('A thoughtful headline with enough words to wrap across several lines.');
 	await page.keyboard.press('Escape');
-	await expect(typography.getByRole('combobox', { name: 'Text resizing', exact: true })).toHaveValue('none');
-	await typography.getByRole('combobox', { name: 'Text resizing', exact: true }).selectOption('height');
+	await expect(typography.getByRole('combobox', { name: 'Text resizing', exact: true })).toHaveText('Fixed size');
+	await chooseSelectOption(page, typography.getByRole('combobox', { name: 'Text resizing', exact: true }), 'Auto height');
 	await number('Width', '180');
-	await expect(typography.getByRole('combobox', { name: 'Text resizing', exact: true })).toHaveValue('height');
+	await expect(typography.getByRole('combobox', { name: 'Text resizing', exact: true })).toHaveText('Auto height');
 	const heightBefore = Number(await properties.getByRole('spinbutton', { name: 'Height', exact: true }).inputValue());
 	expect(heightBefore).toBeGreaterThan(60);
 	await number('Width', '340');
 	const heightAfter = Number(await properties.getByRole('spinbutton', { name: 'Height', exact: true }).inputValue());
 	expect(heightAfter).toBeLessThan(heightBefore);
 	await canvas.press('Enter');
-	await page.keyboard.press('ControlOrMeta+Home');
+	await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowUp' : 'ControlOrMeta+Home');
 	for (let index = 0; index < 12; index++) { await page.keyboard.press('Shift+ArrowRight'); }
 	await expect.poll(() => edit.evaluate(element => element.ownerDocument.getSelection()?.toString())).toBe('A thoughtful');
-	await typography.getByRole('combobox', { name: 'Font style', exact: true }).selectOption('italic');
+	await chooseSelectOption(page, typography.getByRole('combobox', { name: 'Font style', exact: true }), 'Italic');
 	await expect(edit.locator('span').first()).toHaveCSS('font-style', 'italic');
 	await expect(edit.locator('span').last()).toHaveCSS('font-style', 'normal');
 	await edit.press('ControlOrMeta+a');
-	await expect(typography.getByRole('combobox', { name: 'Font style', exact: true })).toHaveValue('');
+	await expect(typography.getByRole('combobox', { name: 'Font style', exact: true })).toHaveText('Mixed');
 	await edit.press('Escape');
 	await typography.locator('summary').click();
-	await typography.getByRole('combobox', { name: 'Line height unit', exact: true }).selectOption('percent'); await number('Line height', '150');
-	await typography.getByRole('combobox', { name: 'Wrap style', exact: true }).selectOption('balance');
+	await chooseSelectOption(page, typography.getByRole('combobox', { name: 'Line height unit', exact: true }), '%'); await number('Line height', '150');
+	await chooseSelectOption(page, typography.getByRole('combobox', { name: 'Wrap style', exact: true }), 'Balance');
 	const features = typography.getByRole('textbox', { name: 'OpenType features', exact: true }); await features.fill('liga=0, kern=1'); await features.press('Tab');
 	await expect(canvas.locator('[data-artifact-canvas-text]').first()).toHaveCSS('font-feature-settings', '"kern", "liga" 0');
 	await typography.getByRole('checkbox', { name: 'Truncate text', exact: true }).check(); await number('Max lines', '2');
 	await expect(properties.getByRole('spinbutton', { name: 'Height', exact: true })).toHaveValue('72');
 	await number('Max lines', ''); await number('Height', '72');
 	await expect(canvas.locator('[data-artifact-canvas-text]').first()).toHaveCSS('-webkit-line-clamp', '2');
-	await typography.getByRole('combobox', { name: 'Text resizing', exact: true }).selectOption('height');
+	await chooseSelectOption(page, typography.getByRole('combobox', { name: 'Text resizing', exact: true }), 'Auto height');
 	await typography.getByRole('checkbox', { name: 'Truncate text', exact: true }).uncheck();
 	await features.focus(); await page.keyboard.press('Alt+F1'); await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Auto width grows.*Max lines/u); await page.keyboard.press('Escape');
 	await page.screenshot({ path: testInfo.outputPath('design-typography.png') });
-	await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Code', exact: true }).click();
-	const source = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue();
+	await page.evaluate(() => window.ashSessionsIntegration.chooseExportFile('svg'));
+	await expect(await exportArtifactFormat(page, 'SVG')).toBeEnabled();
+	const svg = await page.evaluate(async () => { const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('inputs'); return (await (await dir.getFileHandle('export.svg')).getFile()).text(); });
 	{
 		const preview = await page.context().newPage();
 		try {
-			await preview.setContent(source);
-			const text = preview.locator('[data-design-kind="text"]'); const before = (await text.boundingBox())!.height;
-			await text.evaluate(element => { (element as HTMLElement).style.width = '120px'; });
-			expect((await text.boundingBox())!.height).toBeGreaterThan(before);
+			await preview.setContent(`<style>body{margin:0}</style>${svg}`);
+			const text = preview.locator('[data-artifact-canvas-text]').first();
 			await expect(text.locator('span').first()).toHaveCSS('font-style', 'italic');
 			await expect(text.locator('span').last()).toHaveCSS('font-style', 'normal');
 		} finally { await preview.close(); }
@@ -8532,7 +8496,7 @@ const design = test.extend({
 	},
 });
 
-async function canvasThemeColor(canvas: Locator, token: '--ash-menu-background' | '--ash-menu-foreground'): Promise<string> {
+async function canvasThemeColor(canvas: Locator, token: '--ash-menu-background' | '--ash-menu-foreground' | '--ash-canvas-workspace-background'): Promise<string> {
 	return canvas.evaluate((element, name) => {
 		const probe = element.ownerDocument.createElement('span');
 		probe.style.color = 'var(' + name + ')';
@@ -8802,19 +8766,11 @@ design('Sessions Design color picker preserves formats, previews gestures and ex
 	await expect(fill).toBeFocused();
 	await canvas.press('ControlOrMeta+z');
 	await expect(shape).toHaveAttribute('fill', changedFill!);
-	await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Code', exact: true }).click();
-	const code = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue();
-	expect(code).toContain(`background: ${changedFill}`);
-	const saved = code.match(/<script type="application\/json" id="ash-design-document">([\s\S]*?)<\/script>/u)![1];
-	expect(parseCanvasDocument(saved).shapes[0].fill).toBe(changedFill);
-	{
-		const preview = await page.context().newPage();
-		try {
-			await preview.setContent(code);
-			await expect(preview.locator('[data-design-id]')).toHaveCSS('background-color', /rgba\(.+, 0\.3\d*\)/u);
-		} finally { await preview.close(); }
-		await page.setViewportSize({ width: 620, height: 700 });
-	}
+	await page.evaluate(() => window.ashSessionsIntegration.chooseExportFile('ash'));
+	await expect(await exportArtifactFormat(page, 'Ash source file (.ash)')).toBeEnabled();
+	expect((await readSavedCanvas('export.ash', { page, folder: 'inputs' })).shapes[0].fill).toBe(changedFill);
+	await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Motion', exact: true }).click();
+	await page.setViewportSize({ width: 580, height: 700 });
 	await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'More Actions', exact: true }).click();
 	await page.getByRole('menuitemradio', { name: 'Design', exact: true }).click();
 	await expect(page.locator('[data-part="auxiliarybar"]')).toBeHidden();
@@ -8841,7 +8797,7 @@ async function exportedDesignPath(page: Page) {
 	});
 }
 
-design('Sessions Design property pane groups fields, collapses with the keyboard and edits path strokes', async ({ page }) => {
+design('Sessions Design property pane groups fields, collapses with the keyboard and edits path strokes', async ({ page }, testInfo) => {
 	const canvas = page.getByRole('region', { name: 'Design canvas' });
 	const pane = page.locator('[data-part="auxiliarybar"]');
 	await expect(pane.getByRole('heading', { name: 'Page', exact: true })).toBeVisible();
@@ -8866,7 +8822,7 @@ design('Sessions Design property pane groups fields, collapses with the keyboard
 	await page.keyboard.press('Tab');
 	const x = pane.getByRole('spinbutton', { name: 'X', exact: true });
 	await expect(x).toBeFocused();
-	await expect(x).toHaveCSS('outline-style', 'solid');
+	await expect(x.locator('..')).toHaveClass(/\bis-focused\b/u);
 	await page.keyboard.press('Alt+F1');
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/collapsible sections[\s\S]*Stroke width/u);
 	await page.keyboard.press('Escape');
@@ -8910,8 +8866,33 @@ design('Sessions Design property pane groups fields, collapses with the keyboard
 	await expect(pane.locator('details:visible > summary')).toHaveText(['Components', 'Design resources', 'Arrange', 'Vector tools', 'Interactions']);
 	await canvas.press('Escape');
 	await expect(pane.getByRole('heading', { name: 'Page', exact: true })).toBeVisible();
+	const viewport = canvas.locator('.ash-canvas-viewport');
+	const gridSwitch = pane.getByRole('switch', { name: 'Grid · 12 px', exact: true });
+	const gridToggle = pane.locator('.ash-design-guide-row .ash-switch');
+	await expect(gridSwitch).toBeChecked();
+	await expect(viewport).toHaveClass(/\bshow-grid\b/u);
+	await expect(viewport).toHaveCSS('background-image', /linear-gradient[\s\S]*linear-gradient/u);
+	await gridToggle.click();
+	await expect(gridSwitch).not.toBeChecked();
+	await expect(viewport).not.toHaveClass(/\bshow-grid\b/u);
+	await expect(viewport).toHaveCSS('background-image', 'none');
+	await gridSwitch.focus();
+	await gridSwitch.press('Space');
+	await expect(gridSwitch).toBeChecked();
+	await expect(viewport).toHaveClass(/\bshow-grid\b/u);
+	await expect(viewport).toHaveCSS('background-image', /linear-gradient[\s\S]*linear-gradient/u);
 	await expect(pane.getByRole('textbox', { name: 'Page background color', exact: true })).toBeVisible();
-	await expect(pane.getByRole('combobox', { name: 'Export format', exact: true }).locator('option')).toHaveText(['SVG', 'PNG', 'Export website', 'Export code', 'Ash source file (.ash)']);
+	await pane.screenshot({ path: testInfo.outputPath('design-page-properties.png') });
+	const exportFormat = pane.getByRole('combobox', { name: 'Export format', exact: true });
+	expect(await readSelectOptions(page, exportFormat)).toEqual(['SVG', 'PNG', 'Export website', 'Ash source file (.ash)']);
+	await exportFormat.click();
+	const exportPopup = page.locator('.ash-sessions-window .ash-context-view-default:has(> .ash-select-box-list)');
+	await expect(exportPopup).toBeVisible();
+	await expect(exportPopup).toHaveCSS('border-radius', '12px');
+	await expect(exportPopup).not.toHaveCSS('box-shadow', 'none');
+	await page.screenshot({ path: testInfo.outputPath('design-export-dropdown.png') });
+	await page.keyboard.press('Escape');
+	await expect(exportPopup).toBeHidden();
 });
 
 design('Sessions Design frames keep child geometry, nested selection and whole-gesture undo', async ({ page }) => {
@@ -8985,7 +8966,7 @@ design('Sessions Design edits text and Bézier handles and transforms groups wit
 	await page.keyboard.press('ControlOrMeta+z');
 	expect((await exportedDesignPath(page)).d).toBe(edited);
 	await clickCanvasMenu(canvas, 'Add node');
-	await expect(page.locator('[data-part="auxiliarybar"]').getByRole('combobox', { name: 'Path node', exact: true }).locator('option')).toHaveCount(3);
+	expect(await readSelectOptions(page, page.locator('[data-part="auxiliarybar"]').getByRole('combobox', { name: 'Path node', exact: true }))).toHaveLength(3);
 	await clickCanvasMenu(canvas, 'Remove node');
 	await page.locator('[data-part="auxiliarybar"]').getByRole('checkbox', { name: 'Closed path', exact: true }).check();
 	expect((await exportedDesignPath(page)).d).toMatch(/ Z$/u);
@@ -9063,10 +9044,6 @@ design('Sessions artifact toolbar stays centered at the bottom and clears the mo
 	expect(motion.y + motion.height + 16).toBeLessThanOrEqual(tools.y + 1);
 	await testInfo.attach('artifact-toolbar-motion-narrow', { body: await canvas.screenshot(), contentType: 'image/png' });
 	await more.click();
-	await page.getByRole('menuitemradio', { name: 'Code', exact: true }).click();
-	await expect(canvas.locator('.ash-design-code-widget')).toBeVisible();
-	await expectFloatingToolbarLayout(toolbar);
-	await more.click();
 	await page.getByRole('menuitemradio', { name: 'Design', exact: true }).click();
 	await expect(timeline).toBeHidden();
 });
@@ -9137,13 +9114,11 @@ design('Sessions Design canvas keeps grid and cursor readable across themes', as
 		const fieldColors = await field.evaluate(input => {
 			const style = getComputedStyle(input);
 			const container = getComputedStyle(input.parentElement!);
-			return { foreground: style.color, background: container.backgroundColor, border: container.borderColor, borderWidth: container.borderWidth, radius: container.borderRadius, fontSize: style.fontSize };
+			return { foreground: style.color, background: container.backgroundColor, boxShadow: container.boxShadow, radius: container.borderRadius, fontSize: style.fontSize };
 		});
 		expect(fieldColors.foreground).not.toBe(fieldColors.background);
-		expect(fieldColors.border).not.toBe(fieldColors.background);
-		expect(fieldColors).toMatchObject({ radius: '6px', fontSize: '14px' });
-		expect(Number.parseFloat(fieldColors.borderWidth)).toBeGreaterThan(0);
-		expect(Number.parseFloat(fieldColors.borderWidth)).toBeLessThanOrEqual(1);
+		expect(fieldColors).toMatchObject({ radius: '8px', fontSize: '14px' });
+		if (scheme.startsWith('hc')) expect(fieldColors.boxShadow).not.toBe('none');
 		await properties.locator('summary').filter({ hasText: /^Position$/u }).focus();
 		await expect(properties.locator('summary').filter({ hasText: /^Position$/u })).toHaveCSS('outline-style', 'solid');
 		const fill = properties.getByRole('button', { name: 'Fill', exact: true });
@@ -9170,11 +9145,9 @@ design('Sessions Design canvas keeps grid and cursor readable across themes', as
 	}
 });
 
-design('Sessions Design floating tools draw, edit motion and expose reusable code', async ({ page }) => {
+design('Sessions Design floating tools draw and edit motion', async ({ page }) => {
 	const canvas = page.getByRole('region', { name: 'Design canvas' });
 	const tools = canvas.locator('.ash-floating-toolbar');
-	const codeTabs = page.locator('[data-part="editor"] .ash-editor-group:not(.ash-editor-group-locked) .ash-editor-title-control').getByRole('tab', { includeHidden: true });
-	const codeTabsBefore = await codeTabs.allTextContents();
 	const viewport = canvas.locator('.ash-canvas-viewport');
 	const viewportBounds = (await viewport.boundingBox())!;
 	const toolsBounds = (await tools.boundingBox())!;
@@ -9187,7 +9160,8 @@ design('Sessions Design floating tools draw, edit motion and expose reusable cod
 	await expect(tools).toHaveCSS('border-radius', '12px');
 	await expect(tools).toHaveCSS('background-color', await canvasThemeColor(canvas, '--ash-menu-background'));
 	await expect(tools.getByRole('button', { name: 'Zoom canvas (Z)', exact: true })).toHaveCount(0);
-	for (const name of ['Draw', 'Design', 'Motion', 'Code']) {
+	await expect(tools.getByRole('button', { name: 'Code', exact: true })).toHaveCount(0);
+	for (const name of ['Draw', 'Design', 'Motion']) {
 		const button = tools.getByRole('button', { name, exact: true });
 		await expect(button.locator('.ash-icon')).toHaveCount(1);
 		await expect(button.locator('.ash-icon-label-container')).toBeHidden();
@@ -9252,26 +9226,9 @@ design('Sessions Design floating tools draw, edit motion and expose reusable cod
 	await expect.poll(async () => Number((await timeline.locator('.ash-design-motion-time').textContent())!.match(/\d+/u)![0])).toBeGreaterThan(1100);
 	await expect(timeline.getByRole('button', { name: 'Pause', exact: true })).toBeEnabled();
 	await timeline.getByRole('button', { name: 'Pause', exact: true }).click();
-	await tools.getByRole('button', { name: 'Code', exact: true }).click();
-	await expect(codeTabs).toHaveText(codeTabsBefore);
-	const source = canvas.getByRole('textbox', { name: 'Generated code', exact: true });
-	await expect(source).toBeVisible();
-	await expect(source).toHaveValue(/@keyframes[\s\S]*data-design-id=[\s\S]*ash-design-document/u);
-	const html = await source.inputValue();
-	const preview = await page.context().newPage();
-	try {
-		await preview.setContent(html);
-		const exported = preview.locator('[data-design-id]');
-		await exported.evaluate(element => {
-			const animation = element.getAnimations()[0];
-			animation.pause();
-			animation.currentTime = 500;
-		});
-		await expect(exported).toHaveCSS('opacity', '0.75');
-		await expect(exported).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 50, 0)');
-		const document = await preview.locator('#ash-design-document').textContent();
-		expect(parseCanvasDocument(document!).shapes[0].motion!.keyframes).toHaveLength(3);
-	} finally { await preview.close(); }
+	await page.evaluate(() => window.ashSessionsIntegration.chooseExportFile('ash'));
+	await expect(await exportArtifactFormat(page, 'Ash source file (.ash)')).toBeEnabled();
+	expect((await readSavedCanvas('export.ash', { page, folder: 'inputs' })).shapes[0].motion!.keyframes).toHaveLength(3);
 	await tools.getByRole('button', { name: 'Design', exact: true }).click();
 	await expect(rectangle).toHaveAttribute('x', '120');
 	await expect(rectangle).toHaveAttribute('opacity', '1');

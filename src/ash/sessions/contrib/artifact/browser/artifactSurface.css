@@ -7,6 +7,11 @@
 	);
 }
 
+:is([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
+	:is(.ash-artifacts-workspace, .ash-motion-workspace, .ash-motion-editor) {
+	--ash-canvas-workspace-background: var(--ash-editor-background);
+}
+
 /* Artifact hosts own the viewport edge treatment. Content, native scrollbars and
    floating tools retain their own painting and pointer input. */
 .ash-artifact-surface {

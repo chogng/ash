@@ -1,6 +1,6 @@
 import { canvasNetworkAdjacency, moveCanvasNetworkHandle, removeCanvasNetworkEdge, withCanvasVectorNetwork, connectCanvasNetwork, canvasNetworkRegions, toCanvasVectorNetwork, simplifyCanvasNetwork } from '../../../canvas/common/model/canvasVectorNetwork.js';
 import type { ICanvasEditor } from '../canvasEditorBrowser.js';
-import { bindPropertyFields } from './canvasPropertyFields.js';
+import { bindPropertyFields, propertyFieldGroup } from './canvasPropertyFields.js';
 import { canvasPathEndpoints, canvasWidthPointAt, supportsCanvasVariableWidth } from '../../../canvas/common/model/canvasVectorStroke.js';
 import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
 import type { IAction } from '../../../../../base/common/actions.js';
@@ -17,6 +17,7 @@ import { IInstantiationService } from '../../../../../platform/instantiation/com
 import { importCanvasOutlineFont, outlineCanvasText } from '../../../canvas/browser/rendering/text/canvasTextOutlines.js';
 import { clearCanvasTextMeasurements } from '../../../canvas/browser/rendering/text/canvasTextRendering.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
+import { InputBox } from '../../../../../base/browser/ui/inputbox/inputbox.js';
 import { canvasBooleanOperations, canvasVectorFlatten, canvasVectorOutline } from '../canvasEditorActions.js';
 
 type VectorPreview = {
@@ -102,16 +103,22 @@ export class VectorPropertiesWidget extends Disposable {
 		action(localize('sessions.design.strokeReset', 'Use fill color for stroke'), () => {
 			if (this.path) commands.updateShape({ ...this.path, stroke: undefined });
 		}, () => this.path?.stroke !== undefined);
-		const dash = h(document, 'input', { attributes: { 'aria-label': localize('sessions.design.vectorDash', 'Dash pattern') } });
-		this.fields.append(h(document, 'label', { className: 'ash-design-property-wide' }, localize('sessions.design.vectorDash', 'Dash pattern'), dash));
+		const dashLabel = localize('sessions.design.vectorDash', 'Dash pattern');
+		const { field: dashField } = propertyFieldGroup(this.fields, dashLabel, true);
+		const dashBox = this._register(new InputBox(dashField, { presentation: 'compact', ariaLabel: dashLabel }));
+		const dash = dashBox.inputElement;
+		this._register(addDisposableListener(dash, 'input', () => { dash.setCustomValidity(''); dashBox.showValidation(''); }));
 		this._register(addDisposableListener(dash, 'change', () => {
 			if (!this.path || !this.editable) { return; }
 			const values = dash.value.trim().split(/[\s,]+/u).map(Number);
 			const valid = !dash.value.trim() || values.length <= 32 && values.every(value => Number.isFinite(value) && value >= .01);
-			dash.setCustomValidity(valid ? '' : localize('sessions.design.vectorInvalidStyle', 'Enter positive dash lengths.')); if (!valid) { dash.reportValidity(); return; }
+			const error = valid ? '' : localize('sessions.design.vectorInvalidStyle', 'Enter positive dash lengths.');
+			dash.setCustomValidity(error);
+			dashBox.showValidation(error);
+			if (!valid) return;
 			commands.updateShape({ ...this.path, dashArray: dash.value.trim() ? values : undefined, ...(dash.value.trim() ? { widthPoints: undefined } : {}) });
 		}));
-		this.updates.push(() => { dash.value = this.path?.dashArray?.join(' ') ?? ''; dash.disabled = !this.editable; });
+		this.updates.push(() => { dashBox.value = this.path?.dashArray?.join(' ') ?? ''; dashBox.enabled = this.editable; });
 		select(localize('sessions.design.networkEdge', 'Network segment'),
 			() => (this.path?.network?.edges ?? []).map((edge, i) => [String(i), localize('sessions.design.networkEdgeLabel', '{0}: {1} → {2}', i + 1, edge.start + 1, edge.end + 1)]),
 			() => String(this.edgeIndex), value => { this.edgeIndex = Number(value); }, () => !!this.path?.network);
@@ -188,10 +195,9 @@ export class VectorPropertiesWidget extends Disposable {
 		const fields = bindPropertyFields(this._store, parent, this.updates, editable, refresh);
 		fields.index(localize('sessions.design.node', 'Path node'), () => contour()?.nodes.length ?? 0, () => selection.nodeIndex,
 			value => selection.selectNode(selection.contourIndex, value));
-		const closed = fields.checkbox(localize('sessions.design.closed', 'Closed path'), () => !!contour()?.closed, value => {
+		fields.checkbox(localize('sessions.design.closed', 'Closed path'), () => !!contour()?.closed, value => {
 			if (this.path) commands.vector.editContour(this.path, selection.contourIndex, item => ({ ...item, closed: value }));
 		}, undefined, () => !this.path?.network);
-		closed.parentElement!.classList.add('ash-design-property-toggle');
 		const { number } = bindPropertyFields(this._store, parent, this.updates, editable, refresh, 'paired');
 		for (const [point, axis, label] of [
 			['anchor', 'x', localize('sessions.design.anchorX', 'Anchor X')], ['anchor', 'y', localize('sessions.design.anchorY', 'Anchor Y')],
@@ -242,7 +248,7 @@ export class VectorPropertiesWidget extends Disposable {
 			select(label, endpointOptions, () => endpoints()[index]?.style ?? 'butt', value => { if (this.path) { commands.vector.setEndpoints(this.path, [endpoints()[index]], value); } }, () => !this.pending && !selection.editingVector && endpoints().length === 2);
 		}
 		select(localize('sessions.design.endpointStyle', 'Endpoint style'), endpointOptions, () => { const styles = new Set(selectedEnds().map(end => end.style)); return styles.size === 1 ? [...styles][0] : ''; }, value => { if (this.path) { commands.vector.setEndpoints(this.path, selectedEnds(), value); } }, () => !this.pending && endpoints().length > 0 && (selection.editingVector || endpoints().length !== 2), () => selectedEnds().length > 0);
-		const profile = select(localize('sessions.design.widthProfile', 'Width profile'), [
+		select(localize('sessions.design.widthProfile', 'Width profile'), [
 			['uniform', localize('sessions.design.widthUniform', 'Uniform')],
 			['both', localize('sessions.design.widthTaperBoth', 'Taper both ends')],
 			['start', localize('sessions.design.widthTaperStart', 'Taper start')],
@@ -258,8 +264,7 @@ export class VectorPropertiesWidget extends Disposable {
 				})));
 			commands.vector.update({ ...path, widthPoints });
 			selection.clearWidths();
-		}, () => !!this.path && !this.pending, () => this.canWidth);
-		profile.querySelector<HTMLOptionElement>('option[value="custom"]')!.disabled = true;
+		}, () => !!this.path && !this.pending, () => this.canWidth, value => value === 'custom');
 		select(localize('sessions.design.widthPoint', 'Width point'),
 			() => (this.path?.widthPoints ?? []).map((point, i) => [point.id, String(i + 1)]),
 			() => this.widthPoint?.id ?? '', value => selection.selectWidth(value), () => !!this.path?.widthPoints?.length && !this.pending);
@@ -272,12 +277,12 @@ export class VectorPropertiesWidget extends Disposable {
 		], () => this.pending?.kind === 'offset' ? this.pending.join : 'miter', value => {
 			if (this.pending?.kind === 'offset') this.previewOffset(this.pending.amount, value);
 		}, () => this.pending?.kind === 'offset');
-		this.bindPreviewKeys(amount);
-		this.bindPreviewKeys(join);
+		this.bindPreviewKeys(amount.input);
+		this.bindPreviewKeys(join.element);
 	}
 
-	private bindPreviewKeys(input: HTMLInputElement | HTMLSelectElement): void {
-		this._register(addDisposableListener(input, 'keydown', event => {
+	private bindPreviewKeys(control: HTMLElement): void {
+		this._register(addDisposableListener(control, 'keydown', event => {
 			if (event.isComposing || !this.pending) return;
 			if (event.key === 'Escape') {
 				this.cancel();
@@ -285,7 +290,8 @@ export class VectorPropertiesWidget extends Disposable {
 				this.editor.focus();
 			} else if (event.key === 'Enter') {
 				// A number field commits the value to its preview before accepting it.
-				if (input.type !== 'number' || (input.checkValidity() && input.value)) this.applyPreview();
+				const numberInput = control.tagName === 'INPUT' && (control as HTMLInputElement).type === 'number' ? control as HTMLInputElement : undefined;
+				if (!numberInput || (numberInput.checkValidity() && numberInput.value)) this.applyPreview();
 			} else return;
 			event.preventDefault();
 			event.stopPropagation();

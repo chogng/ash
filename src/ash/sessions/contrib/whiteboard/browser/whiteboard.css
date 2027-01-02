@@ -1,24 +1,3 @@
-.ash-artifacts-workspace[data-artifact-mode="whiteboard"] {
-	.ash-canvas-viewport {
-		--ash-canvas-grid-size: 48px;
-		--ash-canvas-grid-line: color-mix(
-			in srgb,
-			var(--ash-foreground) 4%,
-			transparent
-		);
-	}
-}
-
-[data-color-scheme="dark"]
-	.ash-artifacts-workspace[data-artifact-mode="whiteboard"]
-	.ash-canvas-viewport {
-	--ash-canvas-grid-line: color-mix(
-		in srgb,
-		var(--ash-editor-background) 6%,
-		transparent
-	);
-}
-
 .ash-whiteboard-shapes svg {
 	width: 20px;
 	height: 20px;

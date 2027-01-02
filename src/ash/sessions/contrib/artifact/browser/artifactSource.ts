@@ -1,10 +1,12 @@
 import type { ZipSource } from '../../../../base/browser/zip.js';
+import { VSBuffer } from '../../../../base/common/buffer.js';
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { basename } from '../../../../base/common/resources.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { IArtifactArchiveService } from '../../../../platform/artifactCatalog/browser/artifactArchiveService.js';
 import { IDialogService, IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { IDesktopFileDownloadService } from '../../../../platform/files/common/diskFileSystemProviderClient.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
@@ -74,6 +76,23 @@ export function withArtifactSource(formats: readonly ArtifactExportFormat[], sou
 }
 
 export async function saveArtifactSource(services: IInstantiationService, kind: ChatCreationKind, title: string, provide: () => Promise<ArtifactParts | undefined>, signal: AbortSignal, target?: URI): Promise<URI | undefined> {
+	const desktop = !target ? services.getOptional(IDesktopFileDownloadService) : undefined;
+	if (desktop) {
+		return desktop.save(kind + suffix, async output => {
+			if (signal.aborted) { output.cancel(); return; }
+			const parts = await provide();
+			if (!parts || signal.aborted) { output.cancel(); return; }
+			await using packed = await services.getOptional(IArtifactArchiveService)?.pack(artifactArchiveFiles(kind, parts), signal);
+			const archive = packed ?? createArtifactArchive(kind, parts);
+			if (signal.aborted) { output.cancel(); return; }
+			for await (const chunk of archive.stream()) {
+				if (signal.aborted) { output.cancel(); return; }
+				await output.write(VSBuffer.wrap(chunk));
+			}
+			if (signal.aborted) { output.cancel(); return; }
+			await output.finish();
+		}, { title, filters, validateTarget: validateSource });
+	}
 	const resource = target ?? await services.get(IFileDialogService).showSaveDialog({
 		title, defaultUri: services.get(IWorkspaceContextService).getWorkspace().folders[0]?.uri.joinPathSegment(kind + suffix), filters,
 	});

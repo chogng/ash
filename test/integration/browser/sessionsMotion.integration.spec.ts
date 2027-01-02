@@ -1,4 +1,4 @@
-import { expectMotionFrame, exportArtifactFormat, openArtifactExport, startArtifactChat } from '../../automation/artifacts.js';
+import { expectMotionFrame, exportArtifactFormat, openArtifactExport, readSelectOptions, startArtifactChat } from '../../automation/artifacts.js';
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 
@@ -689,12 +689,16 @@ test('Motion preserves video audio through a split, a speed change and a silent 
 	await expect(player.locator('.ash-motion-shot')).toHaveCount(3);
 	await page.evaluate(() => window.ashSessionsIntegration.chooseExportFile('mp4'));
 	const section = await openArtifactExport(page);
-	await expect(section.locator('option')).toContainText(['Export MP4 without audio']);
-	const sceneAudio = section.locator('option').filter({ hasText: 'Current scene · Export MP4 with original audio' });
+	const formats = section.getByRole('combobox', { name: 'Export format' });
+	expect(await readSelectOptions(page, formats)).toContain('Export MP4 without audio');
 	await player.locator('.ash-motion-shot').first().click();
-	await expect(sceneAudio).toBeDisabled();
+	await formats.click();
+	await expect(page.getByRole('option', { name: 'Current scene · Export MP4 with original audio', exact: true })).toHaveAttribute('aria-disabled', 'true');
+	await page.keyboard.press('Escape');
 	await second.locator('.ash-motion-shot').click();
-	await expect(sceneAudio).toBeEnabled();
+	await formats.click();
+	await expect(page.getByRole('option', { name: 'Current scene · Export MP4 with original audio', exact: true })).not.toHaveAttribute('aria-disabled', 'true');
+	await page.keyboard.press('Escape');
 	await exportArtifactFormat(page, 'Export MP4 with original audio');
 	await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeEnabled({ timeout: 30000 });
 	const result = await page.evaluate(async () => {

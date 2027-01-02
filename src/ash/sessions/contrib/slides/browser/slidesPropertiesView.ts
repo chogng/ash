@@ -1,7 +1,6 @@
 import './media/slidesPropertiesView.css';
 import { h } from '../../../../base/browser/dom.js';
 import { observeResize } from '../../../../base/browser/observer.js';
-import { Button } from '../../../../base/browser/ui/button/button.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Orientation, Sash, SashState } from '../../../../base/browser/ui/sash/sash.js';
 import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
@@ -11,9 +10,7 @@ import { clamp } from '../../../../base/common/numbers.js';
 import { constObservable } from '../../../../base/common/observable.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
-import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { toggleArtifactDetails } from '../../artifact/browser/artifactProperties.js';
+import type { PartTitleProjection } from '../../../../workbench/browser/parts/views/viewPane.js';
 import { CanvasWorkspaceId } from '../../canvas/common/canvasKinds.js';
 import { CanvasLayersWidget } from '../../canvasEditor/browser/canvasLayersView.js';
 import { CanvasPropertiesViewPane } from '../../canvasEditor/browser/canvasPropertiesView.js';
@@ -32,19 +29,27 @@ export class SlidesPropertiesViewPane extends CanvasPropertiesViewPane {
 	} as const;
 
 	private declare tabs?: TabList<Tab>;
+	private declare tabsHost?: HTMLElement;
+
+	override get partTitleProjection(): PartTitleProjection | undefined {
+		return this.tabsHost ? { content: this.tabsHost } : undefined;
+	}
 
 	protected override renderProperties(editor: CanvasEditorWidget, store: DisposableStore): void {
 		const { properties } = editor;
 		const { domNode } = properties;
 		const doc = domNode.ownerDocument;
-		const header = h(doc, 'div', { className: 'ash-slide-properties-header' });
+		this.contentElement.classList.add('ash-slide-properties-view');
+		const tabsHost = this.tabsHost = h(doc, 'div', { className: 'ash-slide-properties-tabs' });
 		const layers = h(doc, 'details', { className: 'ash-slide-layers', properties: { open: true } });
 		const animation = h(doc, 'div', { className: 'ash-slide-animation' });
-		this.contentElement.prepend(header, layers);
+		this.contentElement.prepend(layers);
 		this.contentElement.append(animation);
 		store.add(toDisposable(() => {
 			this.tabs = undefined;
-			header.remove();
+			this.tabsHost = undefined;
+			this.updateTitleArea();
+			tabsHost.remove();
 			layers.remove();
 			animation.remove();
 		}));
@@ -63,7 +68,7 @@ export class SlidesPropertiesViewPane extends CanvasPropertiesViewPane {
 			panel.setAttribute('aria-labelledby', tabId);
 			return { id: value, value, label, tabId, panelId: panel.id };
 		});
-		const tabs = store.add(new TabList<Tab>(header, {
+		const tabs = store.add(new TabList<Tab>(tabsHost, {
 			ariaLabel: localize('sessions.artifacts.slides.properties', 'Slide properties'),
 			presentation: 'navigation', onActivate: value => show(value),
 		}));
@@ -77,11 +82,7 @@ export class SlidesPropertiesViewPane extends CanvasPropertiesViewPane {
 			tabs.setTabs(items, tab);
 		};
 		show(domNode.hidden ? 'animate' : 'properties');
-		store.add(new Button(header, {
-			...defaultButtonStyles, icon: Lxicon.close, iconOnly: true, presentation: 'quiet', size: 'small',
-			label: localize('sessions.artifacts.slides.closeProperties', 'Close slide properties'),
-			onClick: () => { void this.instantiation.get(ICommandService).executeCommand(toggleArtifactDetails); },
-		}));
+		this.updateTitleArea();
 	}
 
 	private renderLayers(section: HTMLDetailsElement, editor: CanvasEditorWidget, store: DisposableStore): void {

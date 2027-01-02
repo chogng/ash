@@ -51,6 +51,10 @@ test('SelectBox displays a disabled current value without making it selectable',
 	select.value = 'local';
 	assert.throws(() => { select.value = 'cloud'; }, /disabled/);
 	assert.equal(select.value, 'local');
+	select.setOptions([{ value: 'local', label: 'Local', disabled: true }, { value: 'cloud', label: 'Cloud', disabled: true }], 'cloud');
+	assert.equal(select.value, 'cloud');
+	assert.equal(select.element.querySelector('button')!.textContent, 'Cloud');
+	assert.equal(select.element.querySelector('button')!.disabled, true);
 });
 
 test('SelectBox uses the compact dropdown indicator only when requested', async () => {
@@ -193,4 +197,31 @@ test('unopened default selects allocate no popup hosts and retain current option
 	assert.equal(popup.isConnected, false);
 	select.dispose();
 	assert.equal(popupCount(), baseline);
+});
+
+test('SelectBox mounts its popup inside a registered overlay container rather than an outer theme root, while keeping dialogs isolated', async () => {
+	const [{ SelectBox }, { registerOverlayContainer }] = await Promise.all([
+		import('../../browser/ui/selectbox/selectbox.js'),
+		import('../../browser/ui/contextview/overlay.js'),
+	]);
+	const themeRoot = h(dom.window.document, 'div', { attributes: { 'data-color-scheme': 'light' } });
+	const windowRoot = h(dom.window.document, 'main', { className: 'ash-sessions-window' });
+	const dialog = h(dom.window.document, 'dialog');
+	themeRoot.append(windowRoot);
+	windowRoot.append(dialog);
+	dom.window.document.body.append(themeRoot);
+	using cleanup = toDisposable(() => themeRoot.remove());
+	using registered = registerOverlayContainer(windowRoot);
+	using inWindow = new SelectBox(windowRoot, { options: [{ value: 'a', label: 'A' }] });
+	inWindow.show();
+	const windowPopup = windowRoot.querySelector('.ash-context-view .ash-select-box-list');
+	assert.ok(windowPopup, 'SelectBox popup must mount inside the registered overlay container');
+	assert.equal(windowPopup.closest('.ash-context-view')?.parentElement, windowRoot);
+	inWindow.hide();
+	using inDialog = new SelectBox(dialog, { options: [{ value: 'b', label: 'B' }] });
+	inDialog.show();
+	const dialogPopup = dialog.querySelector('.ash-context-view .ash-select-box-list');
+	assert.ok(dialogPopup, 'SelectBox inside a dialog must stay inside that dialog');
+	assert.equal(dialogPopup.closest('.ash-context-view')?.parentElement, dialog);
+	inDialog.hide();
 });

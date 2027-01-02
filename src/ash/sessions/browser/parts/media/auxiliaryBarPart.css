@@ -4,10 +4,12 @@
 }
 
 .ash-sessions-tool-title {
+	align-self: center;
 	min-width: 0;
-	padding-inline: var(--ash-spacing-size80);
+	padding-inline: var(--ash-spacing-size120) var(--ash-spacing-size80);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	font-size: var(--ash-fontSize-body1);
+	font-weight: var(--ash-fontWeight-semiBold);
 }

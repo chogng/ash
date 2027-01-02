@@ -3,6 +3,8 @@ import type { ICanvasEditor, ICanvasEditorContribution } from '../../canvasEdito
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
+import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import type { CanvasOverride, CanvasShape } from '../../canvas/common/model/canvasDocument.js';
@@ -16,7 +18,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { checkDesignSystemVersion, IDesignSystemService } from '../../designSystem/common/designSystem.js';
-import { createCanvasColorPicker } from '../../canvasEditor/browser/properties/canvasPropertyFields.js';
+import { createCanvasColorPicker, propertyFieldGroup, propertySelectStyles } from '../../canvasEditor/browser/properties/canvasPropertyFields.js';
 import { describeCanvasEffect } from '../../canvas/common/model/canvasEffects.js';
 import { canvasExportBounds } from '../../canvas/browser/rendering/canvasRenderBounds.js';
 import { CanvasStillView } from '../../canvas/browser/rendering/still/canvasStillView.js';
@@ -334,34 +336,44 @@ export class DesignResourceProperties extends Disposable implements ICanvasEdito
 			onClick: () => this.run(action),
 		})); button.enabled = !this.editor.workingCopy.isBusy; button.element.dataset.resourceControl = key;
 	}
-	private addField(parent: HTMLElement, label: string, input: HTMLInputElement | HTMLSelectElement): void {
-		parent.append(h(parent.ownerDocument, 'label', { className: parent === this.componentFields ? 'ash-design-property-wide' : '' }, label, input));
-	}
-
 	private select(parent: HTMLElement, key: string, label: string, value: string, choices: readonly (readonly [string, string])[], change: (value: string) => unknown): void {
-		const input = h(this.editor.ownerDocument, 'select', { attributes: { 'aria-label': label, 'data-resource-control': key }, properties: { disabled: this.editor.workingCopy.isBusy } }, ...choices.map(([value, label]) => h(this.editor.ownerDocument, 'option', { properties: { value } }, label))); input.value = value;
-		this.addField(parent, label, input);
-		this.controls.add(addDisposableListener(input, 'change', () => this.run(() => change(input.value))));
+		const { field } = propertyFieldGroup(parent, label, parent === this.componentFields);
+		const options = choices.map(([id, text]) => ({ value: id, label: text }));
+		const selectedValue = options.some(option => option.value === value) ? value : options[0]?.value;
+		const control = this.controls.add(new SelectBox(field, {
+			ariaLabel: label, presentation: 'field', compactIndicator: true, options, selectedValue,
+			enabled: !this.editor.workingCopy.isBusy,
+		}, propertySelectStyles));
+		control.element.querySelector<HTMLElement>('[role="combobox"]')?.setAttribute('data-resource-control', key);
+		this.controls.add(control.onDidSelect(({ value: next }) => this.run(() => change(next))));
 	}
 	private color(parent: HTMLElement, key: string, label: string, value: string, change: (value: string) => unknown): void {
-		const widget = this.controls.add(createCanvasColorPicker(this.instantiation, this.editor.ownerDocument, { color: label, value: label, opacity: localize('sessions.design.colorOpacity', '{0}: opacity (%)', label) }));
+		const { field } = propertyFieldGroup(parent, label, parent === this.componentFields);
+		const widget = this.controls.add(createCanvasColorPicker(this.instantiation, this.editor.ownerDocument, { color: label, value: label, compact: true, opacity: localize('sessions.design.colorOpacity', '{0}: opacity (%)', label) }));
 		widget.setColor(Color.Format.CSS.parseHex(value)!); widget.enabled = !this.editor.workingCopy.isBusy;
-		parent.append(h(this.editor.ownerDocument, 'div', {}, h(this.editor.ownerDocument, 'span', {}, label), widget.domNode));
+		field.append(widget.domNode);
 		for (const [index, element] of [...widget.domNode.querySelectorAll('button, input')].entries()) { element.setAttribute('data-resource-control', index === 1 ? key : `${key}:${index === 0 ? 'swatch' : 'opacity'}`); }
 		this.controls.add(widget.onDidCommitColor(color => this.run(() => change(Color.Format.CSS.formatHexA(color, true)))));
 	}
 
 	private input(parent: HTMLElement, key: string, label: string, value: string, change: (value: string) => unknown, type = 'text'): HTMLInputElement {
-		const input = h(this.editor.ownerDocument, 'input', { attributes: { 'aria-label': label, 'data-resource-control': key }, properties: { type, value, step: 'any', disabled: this.editor.workingCopy.isBusy } });
-		this.addField(parent, label, input);
-		this.controls.add(addDisposableListener(input, 'input', () => input.setCustomValidity('')));
+		const { field } = propertyFieldGroup(parent, label, parent === this.componentFields);
+		const box = this.controls.add(new InputBox(field, {
+			presentation: 'compact', type: type === 'number' ? 'number' : 'text', ariaLabel: label,
+			enabled: !this.editor.workingCopy.isBusy,
+		}));
+		const input = box.inputElement;
+		input.dataset.resourceControl = key;
+		if (type === 'number') box.step = 'any';
+		box.value = value;
+		this.controls.add(addDisposableListener(input, 'input', () => { input.setCustomValidity(''); box.showValidation(''); }));
 		this.controls.add(addDisposableListener(input, 'change', () => {
 			if (this.editor.workingCopy.isBusy) return;
 			try { change(input.value); }
 			catch (error) {
 				const message = error instanceof Error ? error.message : String(error);
 				input.setCustomValidity(message);
-				input.reportValidity();
+				box.showValidation(message);
 				status(message);
 			}
 		}));

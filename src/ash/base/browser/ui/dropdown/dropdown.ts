@@ -9,6 +9,7 @@ import type { IContextMenuDelegate, IContextMenuProvider } from '../../contextme
 import { addDisposableListener, getWindow, stopEvent, h } from '../../dom.js';
 import { setAriaAttribute } from '../aria/aria.js';
 import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, ContextView, ContextViewFocusRestore, ContextViewHideReason, contextViewMenuCloseAnimation, type IContextViewProvider } from '../contextview/contextview.js';
+import { resolveOverlayContainer } from '../contextview/overlay.js';
 import { appendIcon, getWindowIcon } from '../lxicons/lxicon.js';
 import './dropdown.css';
 
@@ -162,8 +163,8 @@ export class Dropdown extends Disposable {
 		setAriaAttribute(this.button, 'controls', content.id);
 		let contextView = this.options.contextViewProvider ?? this.fallbackContextView.value;
 		if (!contextView) {
-			// Unopened triggers need no popup host. Resolve its theme/modal scope at first use.
-			const popupContainer = this.element.closest<HTMLElement>('dialog, [data-color-scheme]') ?? this.element.ownerDocument.body;
+			// Unopened triggers need no popup host. Resolve its window/modal scope at first use.
+			const popupContainer = resolveOverlayContainer(this.element);
 			this.fallbackContextView.value = contextView = new ContextView(popupContainer);
 		}
 		const shown = contextView.show({

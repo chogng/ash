@@ -74,6 +74,7 @@ export class PaneCompositePart extends CompositePart<PaneComposite> {
 	protected readonly titleActionsSlotDomNode: HTMLDivElement;
 	protected readonly viewTitleActionsDomNode: HTMLDivElement;
 	private readonly partTitleActionsDomNode: HTMLDivElement;
+	private readonly partTitleSeparator: HTMLElement | undefined;
 	private compositeBarVisible = true;
 	private hasCustomTitleContent = false;
 	private titleLabel: { readonly label: HTMLElement; readonly badge: ViewTitleBadgeWidget; } | undefined;
@@ -153,7 +154,7 @@ export class PaneCompositePart extends CompositePart<PaneComposite> {
 			));
 			actions.element.classList.add('ash-pane-composite-title-menu-actions');
 			if (options.location === ViewContainerLocation.Panel || options.location === ViewContainerLocation.AuxiliaryBar) {
-				const separator = h(ownerDocument, 'div');
+				const separator = this.partTitleSeparator = h(ownerDocument, 'div');
 				this._register(new SeparatorActionViewItem(new Separator())).render(separator);
 				separator.classList.add('ash-pane-composite-title-separator');
 				separator.setAttribute('aria-orientation', 'vertical');
@@ -257,6 +258,9 @@ export class PaneCompositePart extends CompositePart<PaneComposite> {
 	private updateTitleVisibility(): void {
 		const compositeToolbar = this.compositeToolBar?.element;
 		const hasCompositeActions = compositeToolbar && !compositeToolbar.hidden && this.titleDomNode.contains(compositeToolbar);
+		if (this.partTitleSeparator) {
+			this.partTitleSeparator.hidden = !hasCompositeActions && this.viewTitleActionsDomNode.childElementCount === 0;
+		}
 		this.titleDomNode.hidden = !this.compositeBarVisible && !this.hasCustomTitleContent && !hasCompositeActions
 			&& this.viewTitleActionsDomNode.childElementCount === 0 && this.partTitleActionsDomNode.hidden;
 	}

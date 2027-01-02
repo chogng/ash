@@ -20,7 +20,9 @@ import { CREATE_ARTIFACT_SESSION_COMMAND_ID, EXPORT_CREATED_ARTIFACT_COMMAND_ID,
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { URI } from '../../../../base/common/uri.js';
-import { Action2, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
+import { AuxiliaryBarVisibleContext } from '../../../../workbench/common/contextkeys.js';
 import { ICommandService, CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { parseArtifactLink } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
 import { openArtifactCommands, openLinkedArtifactCommand } from '../common/artifactWorkspace.js';
@@ -145,6 +147,14 @@ for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 	});
 }
 
+function hideArtifactDetails(accessor: ServicesAccessor): void {
+	const layout = accessor.get(IAgentWorkbenchLayoutService);
+	if (!layout.isPartVisible('auxiliarybar')) return;
+	const hadFocus = layout.mainContainer.querySelector('[data-part="auxiliarybar"]')?.contains(getActiveElement(layout.mainContainer.ownerDocument));
+	layout.hidePart('auxiliarybar');
+	if (hadFocus) accessor.get(IEditorService).focusActiveEditor();
+}
+
 registerAction2(class ToggleArtifactDetails extends Action2 {
 	constructor() {
 		super({
@@ -157,12 +167,22 @@ registerAction2(class ToggleArtifactDetails extends Action2 {
 		const id = context.getValue<string>(SessionsEntryDetailsContext.key);
 		if (!id || !context.contextMatchesRules(this.desc.precondition)) return;
 		const layout = accessor.get(IAgentWorkbenchLayoutService);
-		if (layout.isPartVisible('auxiliarybar')) {
-			const hadFocus = layout.mainContainer.querySelector('[data-part="auxiliarybar"]')?.contains(getActiveElement(layout.mainContainer.ownerDocument));
-			layout.hidePart('auxiliarybar');
-			if (hadFocus) accessor.get(IEditorService).focusActiveEditor();
-		} else {
-			layout.showPart('auxiliarybar');
-		}
+		if (layout.isPartVisible('auxiliarybar')) hideArtifactDetails(accessor);
+		else layout.showPart('auxiliarybar');
+	}
+});
+
+registerAction2(class CloseArtifactDetails extends Action2 {
+	constructor() {
+		super({
+			id: 'sessions.artifacts.closeDetails',
+			title: localize2('sessions.artifacts.closeProperties', 'Close Properties'),
+			icon: Lxicon.closeLarge,
+			precondition: ContextKeyExpr.and(artifactDetailsWhen, AuxiliaryBarVisibleContext.isEqualTo(true)),
+			menu: { id: MenuId.AuxiliaryBarTitle, when: artifactDetailsWhen, group: 'navigation', order: 100 },
+		});
+	}
+	public override run(accessor: ServicesAccessor): void {
+		hideArtifactDetails(accessor);
 	}
 });

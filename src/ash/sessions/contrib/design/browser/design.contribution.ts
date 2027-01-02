@@ -4,7 +4,6 @@ import { localize, localize2 } from '../../../../nls.js';
 import { canvasLayoutHelp, canvasSelectionHelp, CanvasPropertiesViewPane, registerCanvasProperties } from '../../canvasEditor/browser/canvasPropertiesView.js';
 import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
 import { CanvasWorkspaceId } from '../../canvas/common/canvasKinds.js';
-import './designCode.contribution.js';
 import './designActions.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -45,11 +44,11 @@ registerCanvasWorkspace(CanvasWorkspaceId.Design, {
 	shapes: standardShapes,
 	workspace: {
 		ctor: DesignWorkspace,
-		help: localize('sessions.artifacts.design.help', 'Choose a frame size or import a design system from tokens.json or an Ash library. Select a preview to insert editable layers. Use Design resources to switch modes and review library updates. Use Frame presets in the canvas context menu to add another. Select a frame and choose Create size variants to make square, portrait and landscape copies in one undo step. Interactions connect layers to screens. Use Play in the top right to preview the selection or choose an artboard from its menu. Play above an interactive frame starts a preview in place. Escape dismisses an overlay or stops playback. The canvas context menu offers Add frame and Import image. In Properties, choose Export to save an Ash source file, SVG, code or a website. Use the Artifacts navigation item to return home. Draw, Motion and Code are editing tools within this workspace.'),
+		help: localize('sessions.artifacts.design.help', 'Choose a frame size or import a design system from tokens.json or an Ash library. Select a preview to insert editable layers. Use Design resources to switch modes and review library updates. Use Frame presets in the canvas context menu to add another. Select a frame and choose Create size variants to make square, portrait and landscape copies in one undo step. Interactions connect layers to screens. Use Play in the top right to preview the selection or choose an artboard from its menu. Play above an interactive frame starts a preview in place. Escape dismisses an overlay or stops playback. The canvas context menu offers Add frame and Import image. In Properties, choose Export to save an Ash source file, SVG, PNG or a website. Use the Artifacts navigation item to return home. Draw and Motion are editing tools within this workspace.'),
 		detail: document => document.saveStatus,
 	},
 	editableObjectLink: canvasObjectLink,
-	publicHtmlLayout: websitePages, textStyles: true, designSystems: true,
+	publicHtmlLayout: websitePages, textStyles: true, grid: { size: 12 }, designSystems: true,
 	provideExports: designExports,
 	toolsHelp: () => [
 		localize('sessions.design.mediaHelp', 'Press F or choose Add frame to create a fixed-size artboard. Resizing a free-layout frame applies child constraints; the default keeps child geometry. Import image (I) places a PNG, JPEG or WebP image in the selected frame or at the viewport center. Drawn objects inside a frame use frame-local coordinates. Select frame contents in Layers, or click them on the canvas. Change Crop left, top, width and height percentages in Shape properties; the original image stays intact. Clip contents controls the frame boundary. Duplicate creates independent objects and reuses saved image versions. Design automatically saves a package with manifest.json and original images, including untitled drafts. Ctrl or Command+S saves pending changes immediately. Choose Ash source file in Properties under Export to keep an independent editable package. Publishing a library remains manual. Open design accepts a package or a version 1 JSON file. Export embeds images so SVG and HTML work outside Ash.'),
@@ -75,12 +74,12 @@ export class DesignPropertiesViewPane extends CanvasPropertiesViewPane {
 		const sections = editor.getContribution(DesignResourceProperties)!;
 		sections.update();
 		properties.domNode.append(properties.page, sections.components, sections.resources, ...properties.shapeSections);
-		properties.domNode.append(properties.layoutGuide);
+		if (properties.layoutGuide) properties.domNode.append(properties.layoutGuide);
 		properties.domNode.append(...editor.propertySections);
 	}
 
 	protected override getSectionHelp(editor?: CanvasEditorWidget): string[] {
-		const intro = localize('sessions.design.propertiesHelp', 'With no selection, Page edits the canvas background. Color controls combine a swatch, an editable hex value and opacity percentage; click the swatch to open the color picker. Hex edits preserve opacity unless an alpha value is included. Stroke, shadow, region, layout guide and color-variable fields use the same controls. Layout guide describes the canvas grid; Export saves the whole design as SVG or HTML. With one object selected, properties are grouped into collapsible sections. Use Tab to move between section headings and fields; press Enter or Space on a section heading to collapse or expand it. Position edits X, Y and rotation; Layout edits width, height and frame clipping. Appearance edits fill opacity and opens the color picker with Hex, RGB, CSS, HSL, HSB and opacity controls. Press Alt+F1 inside the color picker for keyboard help. Typography, Bézier path and Image crop show controls for the selected object type. Stroke width changes the selected path. Each committed change uses the design document undo history.');
+		const intro = localize('sessions.design.propertiesHelp', 'With no selection, Page edits the canvas background. Color controls combine a swatch, an editable hex value and opacity percentage; click the swatch to open the color picker. Hex edits preserve opacity unless an alpha value is included. Stroke, shadow, region, layout guide and color-variable fields use the same controls. Layout guide toggles the canvas grid; Export saves the whole design as SVG or HTML. With one object selected, properties are grouped into collapsible sections. Use Tab to move between section headings and fields; press Enter or Space on a section heading to collapse or expand it. Position edits X, Y and rotation; Layout edits width, height and frame clipping. Appearance edits fill opacity and opens the color picker with Hex, RGB, CSS, HSL, HSB and opacity controls. Press Alt+F1 inside the color picker for keyboard help. Typography, Bézier path and Image crop show controls for the selected object type. Stroke width changes the selected path. Each committed change uses the design document undo history.');
 		return [intro, canvasSelectionHelp(), ...(editor?.sectionHelp ?? []), canvasLayoutHelp()];
 	}
 }

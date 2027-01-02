@@ -403,7 +403,7 @@ suite('Design workspace', () => {
 		const phone = choices.getByRole('button', { name: 'Phone' });
 		await expect(choices.getByRole('button')).toHaveCount(6);
 		const toolbar = canvas.locator('.ash-floating-toolbar:not(.ash-canvas-selection-toolbar)');
-		await expect(toolbar.getByRole('button', { name: 'Preview HTML', exact: true })).toHaveCount(0);
+		await expect(toolbar.getByRole('button', { name: 'Code', exact: true })).toHaveCount(0);
 		await expect(toolbar.getByRole('button', { name: 'Build with Agent', exact: true })).toHaveCount(0);
 		await desktop.hover();
 		await expect(desktop.locator('.ash-icon-add-large')).toBeVisible();
@@ -428,7 +428,6 @@ suite('Design workspace', () => {
 		const landscape = (await choices.getByRole('button', { name: 'Landscape' }).boundingBox())!;
 		expect(landscape.y).toBeGreaterThan((await phone.boundingBox())!.y);
 		expect(landscape.y + landscape.height).toBeLessThan((await toolbar.boundingBox())!.y);
-		await expect(toolbar.getByRole('button', { name: 'Code', exact: true })).toBeVisible();
 		await expect(toolbar.getByRole('button', { name: 'Select (V)', exact: true })).toBeVisible();
 		expect(await toolbar.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
 		await canvas.screenshot({ path: info.outputPath('design-first-frame-narrow.png') });
@@ -489,21 +488,6 @@ suite('Design workspace', () => {
 		await canvas.press('ControlOrMeta+Enter');
 		await expect(preview).toBeFocused();
 		await page.keyboard.press('Escape');
-		await canvas.getByRole('button', { name: 'Code', exact: true }).click();
-		await canvas.getByRole('button', { name: 'Preview HTML', exact: true }).click();
-		const source = canvas.getByRole('textbox', { name: 'Generated code' });
-		const html = canvas.locator('iframe.ash-design-html-preview.ash-artifact-preview');
-		await expect(source).toBeVisible();
-		await expect(html).toBeVisible();
-		await expect(html).toHaveAttribute('sandbox', 'allow-scripts');
-		await expect(html).toHaveJSProperty('srcdoc', await source.inputValue());
-		await expect(html.contentFrame().locator('[data-design-kind="frame"]')).toBeVisible();
-		await expect(preview).toBeHidden();
-		await expect(page.locator('.ash-artifact-presentation-toolbar:visible')).toHaveCount(0);
-		await page.screenshot({ path: info.outputPath('design-html-preview.png') });
-		await canvas.getByRole('button', { name: 'Design', exact: true }).click();
-		await expect(html).toBeHidden();
-		await expect(html).toHaveJSProperty('srcdoc', '');
 	});
 
 	test('Design keeps the artboard chooser in the header overflow and restores the split button', async () => {
@@ -593,9 +577,10 @@ suite('Design workspace', () => {
 		const interactions = properties.locator('.ash-interaction-properties');
 		await interactions.locator('summary').click();
 		const action = interactions.getByRole('combobox', { name: 'Action', exact: true });
-		await expect(action).toHaveValue('overlay');
-		await action.selectOption('navigate');
-		await expect(interactions.getByRole('combobox', { name: 'Destination' })).toHaveValue(details);
+		await expect(action).toHaveText('Open overlay');
+		await action.click();
+		await page.getByRole('option', { name: 'Navigate to', exact: true }).click();
+		await expect(interactions.getByRole('combobox', { name: 'Destination' })).toHaveText('Details');
 		await play.click();
 		await quick.click();
 		await expect(status).toHaveText('Details');

@@ -13,11 +13,17 @@
 	cursor: grab;
 	user-select: none;
 	touch-action: none;
-	background-color: color-mix(
-		in srgb,
-		var(--ash-foreground) 3%,
-		var(--ash-editor-background)
+	background-color: var(
+		--ash-canvas-workspace-background,
+		color-mix(
+			in srgb,
+			var(--ash-foreground) 7%,
+			var(--ash-editor-background)
+		)
 	);
+}
+
+.ash-canvas-viewport.show-grid {
 	background-image:
 		linear-gradient(
 			to right,

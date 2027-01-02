@@ -8,7 +8,7 @@ import { fileByteSource } from '../../common/io.js';
 import { byteChunkSize, byteSource, collectBytes } from '../../../../base/common/byteStream.js';
 import { URI } from '../../../../base/common/uri.js';
 import { extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
-import { DiskFileSystemProviderClient, LOCAL_FILE_SYSTEM_CHANNEL_NAME } from '../../common/diskFileSystemProviderClient.js';
+import { DiskFileSystemProviderClient, LOCAL_FILE_SYSTEM_CHANNEL_NAME, saveFileDownload } from '../../common/diskFileSystemProviderClient.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { VSBuffer, encodeBase64 } from '../../../../base/common/buffer.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
@@ -37,18 +37,22 @@ suite('Desktop file downloads', () => {
 			using outgoing = new Emitter<VSBuffer>();
 			using server = new IPCClient({ onMessage: incoming.event, send: value => outgoing.fire(value) }, 'window:download');
 			using peer = new IPCClient({ onMessage: outgoing.event, send: value => incoming.fire(value) }, 'window:download');
-			using channel = new DiskFileSystemProviderChannel(provider, root, root, async (context, name) => {
+			using channel = new DiskFileSystemProviderChannel(provider, root, root, async (context, name, options) => {
 				assert.equal(context, 'window:download');
 				assert.equal(name, '.._suggested.bin');
+				if (options) {
+					assert.equal(options.title, 'Export binary');
+					assert.deepEqual(options.filters, [{ name: 'BIN', extensions: ['bin'] }]);
+				}
 				return target;
 			});
 			server.registerChannel(LOCAL_FILE_SYSTEM_CHANNEL_NAME, channel);
 			const client = peer.getChannel(LOCAL_FILE_SYSTEM_CHANNEL_NAME);
 			for (const finish of [false, true]) {
 				const id = generateUuid();
-				const ready = new DeferredPromise<{ kind: string; }>();
-				using subscription = client.listen<{ kind: string; }>('download', { id, name: '../suggested.bin' })(event => { void ready.complete(event); });
-				assert.deepEqual(await ready.p, { kind: 'ready' });
+				const ready = new DeferredPromise<{ kind: string; resource?: string; }>();
+				using subscription = client.listen<{ kind: string; resource?: string; }>('download', { id, name: '../suggested.bin' })(event => { void ready.complete(event); });
+				assert.deepEqual(await ready.p, { kind: 'ready', resource: target.toString() });
 				await client.call('downloadChunk', { id, bytes: encodeBase64(VSBuffer.wrap(Uint8Array.of(0, 255))) });
 				await client.call('downloadChunk', { id, bytes: encodeBase64(VSBuffer.wrap(Uint8Array.of(127, 1))) });
 				assert.equal(await readFile(target.fsPath, 'utf8'), 'existing');
@@ -61,6 +65,25 @@ suite('Desktop file downloads', () => {
 				}
 				assert.deepEqual(await readdir(directory), ['selected.bin']);
 			}
+			await writeFile(target.fsPath, 'protected');
+			await assert.rejects(saveFileDownload(client, '../suggested.bin', async () => {
+				throw new Error('Must not write after validation rejects');
+			}, {
+				title: 'Export binary',
+				filters: [{ name: 'BIN', extensions: ['bin'] }],
+				validateTarget: chosen => {
+					assert.equal(chosen.toString(), target.toString());
+					throw new Error('Destination disallowed');
+				},
+			}), /Destination disallowed/u);
+			assert.equal(await readFile(target.fsPath, 'utf8'), 'protected');
+			const saved = await saveFileDownload(client, '../suggested.bin', async download => {
+				await download.write(VSBuffer.fromString('exported'));
+				await download.finish();
+			}, { title: 'Export binary', filters: [{ name: 'BIN', extensions: ['bin'] }] });
+			assert.equal(saved?.toString(), target.toString());
+			assert.equal(await readFile(target.fsPath, 'utf8'), 'exported');
+			assert.deepEqual(await readdir(directory), ['selected.bin']);
 		} finally {
 			await rm(directory, { recursive: true, force: true });
 		}

@@ -896,13 +896,19 @@ export class AshApplication extends Disposable {
 		}));
 		this.mainProcessIpcServer.registerChannel(LOCAL_FILE_SYSTEM_CHANNEL_NAME, this._register(new DiskFileSystemProviderChannel(
 			this.profileFileSystem, URI.file(this.profileRoot), URI.file(app.getPath('home')),
-			async (context, name) => {
-				const record = [...this.workbenchWindowData.values()].find(candidate => `window:${candidate.id}` === context);
-				if (!record || record.window.isDestroyed()) return undefined;
+			async (context, name, options) => {
+				const agents = this.sessionsByContext.get(context);
+				const ide = [...this.workbenchWindowData.values()].find(candidate => `window:${candidate.id}` === context);
+				const window = agents?.windowState?.window ?? ide?.window;
+				const owner = agents ?? ide;
+				if (!window || window.isDestroyed()) return undefined;
+				const folder = owner?.workspaceContext.getResolvedWorkspace().folders[0]?.uri;
+				const defaultPath = folder?.scheme === 'file' ? join(folder.fsPath, name) : name;
 				const result = await this.dialogs.showSaveDialog({
-					defaultPath: name,
-					title: localize('dialog.saveFileTitle', 'Save File'),
-				}, record.window);
+					defaultPath,
+					title: options?.title ?? localize('dialog.saveFileTitle', 'Save File'),
+					...(options?.filters?.length ? { filters: options.filters.map(filter => ({ name: filter.name, extensions: [...filter.extensions] })) } : {}),
+				}, window);
 				return !result.canceled && result.filePath ? URI.file(result.filePath) : undefined;
 			},
 		)));

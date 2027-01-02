@@ -118,11 +118,7 @@ export class SelectBox extends Disposable {
 			}
 		}));
 
-		this.setOptions(options.options);
-		if (options.selectedValue !== undefined) {
-			// A host can display a current value even when it cannot be chosen again.
-			this.applySelection(this.optionIndex(options.selectedValue));
-		}
+		this.setOptions(options.options, options.selectedValue);
 	}
 
 	get onDidChangeVisibility() { return this.dropdown.onDidChangeVisibility; }
@@ -170,19 +166,24 @@ export class SelectBox extends Disposable {
 		this.syncEnabledState();
 	}
 
-	setOptions(options: readonly SelectOption[]): void {
+	setOptions(options: readonly SelectOption[], selectedValue?: string): void {
 		validateOptions(options);
-		const previousValue = this.value;
+		const previousValue = selectedValue === undefined ? this.value : undefined;
 		this.currentOptions = [...options];
 		if (this.optionList) this.optionList.items = this.currentOptions;
-		const preservedIndex = previousValue === undefined
-			? -1
-			: this.options.findIndex((option) =>
-				option.value === previousValue && !option.disabled
+		if (selectedValue !== undefined) {
+			// A host can display a current value even when it cannot be chosen again.
+			this.applySelection(this.optionIndex(selectedValue));
+		} else {
+			const preservedIndex = previousValue === undefined
+				? -1
+				: this.options.findIndex((option) =>
+					option.value === previousValue && !option.disabled
+				);
+			this.applySelection(
+				preservedIndex >= 0 ? preservedIndex : this.firstEnabledIndex(),
 			);
-		this.applySelection(
-			preservedIndex >= 0 ? preservedIndex : this.firstEnabledIndex(),
-		);
+		}
 		this.syncEnabledState();
 	}
 

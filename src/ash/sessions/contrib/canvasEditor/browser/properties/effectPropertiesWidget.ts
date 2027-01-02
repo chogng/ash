@@ -58,33 +58,36 @@ export class EffectPropertiesWidget extends Disposable {
 				this.setEffects(effects);
 			}, () => !!this.effect && this.effects.indexOf(this.effect) + direction >= 0 && this.effects.indexOf(this.effect) + direction < this.effects.length);
 		}
-		const type = select(localize('sessions.design.effectType', 'Effect type'), canvasEffectTypes.map(type => [type, canvasEffectNames[type].value]), () => this.effect?.type ?? 'drop-shadow', value => {
-			const effect = this.effect!, next = value;
-			if (next === effect.type || !canAddCanvasEffect(this.effects, next)) {
-				return;
-			}
-			const replacement = createCanvasEffect(next);
-			const shadow = this.shadow;
-			this.edit({
-				...replacement,
-				id: effect.id,
-				...(effect.visible === undefined ? {} : { visible: effect.visible }),
-				blur: effect.blur,
-				...(this.blur?.progressive && (next === 'layer-blur' || next === 'background-blur') ? { progressive: this.blur.progressive } : {}),
-				...(shadow && (next === 'drop-shadow' || next === 'inner-shadow') ? {
-					x: shadow.x,
-					y: shadow.y,
-					color: shadow.color,
-					spread: shadow.spread ?? 0,
-					...(shadow.blendMode ? { blendMode: shadow.blendMode } : {})
-				} : {}),
-			});
-		}, undefined, hasEffect);
-		this.updates.push(() => {
-			for (const option of type.options) {
-				option.disabled = option.value !== this.effect?.type && !canAddCanvasEffect(this.effects, canvasEffectTypes[option.index]);
-			}
-		});
+		select(
+			localize('sessions.design.effectType', 'Effect type'),
+			canvasEffectTypes.map(type => [type, canvasEffectNames[type].value]),
+			() => this.effect?.type ?? 'drop-shadow',
+			value => {
+				const effect = this.effect!, next = value;
+				if (next === effect.type || !canAddCanvasEffect(this.effects, next)) {
+					return;
+				}
+				const replacement = createCanvasEffect(next);
+				const shadow = this.shadow;
+				this.edit({
+					...replacement,
+					id: effect.id,
+					...(effect.visible === undefined ? {} : { visible: effect.visible }),
+					blur: effect.blur,
+					...(this.blur?.progressive && (next === 'layer-blur' || next === 'background-blur') ? { progressive: this.blur.progressive } : {}),
+					...(shadow && (next === 'drop-shadow' || next === 'inner-shadow') ? {
+						x: shadow.x,
+						y: shadow.y,
+						color: shadow.color,
+						spread: shadow.spread ?? 0,
+						...(shadow.blendMode ? { blendMode: shadow.blendMode } : {})
+					} : {}),
+				});
+			},
+			undefined,
+			hasEffect,
+			value => value !== this.effect?.type && !canAddCanvasEffect(this.effects, value),
+		);
 		checkbox(
 			localize('sessions.design.effectVisible', 'Effect visible'),
 			() => this.effect?.visible !== false,

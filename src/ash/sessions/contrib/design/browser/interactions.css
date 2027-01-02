@@ -2,23 +2,8 @@
 	display: flex;
 	flex-direction: column;
 	gap: var(--ash-spacing-size120);
-	padding: var(--ash-spacing-size120);
+	padding: var(--ash-spacing-size120) 0 0;
 }
-.ash-interaction-field {
-	display: flex;
-	flex-direction: column;
-	gap: var(--ash-spacing-size40);
-	min-width: 0;
-}
-.ash-interaction-properties .ash-interaction-checkbox {
-	flex-direction: row;
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--ash-spacing-size80);
-}
-.ash-interaction-field > input,
-.ash-interaction-field > select,
 .ash-interaction-preview-controls > select {
 	box-sizing: border-box;
 	width: 100%;
@@ -149,20 +134,11 @@
 .ash-interaction-hotspot {
 	cursor: pointer;
 }
-.ash-interaction-field > input:focus-visible,
-.ash-interaction-field > select:focus-visible,
-.ash-interaction-checkbox > input:focus-visible,
 .ash-interaction-preview-controls > select:focus-visible,
 .ash-interaction-hotspot:focus-visible,
 .ash-interaction-preview-scene [role="region"]:focus-visible {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: -1px;
-}
-
-.ash-interaction-properties .ash-interaction-checkbox > input {
-	width: auto;
-	min-height: 0;
-	flex: 0 0 auto;
 }
 
 .ash-interaction-connections > .ash-interaction-wire {
@@ -202,9 +178,6 @@
 }
 .ash-interaction-error:empty {
 	display: none;
-}
-.ash-interaction-field > input[aria-invalid="true"] {
-	border-color: var(--ash-error-foreground);
 }
 .ash-interaction-spring {
 	width: 100%;

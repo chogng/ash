@@ -10,6 +10,7 @@ import { IQuickInputService } from '../../../../platform/quickinput/common/quick
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { ThemeIcon } from '../../../../base/common/themables.js';
+import { IDesktopFileDownloadService } from '../../../../platform/files/common/diskFileSystemProviderClient.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IFileTextModelService } from '../../../../workbench/services/textmodelResolver/common/textModelResourceService.js';
@@ -135,6 +136,7 @@ export async function exportActiveDocument(accessor: ServicesAccessor, format: D
 export async function exportDocumentArtifact(accessor: ServicesAccessor, formatId?: string): Promise<void> {
 	const editors = accessor.get(IEditorPart), dialogs = accessor.get(IFileDialogService);
 	const instantiation = accessor.get(IInstantiationService);
+	const desktop = isNative ? accessor.getOptional(IDesktopFileDownloadService) : undefined;
 	const pane = editors.activePane;
 	if (!isDocumentPane(pane) || !pane.workingCopy) throw new Error(localize('document.conversion.documentRequired', 'Open a document before exporting its content.'));
 	const copy = pane.workingCopy, resource = copy.resource;
@@ -152,14 +154,17 @@ export async function exportDocumentArtifact(accessor: ServicesAccessor, formatI
 	const bytes = await pane.exportArtifact(format.id, new AbortController().signal);
 	if (!(bytes instanceof Uint8Array) || bytes.length > 64 * 1024 * 1024) throw new RangeError(localize('document.output.tooLarge', 'Document output exceeds 64 MiB.'));
 	const defaultUri = resource.scheme === 'file' ? resource.with({ path: resource.path.replace(/\.[^/.]+$/, '') + '.' + format.extension }) : URI.file('/' + basename(resource).replace(/\.[^/.]+$/, '') + '.' + format.extension);
-	await instantiation.invokeFunction(saveResourceAs, bytes, basename(defaultUri), editors.domNode.ownerDocument, {
-		selectTarget: async () => {
-			const target = await dialogs.showSaveDialog({ defaultUri, filters: [{ name: format.label, extensions: [format.extension] }] });
-			if (!target || pane.workingCopy !== copy) return undefined;
-			if (extUri.isEqual(target, resource)) throw new Error(localize('document.output.sourceTarget', 'Choose a separate output file to preserve the open document.'));
-			return target;
-		},
-	});
+	const filters = [{ name: format.label, extensions: [format.extension] }];
+	const validateTarget = (target: URI) => {
+		if (extUri.isEqual(target, resource)) throw new Error(localize('document.output.sourceTarget', 'Choose a separate output file to preserve the open document.'));
+	};
+	await instantiation.invokeFunction(saveResourceAs, bytes, basename(defaultUri), editors.domNode.ownerDocument, desktop
+		? { filters, validateTarget, isCurrent: () => pane.workingCopy === copy }
+		: {
+			validateTarget,
+			isCurrent: () => pane.workingCopy === copy,
+			selectTarget: () => dialogs.showSaveDialog({ defaultUri, filters }),
+		});
 }
 
 export async function importDocumentArtifact(accessor: ServicesAccessor): Promise<void> {
@@ -244,6 +249,7 @@ export async function exportDocsDocument(source: string, format: string, owner: 
 export async function exportDocsFile(accessor: ServicesAccessor, source: string | Uint8Array, resource: URI, formatId: string, owner: Document, isCurrent: () => boolean): Promise<void> {
 	const instantiation = accessor.get(IInstantiationService);
 	const dialogs = accessor.get(IFileDialogService);
+	const desktop = isNative ? accessor.getOptional(IDesktopFileDownloadService) : undefined;
 	const format = getDocsExportFormats().find(format => format.id === formatId);
 	if (!format) throw new Error(localize('document.output.unavailable', 'This document provider does not support the selected output.'));
 	const signal = new AbortController().signal;
@@ -257,17 +263,20 @@ export async function exportDocsFile(accessor: ServicesAccessor, source: string 
 	if (!isCurrent()) return;
 	if (bytes.length > 64 * 1024 * 1024) throw new RangeError(localize('document.output.tooLarge', 'Document output exceeds 64 MiB.'));
 	const name = basename(resource).replace(/\.[^/.]+$/, '') + '.' + format.extension;
-	await instantiation.invokeFunction(saveResourceAs, bytes, name, owner, {
-		selectTarget: isNative ? async () => {
-			const target = await dialogs.showSaveDialog({
+	const filters = [{ name: format.label, extensions: [format.extension] }];
+	const validateTarget = (target: URI) => {
+		if (extUri.isEqual(target, resource)) throw new Error(localize('document.output.sourceTarget', 'Choose a separate output file to preserve the open document.'));
+	};
+	await instantiation.invokeFunction(saveResourceAs, bytes, name, owner, desktop
+		? { filters, validateTarget, isCurrent }
+		: {
+			validateTarget,
+			isCurrent,
+			selectTarget: isNative ? () => dialogs.showSaveDialog({
 				defaultUri: resource.scheme === 'file' ? resource.with({ path: resource.path.replace(/\.[^/.]+$/, '') + '.' + format.extension }) : URI.file('/' + name),
-				filters: [{ name: format.label, extensions: [format.extension] }],
-			});
-			if (!isCurrent()) return undefined;
-			if (target && extUri.isEqual(target, resource)) throw new Error(localize('document.output.sourceTarget', 'Choose a separate output file to preserve the open document.'));
-			return target;
-		} : undefined,
-	});
+				filters,
+			}) : undefined,
+		});
 }
 
 function isDocumentPane(pane: IEditorPane | undefined): pane is DocumentEditorPane | DocsEditorPane {

@@ -45,6 +45,8 @@ export interface CanvasDocumentOptions {
 	};
 	/** Offer linked text styles from this document alongside font sizes. */
 	readonly textStyles?: boolean;
+	/** Optional toggleable background grid owned by the canvas editor. */
+	readonly grid?: { readonly size: number; };
 	/** Use the caller's approved design libraries when creating and editing a draft. */
 	readonly designSystems?: boolean;
 	/** Object hyperlinks are optional even when the workspace supports rich text. */
