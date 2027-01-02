@@ -159,6 +159,49 @@ suite('Sessions list toolbar', () => {
 	});
 
 	for (const mode of ['chat', 'code']) {
+		test(`${mode} swaps the selected conversation's artifact for More during keyboard navigation`, async () => {
+			const { page } = browser;
+			await openSessionsPage(page, `multiHost&sessionMode=${mode}&sideThreads&artifacts&artifactExamples&locale=en`);
+			await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
+			await expect(page.locator('.ash-library-home .ash-artifacts-card.sheet')).toBeVisible();
+			if (mode === 'code') await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+			const row = page.locator('.ash-sessions-list:visible .ash-sessions-list-row').filter({ hasText: 'Task from Host A' });
+			const item = row.locator('.ash-sessions-list-item');
+			const toggle = row.getByRole('button', { name: 'Collapse branches' });
+			const toolbar = row.getByRole('toolbar');
+			const more = toolbar.getByRole('button', { name: 'More actions' });
+			const artifact = row.locator('.ash-sessions-list-detail');
+			await item.click();
+			await page.mouse.move(0, 0);
+			await expect(item).toHaveAttribute('aria-current', 'page');
+			await expect(toolbar).toHaveCSS('opacity', '0');
+			await expect(artifact).toHaveCount(0);
+			await page.evaluate(() => window.ashSessionsIntegration.bindChatSheet(true));
+			await expect(artifact).toBeVisible();
+			await expect(item).toHaveAccessibleDescription(/Sheets × 1/);
+			await expect(toolbar).toHaveCSS('opacity', '0');
+			const branch = await toggle.boundingBox();
+			await item.press('Tab');
+			await expect(toggle).toBeFocused();
+			expect(await toggle.boundingBox()).toEqual(branch);
+			await expect(toolbar).toHaveCSS('opacity', '1');
+			await expect(artifact).toBeHidden();
+			await page.keyboard.press('Tab');
+			await expect(more).toBeFocused();
+			await more.press('Enter');
+			await expect(page.getByRole('menu').getByRole('menuitem').first()).toBeFocused();
+			await expect(toolbar).toHaveCSS('opacity', '1');
+			await expect(artifact).toBeHidden();
+			await expect(item).toHaveAccessibleDescription(/Sheets × 1/);
+			await page.keyboard.press('Escape');
+			await expect(more).toBeFocused();
+			await expect(artifact).toBeHidden();
+			await page.keyboard.press('Tab');
+			await expect(artifact).toBeVisible();
+			await expect(toolbar).toHaveCSS('opacity', '0');
+			await expect(item).toHaveAttribute('aria-current', 'page');
+		});
+
 		test(`${mode} keeps the leading status visible when pinning and unpinning a conversation`, async () => {
 			const { page } = browser;
 			await page.goto(`/sessions.html?multiHost&sessionMode=${mode}&sidebarGroups&projectPicker&pinnedProject=search-project&locale=en`);

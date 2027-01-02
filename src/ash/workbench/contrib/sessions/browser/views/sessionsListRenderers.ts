@@ -217,7 +217,7 @@ export class SessionListRowRenderer extends Disposable {
 		this.label.setTitle(label);
 	}
 
-	setDetail(icon: ThemeIcon | undefined): void {
+	setDetail(icon: ThemeIcon | undefined, placement: 'besideActions' | 'actionSlot' = 'besideActions'): void {
 		if (!icon) {
 			this.detail?.remove();
 			this.detail = undefined;
@@ -228,6 +228,7 @@ export class SessionListRowRenderer extends Disposable {
 			this.detail.inert = true;
 			this.trailing.append(this.detail);
 		}
+		this.detail.classList.toggle('ash-sessions-list-action-slot', placement === 'actionSlot');
 		if (this.detail.firstElementChild?.getAttribute('data-ash-icon-id') !== icon.id) {
 			this.detail.replaceChildren();
 			appendIcon(icon, this.detail);
@@ -996,7 +997,8 @@ export class SessionItemTemplate extends AbstractDisposable {
 		const statusLabel = status?.label;
 		const source = forkSource && localize('sessions.list.forkSource', 'Forked from: {0}', forkSource.title);
 		this.row.setStatus(element.kind === 'draft' ? undefined : status?.state ?? 'idle');
-		this.row.setDetail(this.artifact?.icon ?? pullRequest?.icon ?? catalog?.sidebarIcon ?? item.defaultIcon);
+		if (this.artifact) this.row.setDetail(this.artifact.icon, 'actionSlot');
+		else this.row.setDetail(pullRequest?.icon ?? catalog?.sidebarIcon ?? item.defaultIcon);
 
 		if (catalog) {
 			this.preview.update(this.hoverService, {

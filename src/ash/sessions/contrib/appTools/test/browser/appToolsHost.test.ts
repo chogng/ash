@@ -69,7 +69,7 @@ suite('appTools browser component', () => {
 	});
 
 	for (const mode of ['Code', 'Chat']) {
-		test(`${mode} keeps branch toggles beside titles and artifacts beside More`, async () => {
+		test(`${mode} keeps branch toggles beside titles and shares the artifact slot with More`, async () => {
 			const { page } = browserTests;
 			await page.goto(`/appTools.html?leadingIcons&nested&artifacts&locale=en${mode === 'Chat' ? '&chatMode' : ''}`);
 			const list = page.locator('.ash-sessions-list');
@@ -82,7 +82,9 @@ suite('appTools browser component', () => {
 				const trailing = row.locator('.ash-sessions-list-trailing');
 				const branch = name === 'Task 2';
 				const indicator = branch ? row.locator('> .ash-sessions-list-branch-toggle') : trailing.locator('.ash-sessions-list-detail');
-				await expect(indicator).toHaveCSS('opacity', '1');
+				await expect(indicator).toBeVisible();
+				const toolbar = row.locator('.ash-sessions-list-actions');
+				await expect(toolbar).toHaveCSS('opacity', '0');
 				await expect(indicator.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', icon);
 				await expect(indicator.locator('.ash-icon')).toHaveCSS('font-size', branch ? '12px' : '20px');
 				await expect(button.locator('[data-ash-icon-id]')).toHaveCount(0);
@@ -90,26 +92,28 @@ suite('appTools browser component', () => {
 				expect(left).toBeCloseTo(start + (name === 'Follow-up' ? 12 : 0), 0);
 				const bounds = (await indicator.boundingBox())!;
 				const group = (await trailing.boundingBox())!;
-				expect(group.width).toBeCloseTo(bounds.width * (branch ? 1 : 2), 0);
+				expect(group.width).toBeCloseTo(bounds.width, 0);
 				await button.hover();
-				await expect(indicator).toHaveCSS('opacity', '1');
-				await expect(row.locator('.ash-sessions-list-actions button')).toHaveCount(1);
+				await expect(toolbar).toHaveCSS('opacity', '1');
+				await expect(toolbar.locator('button')).toHaveCount(1);
 				const moreButton = row.getByRole('button', { name: 'More actions', exact: true });
 				await expect(moreButton.locator('.ash-icon:visible')).toHaveAttribute('data-ash-icon-id', 'ellipsis-large');
 				const more = (await moreButton.boundingBox())!;
 				if (branch) {
+					expect(await indicator.boundingBox()).toEqual(bounds);
 					const text = (await title.locator('.ash-sessions-list-title-viewport > span').boundingBox())!;
 					expect(bounds.x).toBeCloseTo(text.x + text.width, 0);
 					expect(bounds.x + bounds.width).toBeLessThan(more.x);
 				} else {
-					expect(bounds.x + bounds.width).toBeCloseTo(more.x, 0);
+					await expect(indicator).toBeHidden();
+					expect(more).toEqual(bounds);
 				}
 				expect(bounds.y + bounds.height / 2).toBeCloseTo(more.y + more.height / 2, 0);
 				expect((await title.boundingBox())!.x).toBeCloseTo(left, 0);
 			}
 		});
 
-		test(`${mode} keeps the working dot and artifact visible when More appears`, async () => {
+		test(`${mode} keeps the working dot and title stable while More replaces the artifact`, async () => {
 			const { page } = browserTests;
 			await page.emulateMedia({ forcedColors: 'none', reducedMotion: 'no-preference' });
 			await page.goto(`/appTools.html?leadingIcons&working&artifacts&locale=zh-CN${mode === 'Chat' ? '&chatMode' : ''}`);
@@ -131,11 +135,13 @@ suite('appTools browser component', () => {
 			expect(viewport.x + viewport.width).toBeLessThan(bounds.x);
 			await row.hover();
 			await expect.poll(visibility).toBe('visible');
-			await expect(detail).toHaveCSS('opacity', '1');
+			await expect(detail).toBeHidden();
 			await expect(more).toBeVisible();
-			expect((await more.boundingBox())!.x).toBeCloseTo(bounds.x + bounds.width, 0);
+			expect(await more.boundingBox()).toEqual(bounds);
 			expect(await title.boundingBox()).toEqual(viewport);
 			await page.mouse.move(0, 0);
+			await expect(detail).toBeVisible();
+			expect(await detail.boundingBox()).toEqual(bounds);
 			await expect.poll(visibility).toBe('visible');
 			await expect.poll(animation).toBe('ash-session-working');
 			await page.emulateMedia({ reducedMotion: 'reduce' });

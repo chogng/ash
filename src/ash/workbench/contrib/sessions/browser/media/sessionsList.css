@@ -669,6 +669,11 @@
 }
 
 @media (hover: hover) {
+	/* Share the last column without moving the title or its branch toggle. */
+	.ash-sessions-list-trailing > .ash-sessions-list-action-slot {
+		grid-column: 4;
+	}
+
 	.ash-sessions-list-tree
 		.ash-tree-row:is(
 			:hover,
@@ -690,7 +695,7 @@
 						[hidden]
 					)
 			)
-			> .ash-sessions-list-status {
+			> :is(.ash-sessions-list-status, .ash-sessions-list-action-slot) {
 			visibility: hidden;
 		}
 	}
@@ -704,7 +709,7 @@
 }
 
 @media (hover: none) {
-	/* With no hover, keep actions beside the status and the dot in the row's tap target. */
+	/* With no hover, keep actions beside the artifact or status. */
 	.ash-sessions-list-tree {
 		--sessions-row-actions-visible: 1;
 	}
