@@ -702,6 +702,35 @@ suite('Sessions input stack browser layout', () => {
 		await expect(form.locator('.view-lines')).toHaveText('Keep this draft');
 	});
 
+	test('Chat keeps the reply composer in place while a saved chat loads', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?catalog&multiHost&sessionMode=chat&reviewTurn&themeReply=Fixture%20reply');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const newChat = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'New Chat', exact: true });
+		await newChat.click();
+		const chat = page.locator('.ash-native-chat:visible');
+		const transcript = chat.locator('.ash-chat-transcript-viewport');
+		const input = chat.locator('.ash-chat-input-part');
+		const card = input.locator('.ash-sessions-chat-input-card');
+		const model = '.ash-chat-input-model-action';
+		await expect(card.locator(model)).toBeVisible();
+
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.pauseHistory());
+		await page.locator('[data-part="sidebar"]').getByRole('button', { name: 'Task from Host A', exact: true }).click();
+		await expect(transcript).toHaveAttribute('aria-busy', 'true');
+		await expect(input.locator('.ash-chat-status, .ash-chat-status-summary')).toBeHidden();
+		await expect(input.locator(`.ash-chat-input-footer ${model}`)).toBeVisible();
+		const loadingBounds = await card.boundingBox();
+
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.resumeHistory());
+		await expect(chat.getByText('Fixture reply', { exact: true })).toBeVisible();
+		await expect(transcript).toHaveAttribute('aria-busy', 'false');
+		expect(await card.boundingBox()).toEqual(loadingBounds);
+
+		await newChat.click();
+		await expect(card.locator(model)).toBeVisible();
+	});
+
 	test('compact Chat keeps the project and artifact in either order across sidebar and library actions', async () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?catalog&search&compactChat&pinnedProject=search-project');

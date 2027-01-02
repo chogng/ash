@@ -2972,11 +2972,11 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		if (state.aiDisabled) return localize('chat.ai.disabled.message', 'AI features are disabled. Turn off Disable AI features in Settings to send messages.');
 		if (state.error) return state.error;
 		if (state.status !== undefined) return state.status;
-		if (state.inputBlocked && state.phase !== 'loading') return '';
+		if (state.inputBlocked) return '';
 		if (this.dictationSession.isActive) return '';
 		switch (state.phase) {
 			case 'loading':
-				return localize('chat.input.loading', 'Loading chat…');
+				return '';
 			case 'submitting':
 				return this.delegate.responseProgressInTranscript ? '' : localize('chat.input.working', 'Working…');
 			case 'error':

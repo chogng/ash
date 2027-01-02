@@ -64,6 +64,8 @@ export function installMultiHostSessionsFixture(): {
 	rejectPausedRename(): void;
 	pauseNextArchive(): { resume(): void; };
 	pauseNextUserSettingsRead(): { readonly paused: boolean; resume(): void; };
+	pauseHistory(): void;
+	resumeHistory(): void;
 	readonly reviewReads: string[];
 	pauseReview(): void;
 	resumeReview(): void;
@@ -75,6 +77,7 @@ export function installMultiHostSessionsFixture(): {
 } {
 	const reviewReads: string[] = [];
 	let reviewGate: DeferredPromise<void> | undefined;
+	let historyGate: DeferredPromise<void> | undefined;
 	let revision = 1;
 	const calls: { host: string; method: string; sessionId: string; threadId: string; }[] = [];
 	const submissions: Submission[] = [];
@@ -171,7 +174,11 @@ export function installMultiHostSessionsFixture(): {
 					},
 					listSlashCommands: async () => [], readAdvisorDefault: async () => null,
 					readThread: async (sessionId: string, threadId: string) => { record('read', sessionId, threadId); return read(sessionId, threadId); },
-					subscribeThread: async (sessionId: string, threadId: string) => { record('subscribe', sessionId, threadId); return { ...read(sessionId, threadId), updates: [] }; },
+					subscribeThread: async (sessionId: string, threadId: string) => {
+						record('subscribe', sessionId, threadId);
+						if (historyGate) await historyGate.p;
+						return { ...read(sessionId, threadId), updates: [] };
+					},
 					unsubscribeThread: async (sessionId: string, threadId: string) => { record('unsubscribe', sessionId, threadId); },
 					readContextUsage: async () => ({ estimatedTokens: 0, categories: [] }), readQueue: async () => [],
 					listTurnChanges: async () => params.has('changesActions') ? [capture] : [],
@@ -470,6 +477,8 @@ export function installMultiHostSessionsFixture(): {
 	});
 	return {
 		calls,
+		pauseHistory: () => { historyGate = new DeferredPromise<void>(); },
+		resumeHistory: () => { void historyGate?.complete(); historyGate = undefined; },
 		reviewReads,
 		pauseReview: () => { reviewGate = new DeferredPromise<void>(); },
 		resumeReview: () => { void reviewGate?.complete(); reviewGate = undefined; },

@@ -1026,11 +1026,12 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		const hasConversation = this.submittedGeneration === this.model.composerGeneration || hasTranscript;
 		this.element.classList.toggle('empty', !hasConversation);
 		this.element.classList.toggle('has-conversation', hasConversation);
-		this.input.setHasConversation(hasConversation);
 		const welcomeTitle = this.viewOptions?.welcomeTitle?.get();
 		const showWelcome = this.viewOptions?.showWelcome !== false && !hasConversation && !input.aiDisabled && !this.model.readOnlyNotice
 			&& (welcomeTitle === undefined ? this.model.untitledSessionId !== undefined && !input.inputBlocked : !!welcomeTitle)
 			&& (!this.voiceWidget || !this.voiceSessionController?.isActive);
+		// Keep the reply layout while a selected thread's history is loading.
+		this.input.setHasConversation(hasConversation || (this.model.threadId !== undefined && !showWelcome));
 		// Let the host style the welcome state without watching transcript DOM mutations.
 		this.element.classList.toggle('ash-chat-show-welcome', showWelcome);
 		this.welcome.render(showWelcome ? {

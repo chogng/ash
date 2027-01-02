@@ -901,7 +901,7 @@ test('Chat dictation startup failure appears in notifications and leaves input s
 	await failure.p;
 	assert.equal(part.element.querySelector('.ash-chat-input-notification-message')?.textContent, 'Dictation failed: HTTP 403');
 	assert.deepEqual(notifications.model.getNotifications(), []);
-	assert.equal(part.element.querySelector('.ash-chat-status-summary')?.textContent, 'Loading chat…');
+	assert.equal(part.element.querySelector<HTMLDivElement>('.ash-chat-status-summary')?.hidden, true);
 	assert.equal(part.element.querySelector<HTMLButtonElement>('[data-action-id="workbench.action.chat.toggleSpeechToText"] .ash-chat-input-mic-action')?.disabled, false);
 });
 
@@ -1027,7 +1027,7 @@ test('Chat dictation session failure appears in notifications and releases the m
 	assert.deepEqual(notifications.model.getNotifications().map(item => ({ severity: item.severity, message: item.message })), [
 		{ severity: Severity.Error, message: 'Dictation failed: Error: HTTP 403' },
 	]);
-	assert.equal(part.element.querySelector('.ash-chat-status-summary')?.textContent, 'Loading chat…');
+	assert.equal(part.element.querySelector<HTMLDivElement>('.ash-chat-status-summary')?.hidden, true);
 	assert.notEqual(part.element.querySelector<HTMLButtonElement>('[data-action-id="workbench.action.chat.toggleSpeechToText"] .ash-chat-input-mic-action')?.getAttribute('aria-pressed'), 'true');
 });
 

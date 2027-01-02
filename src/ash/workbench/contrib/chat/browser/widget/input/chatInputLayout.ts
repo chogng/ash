@@ -1,6 +1,6 @@
 import { observeResize } from '../../../../../../base/browser/observer.js';
 import { getWindow, h } from '../../../../../../base/browser/dom.js';
-import { RunOnceScheduler } from '../../../../../../base/common/async.js';
+import { AnimationFrameScheduler } from '../../../../../../base/browser/scheduler.js';
 import { DisposableStore, type IDisposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { autorun, type IObservable } from '../../../../../../base/common/observable.js';
 import { EditorOption } from '../../../../../../editor/common/config/editorOptions.js';
@@ -47,7 +47,8 @@ export function installChatInputLayout(container: HTMLElement, input: IChatInput
 		container.append(probe);
 		store.add(toDisposable(() => probe.remove()));
 	}
-	const layout = store.add(new RunOnceScheduler(() => {
+	// Measure after the composer and its toolbars update, before the frame is painted.
+	const layout = store.add(new AnimationFrameScheduler(getWindow(container), () => {
 		if (container.clientWidth === 0) return;
 		const style = getWindow(container).getComputedStyle(container);
 		const rightPadding = parseFloat(style.paddingRight);
@@ -61,7 +62,7 @@ export function installChatInputLayout(container: HTMLElement, input: IChatInput
 			if (missingWidth > 0 && missingWidth > displacedVoiceWidth(actions)) return apply('stacked', rightPadding);
 		}
 		apply(fitsOnSingleLine(compactWidth) ? 'inline' : 'tall', rightPadding);
-	}, 0));
+	}));
 	const schedule = (): void => layout.schedule();
 	if (preferredRows) {
 		store.add(autorun(reader => {

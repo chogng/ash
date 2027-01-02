@@ -441,7 +441,6 @@
     "chat.input.context.memoryFiles": "记忆文件",
     "chat.input.context.skills": "技能",
     "chat.input.context.conversation": "会话",
-    "chat.input.loading": "正在加载聊天…",
     "chat.input.working": "正在运行…",
     "chat.input.unavailable": "聊天暂不可用。",
     "chat.input.actions": "聊天输入操作",
