@@ -10,6 +10,8 @@ export function unavailable(): Error {
 	return new Error(localize('sessions.cloud.unavailable', 'Cannot reach Ash Cloud. Check the server address and network, or pair again in Settings.'));
 }
 
+export class CloudAccessDenied extends Error { }
+
 type CloudMethod = 'GET' | 'PUT' | 'POST' | 'DELETE';
 
 async function request(origin: string, path: string, token?: string, method: CloudMethod = 'GET', body?: FormData, version?: number): Promise<Response> {
@@ -22,7 +24,7 @@ async function request(origin: string, path: string, token?: string, method: Clo
 		method, headers, body, credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
 		signal: AbortSignal.timeout(body ? 120_000 : path === '/health' ? 5000 : 30_000),
 	}).catch(() => { throw unavailable(); });
-	if (response.status === 401) throw new Error(localize('sessions.cloud.denied', 'Ash Cloud rejected this credential. Reconnect in Settings.'));
+	if (response.status === 401) throw new CloudAccessDenied(localize('sessions.cloud.denied', 'Ash Cloud rejected this credential. Reconnect in Settings.'));
 	if (response.status === 409 || response.status === 412) throw new Error(localize('sessions.cloud.conflict', 'The site changed on the server. Reopen Sites and try again.'));
 	if (!response.ok) throw new Error(localize('sessions.cloud.error', 'Ash Cloud could not complete the request (HTTP {0}).', response.status));
 	return response;
@@ -79,10 +81,17 @@ export class CloudClient implements ICloudManagement {
 	constructor(
 		readonly origin: string,
 		private readonly getCredential: () => Promise<string>,
+		private readonly onDenied?: (token: string) => Promise<void>,
 	) { }
 
 	private async send(path: string, method: CloudMethod = 'GET', body?: FormData, version?: number): Promise<Response> {
-		return request(this.origin, path, await this.getCredential(), method, body, version);
+		const token = await this.getCredential();
+		try {
+			return await request(this.origin, path, token, method, body, version);
+		} catch (error) {
+			if (error instanceof CloudAccessDenied) await this.onDenied?.(token);
+			throw error;
+		}
 	}
 
 	async listSites(): Promise<ICloudSite[]> {

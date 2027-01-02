@@ -1,3 +1,4 @@
+import type { Event } from '../../../../base/common/event.js';
 import type { AccountRequest, AccountResult } from '../../../../platform/cloud/common/cloudHost.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 
@@ -8,6 +9,7 @@ export interface ICloudService {
 	readonly origin: string | undefined;
 	readonly personal: boolean;
 	readonly supportsPersonal: boolean;
+	readonly onDidChangeAccount: Event<void>;
 	resolveOrigin(): Promise<string | undefined>;
 	readonly accountId: string | undefined;
 	readonly email: string | undefined;

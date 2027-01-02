@@ -8,6 +8,9 @@ import { SyncDescriptor } from '../../../../platform/instantiation/common/descri
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { registerSettingsSection } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
+import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { IHostService } from '../../../../workbench/services/host/browser/host.js';
+import { bindCloudAccount, registerCloudAccountActions } from './cloudAccountMenu.js';
 import { registerCloudActions } from './cloudActions.js';
 import { ICloudService } from '../../../services/cloud/browser/cloud.js';
 import { CloudService } from './cloudService.js';
@@ -15,10 +18,11 @@ import { CloudSettings } from './cloudSettings.js';
 
 registerSingleton(ICloudService, CloudService, InstantiationType.Delayed);
 registerCloudActions();
+registerCloudAccountActions();
 registerWorkbenchContribution('sessions.contrib.personalCloud', WorkbenchPhase.AfterRestored, accessor => {
-	// A failed background connection must never block local work. Cloud actions retry on demand.
-	void accessor.get(ICloudService).resolveOrigin().catch(() => undefined);
-	return Disposable.None;
+	const cloud = accessor.get(ICloudService);
+	if (!cloud.supportsPersonal) return Disposable.None;
+	return bindCloudAccount(cloud, accessor.get(IContextKeyService), accessor.get(IHostService));
 });
 
 const registry = Registry.as<IConfigurationRegistry>(Extensions.Configuration);

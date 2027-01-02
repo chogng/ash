@@ -10,6 +10,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import type { ManagementFormField, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
 import { ICloudService } from '../../../services/cloud/browser/cloud.js';
+import { CloudAccountPrompts } from './cloudAccount.js';
 import { cloudCommands } from './cloud.js';
 import { scanPairingInvite } from './cloudPairingScanner.js';
 
@@ -22,6 +23,7 @@ export class CloudSettings extends Disposable implements ManagementFormModel {
 	readonly settingIds = [CloudServerSettingId, CloudPrivateChatSettingId];
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
+	private readonly account: CloudAccountPrompts;
 	private visible = false;
 	private busy = false;
 	private error = '';
@@ -39,8 +41,11 @@ export class CloudSettings extends Disposable implements ManagementFormModel {
 		@IInstantiationService private readonly services: IInstantiationService,
 	) {
 		super();
+		this.account = new CloudAccountPrompts(cloud, input, dialogs);
+		this._register(cloud.onDidChangeAccount(() => {
+			if (this.visible && !this.busy) void this.refresh();
+		}));
 		this._register(configuration.onDidChangeConfiguration(event => {
-			if (event.affectsConfiguration(CloudServerSettingId) && this.visible && !this.busy) void this.refresh();
 			if (event.affectsConfiguration(CloudPrivateChatSettingId)) this.changed.fire();
 		}));
 	}
@@ -77,93 +82,6 @@ export class CloudSettings extends Disposable implements ManagementFormModel {
 			this.busy = false;
 			this.changed.fire();
 		}
-	}
-
-	private async directory(): Promise<string | undefined> {
-		const packaged = await this.cloud.accountDirectory();
-		if (packaged) return packaged;
-		const value = await this.input.input({
-			title: localize('sessions.cloud.entry', 'Account server'),
-			placeHolder: localize('sessions.cloud.trustEntry', 'Enter the trusted HTTPS address provided by your administrator.'),
-			validateInput: async text => this.parseDirectory(text) ? undefined : localize('sessions.cloud.https', 'Enter an HTTPS domain without a path.'),
-		});
-		return value ? this.parseDirectory(value) : undefined;
-	}
-
-	private parseDirectory(value: string): string | undefined {
-		const text = value.trim();
-		const origin = parseCloudServerOrigin(text.includes('://') ? text : 'https://' + text);
-		return origin?.startsWith('https://') ? origin : undefined;
-	}
-
-	private async newPassword(): Promise<string | undefined> {
-		const hint = localize('sessions.cloud.passwordHint', 'Use 15–128 characters.');
-		const value = await this.input.input({
-			title: localize('sessions.cloud.newPassword', 'New password'), password: true, placeHolder: hint,
-			validateInput: async text => text.trim() && [...text].length >= 15 && [...text].length <= 128 ? undefined : hint,
-		});
-		if (!value) return undefined;
-		return this.input.input({
-			title: localize('sessions.cloud.confirmPassword', 'Confirm password'), password: true,
-			validateInput: async text => text === value ? undefined : localize('sessions.cloud.mismatch', 'Passwords do not match.'),
-		});
-	}
-
-	private async emailCode(email: string, reset: boolean, retry: boolean): Promise<string | undefined> {
-		const hint = localize('sessions.cloud.codeFormat', 'Enter the 8-digit code. It expires in 10 minutes.');
-		const code = await this.input.input({
-			title: reset ? localize('sessions.cloud.resetCode', 'If {0} is verified, a reset code will arrive by email.', email)
-				: localize('sessions.cloud.verifyCode', 'Check {0} for a verification code', email),
-			password: true, placeHolder: hint,
-			validationMessage: retry ? localize('sessions.cloud.codeRetry', 'Invalid or expired code. Try again or cancel and request another after one minute.') : undefined,
-			validateInput: async text => /^\d{8}$/u.test(text.trim()) ? undefined : hint,
-		});
-		return code?.trim();
-	}
-
-	private async signIn(kind: 'login' | 'reset'): Promise<void> {
-		const directory = await this.directory();
-		if (!directory) return;
-		const { mailReady } = await this.cloud.account({ kind: 'options', directory });
-		if (kind !== 'login' && !mailReady) throw new Error(localize('sessions.cloud.noMail', 'Email verification is unavailable. Ask the administrator to configure SMTP in Cloud Web.'));
-		const title = kind === 'reset' ? localize('sessions.cloud.reset', 'Reset password') : localize('sessions.cloud.login', 'Sign in');
-		const email = (await this.input.input({
-			title: title + ' · ' + directory, placeHolder: localize('sessions.cloud.email', 'Email address'),
-			validateInput: async text => /^[^@\s]+@[^@\s]+$/u.test(text.trim()) && text.trim().length <= 254 ? undefined : localize('sessions.cloud.emailFormat', 'Enter a valid email address.'),
-		}))?.trim();
-		if (!email) return;
-		let password: string | undefined;
-		if (kind === 'login') {
-			password = await this.input.input({
-				title: email + ' · ' + directory, password: true, placeHolder: localize('sessions.cloud.password', 'Password'),
-			});
-			if (!password || (await this.cloud.account({ kind, directory, email, password })).status !== 428) return;
-		} else {
-			await this.cloud.account({ kind: 'code', directory, email, purpose: 'reset' });
-		}
-		for (let attempt = 0; attempt < 5; attempt++) {
-			const code = await this.emailCode(email, kind === 'reset', attempt > 0);
-			if (!code) return;
-			password ??= await this.newPassword();
-			if (!password) return;
-			const result = await this.cloud.account({ kind, directory, email, password, code });
-			if (result.status === 422 || result.status === 428) continue;
-			if (kind === 'reset') await this.dialogs.info(localize('sessions.cloud.resetDone', 'Password reset. Sign in again with your new password on each device.'));
-			return;
-		}
-		throw new Error(localize('sessions.cloud.codeExpired', 'Request a new verification code and try again.'));
-	}
-
-	private async changePassword(accountId: string): Promise<void> {
-		const password = await this.input.input({
-			title: localize('sessions.cloud.currentPassword', 'Current password'), password: true,
-			placeHolder: localize('sessions.cloud.passwordNotice', 'Changing your password signs out other devices.'),
-		});
-		if (!password) return;
-		const newPassword = await this.newPassword();
-		if (!newPassword) return;
-		await this.cloud.account({ kind: 'password', accountId, password, newPassword });
-		await this.dialogs.info(localize('sessions.cloud.passwordChanged', 'Password changed. Other devices have been signed out.'));
 	}
 
 	private async scan(): Promise<void> {
@@ -219,7 +137,7 @@ export class CloudSettings extends Disposable implements ManagementFormModel {
 		if (this.error) return this.error;
 		if (this.cloud.personal && !origin) return localize('sessions.cloud.signedOut', 'Sign in with the account provided by your administrator. You can keep working locally.');
 		if (!origin) return localize('sessions.cloud.disconnected', 'No server selected. Run ash-cloud up on the host device.');
-		if (this.cloud.personal) return localize('sessions.cloud.personalReady', 'Signed in as {0} · Personal files and shared links are ready.', this.cloud.email);
+		if (this.cloud.personal && this.connected) return localize('sessions.cloud.personalReady', 'Signed in as {0} · Personal files and shared links are ready.', this.cloud.email);
 		if (!this.connected) {
 			return lan ? localize('sessions.cloud.needsPair', 'Select the server and enter its pairing code to enable Sites and Files.')
 				: localize('sessions.cloud.shareOnly', 'Share is ready. Add the admin key to publish sites and manage files.');
@@ -235,10 +153,15 @@ export class CloudSettings extends Disposable implements ManagementFormModel {
 		const accountId = this.cloud.accountId;
 		const lan = this.cloud.supportsPairing && !!origin && isPairingOrigin(origin);
 		const fields: ManagementFormField[] = [
-			{ id: 'login', kind: 'action', hidden: !this.cloud.supportsPersonal || !!accountId, enabled, label: localize('sessions.cloud.login', 'Sign in'), run: () => this.refresh(() => this.signIn('login')) },
-			{ id: 'forgot', kind: 'action', hidden: !this.cloud.supportsPersonal || !!accountId, enabled, label: localize('sessions.cloud.forgot', 'Forgot password?'), run: () => this.refresh(() => this.signIn('reset')) },
-			{ id: 'password', kind: 'action', hidden: !accountId, enabled, label: localize('sessions.cloud.changePassword', 'Change password'), run: () => this.refresh(() => this.changePassword(accountId!)) },
-			{ id: 'logout', kind: 'action', hidden: !accountId, enabled, label: localize('sessions.cloud.logout', 'Sign out'), run: () => this.refresh(async () => { await this.cloud.account({ kind: 'logout', accountId: accountId! }); }) },
+			{ id: 'login', kind: 'action', hidden: !this.cloud.supportsPersonal || !!accountId, enabled,
+				presentation: 'setting', label: localize('sessions.cloud.account', 'Ash Cloud account'),
+				description: localize('sessions.cloud.assigned', 'Use the email and password provided by your administrator.'),
+				actionLabel: localize('sessions.cloud.login', 'Sign in'), run: () => this.refresh(() => this.account.signIn('login')) },
+			{ id: 'forgot', kind: 'action', hidden: !this.cloud.supportsPersonal || !!accountId, enabled, label: localize('sessions.cloud.forgot', 'Forgot password?'), run: () => this.refresh(() => this.account.signIn('reset')) },
+			{ id: 'password', kind: 'action', hidden: !accountId, enabled, label: localize('sessions.cloud.changePassword', 'Change password'), run: () => this.refresh(() => this.account.changePassword(accountId!)) },
+			{ id: 'logout', kind: 'action', hidden: !accountId, enabled,
+				presentation: 'setting', label: localize('sessions.cloud.account', 'Ash Cloud account'),
+				description: this.cloud.email, actionLabel: localize('sessions.cloud.logout', 'Sign out'), run: () => this.refresh(() => this.account.signOut(accountId!)) },
 			{
 				id: 'server', kind: 'action', presentation: 'setting', settingId: CloudServerSettingId, enabled,
 				label: localize('sessions.cloud.server', 'Ash Cloud server'), description: origin ?? this.description,

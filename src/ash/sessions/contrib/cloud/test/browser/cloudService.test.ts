@@ -129,6 +129,24 @@ suite('Personal space', () => {
 	});
 
 
+	test('an interrupted connection check cannot resume as a different account', async () => {
+		using configuration = new TestConfigurationService();
+		const first = { origin, token, email: 'first@example.test', accountId: 'a'.repeat(32) };
+		const second = { origin, token: 'b'.repeat(64), email: 'second@example.test', accountId: 'b'.repeat(32) };
+		const host = Object.assign(new BrowserCloudHostService(), {
+			personal: async (refresh: boolean) => refresh ? second : first,
+		});
+		using cloud = new CloudService(configuration, host);
+		const network = mock.method(globalThis, 'fetch', async (url: URL) => url.pathname === '/health'
+			? new Response(null, { headers: { 'X-Ash-Cloud-Protocol': '1', 'X-Ash-Share-Protocol': '1' } })
+			: new Response(null, { status: 401 }));
+		try {
+			assert.equal(await cloud.getManagement(), undefined);
+			assert.equal(cloud.email, second.email);
+			assert.equal(network.mock.callCount(), 2);
+		} finally { network.mock.restore(); }
+	});
+
 	test('waits for login and rejects stale file pickers after account changes on the same server', async () => {
 		using configuration = new TestConfigurationService();
 		let user: string | undefined;

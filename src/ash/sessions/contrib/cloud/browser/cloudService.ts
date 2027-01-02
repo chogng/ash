@@ -1,19 +1,28 @@
+import { Emitter } from '../../../../base/common/event.js';
+import { Disposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { CloudServerSettingId, cloudToken, parseCloudServerOrigin } from '../../../../platform/cloud/common/cloud.js';
 import { type AccountRequest, type AccountResult, ICloudHostService, type PersonalSession } from '../../../../platform/cloud/common/cloudHost.js';
 import { ConfigurationTarget, IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import type { ICloudManagement, ICloudService } from '../../../services/cloud/browser/cloud.js';
-import { CloudClient, unavailable, verifyCloudAccess, verifyCloudServer } from './cloudClient.js';
+import { CloudAccessDenied, CloudClient, unavailable, verifyCloudAccess, verifyCloudServer } from './cloudClient.js';
 
-export class CloudService implements ICloudService {
+export class CloudService extends Disposable implements ICloudService {
 	declare readonly _serviceBrand: undefined;
 	private temporaryOrigin?: string;
 	private current?: PersonalSession;
+	private readonly accountChanged = this._register(new Emitter<void>());
+	readonly onDidChangeAccount = this.accountChanged.event;
 
 	constructor(
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@ICloudHostService private readonly host: ICloudHostService,
-	) { }
+	) {
+		super();
+		this._register(configuration.onDidChangeConfiguration(event => {
+			if (event.affectsConfiguration(CloudServerSettingId)) this.accountChanged.fire();
+		}));
+	}
 
 	get personal(): boolean {
 		return !!this.host.personal && this.configuration.getValue(CloudServerSettingId) === 'auto';
@@ -27,11 +36,19 @@ export class CloudService implements ICloudService {
 		return this.personal ? this.current?.origin : parseCloudServerOrigin(this.configuration.getValue(CloudServerSettingId));
 	}
 
+	private setSession(session: PersonalSession | undefined): void {
+		const previous = this.current;
+		this.current = session;
+		if (previous?.accountId !== session?.accountId || previous?.origin !== session?.origin || previous?.email !== session?.email) {
+			this.accountChanged.fire();
+		}
+	}
+
 	private async session(refresh = false) {
 		const session = await this.host.personal?.(refresh).catch(() => {
 			throw new Error(localize('sessions.cloud.personalError', 'Cannot open personal space. Check the network and unlock secure storage, then retry.'));
 		});
-		this.current = session;
+		this.setSession(session);
 		return session;
 	}
 
@@ -53,7 +70,7 @@ export class CloudService implements ICloudService {
 		const result = await this.host.account(request).catch(() => {
 			throw new Error(localize('sessions.cloud.personalError', 'Cannot open personal space. Check the network and unlock secure storage, then retry.'));
 		});
-		if (request.kind === 'logout') this.current = undefined;
+		if (request.kind === 'logout' && request.accountId === this.current?.accountId) this.setSession(undefined);
 		if (result.status === 428 && request.kind === 'login' || result.status === 422 && 'code' in request) return result;
 		switch (result.status) {
 			case 0: throw new Error(localize('sessions.cloud.logoutOffline', 'Signed out on this device. Cloud could not confirm session revocation.'));
@@ -133,9 +150,19 @@ export class CloudService implements ICloudService {
 			if (!session || !this.personal) return undefined;
 			const { origin, token } = session;
 			await verifyCloudServer(origin);
-			await verifyCloudAccess(origin, token, true);
+			try {
+				await verifyCloudAccess(origin, token, true);
+			} catch (error) {
+				// A local administrator may revoke the session before its access token expires.
+				if (!(error instanceof CloudAccessDenied) || refresh || !this.personal || this.current?.token !== token) throw error;
+				const renewed = await this.session(true);
+				if (!this.personal || renewed?.origin !== origin || renewed.accountId !== session.accountId) return undefined;
+				await verifyCloudAccess(origin, renewed.token, true);
+			}
 			if (!this.personal || this.origin !== origin || this.accountId !== session.accountId) return undefined;
-			return new CloudClient(origin, () => this.shareToken(origin, session.accountId));
+			return new CloudClient(origin, () => this.shareToken(origin, session.accountId), async rejected => {
+				if (this.personal && this.current?.token === rejected) await this.session(true);
+			});
 		}
 		const origin = this.origin;
 		if (!origin) return undefined;
