@@ -6,7 +6,11 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
-import { NEW_CHAT_COMMAND_ID } from '../../common/chat.js';
+import { CHAT_VIEW_ID, NEW_CHAT_COMMAND_ID, OPEN_CHAT_COMMAND_ID } from '../../common/chat.js';
+import type { IChatViewPane } from '../chat.js';
+import { IViewsService } from '../../../../services/views/common/viewsService.js';
+import { IEditorService } from '../../../../services/editor/common/editorService.js';
+import { NewTabButtonVisible, registerNewTabButtonAction } from '../../../../browser/parts/editor/newTabButton.js';
 import { clearChatEditor } from './chatClear.js';
 import { ActiveEditorContext } from '../../../../common/contextkeys.js';
 import { ChatEditorInput } from '../widgetHosts/editor/chatEditorInput.js';
@@ -40,6 +44,19 @@ export class NewChatAction extends Action2 {
 
 export function registerNewChatActions(): void {
 	registerAction2(NewChatAction);
+	registerNewTabButtonAction({
+		id: `${OPEN_CHAT_COMMAND_ID}.fromNewTabButton`,
+		title: localize2('chat.newChatEditorFromNewTabButton', 'New Chat Editor'),
+		icon: Lxicon.commentDiscussion,
+		order: 3,
+		when: ChatContextKeys.enabled.isEqualTo(true),
+		async open(accessor, group, options) {
+			if (accessor.get(IConfigurationService).getValue<boolean>(ChatAIDisabledSettingId)) return;
+			const editors = accessor.get(IEditorService);
+			const view = await accessor.get(IViewsService).openView<IChatViewPane>(CHAT_VIEW_ID, false);
+			if (view) await editors.openEditor(view.createNewChatEditorInput(), options, { groupId: group.id });
+		},
+	});
 	registerAction2(class NewChatEditorAction extends Action2 {
 		constructor() {
 			const when = ContextKeyExpr.and(ChatContextKeys.enabled.isEqualTo(true), ActiveEditorContext.isEqualTo(ChatEditorInput.EditorID));
@@ -47,7 +64,7 @@ export function registerNewChatActions(): void {
 				id: 'workbench.action.chatEditor.newChat',
 				title: localize2({ bundle: 'ash.sessions', key: 'command.NewChatAction' }, 'New Chat'),
 				icon: Lxicon.add, precondition: when,
-				menu: { id: MenuId.EditorTitle, group: 'navigation', order: 0, when },
+				menu: { id: MenuId.EditorTitle, group: 'navigation', order: 0, when: ContextKeyExpr.and(when, NewTabButtonVisible.isEqualTo(false)) },
 			});
 		}
 		override async run(accessor: ServicesAccessor, context?: unknown): Promise<void> {

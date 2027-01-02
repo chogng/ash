@@ -90,6 +90,7 @@ export class MenuId {
 	static readonly TitleBarLeft = new MenuId('TitleBarLeft');
 	static readonly TitleBarAdjacentCenter = new MenuId('TitleBarAdjacentCenter');
 	static readonly EditorTitle = new MenuId('EditorTitle');
+	static readonly EditorTabsBarAddTab = new MenuId('EditorTabsBarAddTab');
 	static readonly EditorTabsTrailing = new MenuId('EditorTabsTrailing');
 	static readonly ModalEditorTitle = new MenuId('ModalEditorTitle');
 	static readonly CompactWindowEditorTitle = new MenuId('CompactWindowEditorTitle');

@@ -49,6 +49,23 @@ const info: IBrowserViewInfo = {
 suite('Browser Workbench page lifecycle', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
+	test('the IDE new tab menu opens a blank user browser after the last tab of its group', async () => {
+		using f = fixture();
+		f.services.registerInstance(IBrowserViewWorkbenchService, f.views);
+		const group = { id: 7, inputs: [{ resource: URI.file('/a.txt') }, { resource: URI.file('/b.txt') }] } as unknown as IEditorGroup;
+		f.services.registerInstance(IEditorGroupsService, { activeGroup: group, activateGroup: () => group } as unknown as IEditorGroupsService);
+		const opens: unknown[] = [];
+		using handler = f.views.registerOpenHandler({
+			resolveEditorOpenOptions: (input, owner, options, target) => {
+				opens.push({ url: input.serialize().url, owner, options, target });
+				return options;
+			},
+		});
+		await f.services.invokeFunction(CommandsRegistry.getCommand('workbench.action.browser.open.fromNewTabButton')!);
+		assert.deepEqual(opens, [{ url: 'about:blank', owner: { type: 'user' }, options: { index: 2 }, target: { groupId: 7 } }]);
+		assert.equal(f.opened.length, 1);
+	});
+
 	test('Canvas pages are excluded from ordinary browser inputs and automatic tabs', async () => {
 		using f = fixture();
 		await f.views.initialize();

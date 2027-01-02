@@ -34,7 +34,7 @@ import {
 	WorkbenchContributionsRegistry,
 	WorkbenchPhase,
 } from '../../../workbench/common/contributions.js';
-import { WorkbenchConfiguration, EditorTabSizingConfiguration, EditorTabSizingFixedMinWidthConfiguration, EditorTabSizingFixedMaxWidthConfiguration } from '../../common/configuration.js';
+import { WorkbenchConfiguration, EditorNewTabButtonConfiguration, EditorTabSizingConfiguration, EditorTabSizingFixedMinWidthConfiguration, EditorTabSizingFixedMaxWidthConfiguration } from '../../common/configuration.js';
 
 const configurationRegistry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
 import { DialogsModel } from '../../../workbench/common/dialogs.js';
@@ -453,6 +453,27 @@ test('editor tab style offers connected and pill with connected as the default',
 	});
 	assert.deepEqual(['connected', 'pill'].map(value => style.serialize(style.parse(value))), ['connected', 'pill']);
 	assert.throws(() => style.parse('overlay'), /Invalid editor tab style/u);
+});
+
+test('the new tab button is opt-in and the IDE setting cannot override the Agent Window menu', () => {
+	const button = configurationRegistry.getConfiguration(EditorNewTabButtonConfiguration)!;
+	assert.deepEqual([button.key, button.defaultValue, button.scope], ['workbench.editor.newTabButton', false, ConfigurationScope.WINDOW]);
+	assert.deepEqual(button.agentsWindow, { default: false, readOnly: true });
+	assert.equal(button.parse(true), true);
+	assert.throws(() => button.parse('true'), TypeError);
+});
+
+test('the experimental new tab button migrates once and respects explicit choices', async () => {
+	const { migrateSettings } = await import('../../services/configuration/browser/configuration.js');
+	const migrate = (settings: string) => migrateSettings(settings, error => { throw error; });
+	const legacy = 'workbench.editor.experimental.newTabButton';
+	for (const explicit of [undefined, true, false]) {
+		const migrated = await migrate(JSON.stringify({ [legacy]: true, [EditorNewTabButtonConfiguration]: explicit }));
+		assert.deepEqual(JSON.parse(migrated), { [EditorNewTabButtonConfiguration]: explicit ?? true });
+		assert.equal(await migrate(migrated), migrated);
+	}
+	const invalid = JSON.stringify({ [legacy]: 'true' });
+	assert.equal(await migrate(invalid), invalid);
 });
 
 test('editor tab widths validate sizing modes and fixed bounds before applying persisted values', () => {

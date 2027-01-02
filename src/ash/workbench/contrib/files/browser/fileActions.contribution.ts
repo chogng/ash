@@ -1,4 +1,3 @@
-import { isCancellationError } from '../../../../base/common/errors.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { basename, extUri } from '../../../../base/common/resources.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
@@ -18,8 +17,6 @@ import { KeybindingsRegistry, KeybindingWeight } from '../../../../platform/keyb
 import { IEditorPart } from '../../../browser/parts/editor/editorPart.js';
 import { resolveCommandsContext } from '../../../browser/parts/editor/editorCommandsContext.js';
 import { EditorsVisibleContext, IsSessionsWindowContext, MultipleEditorsSelectedInGroupContext, ResourceSchemeContext, ResourceSetContext, WorkspaceFolderCountContext } from '../../../common/contextkeys.js';
-import { IUntitledTextEditorService } from '../../../services/untitled/common/untitledTextEditorService.js';
-import { UntitledTextEditorInput } from '../../../services/untitled/common/untitledTextEditorInput.js';
 import { ASH_REMOTE_SCHEME, isRemoteResource } from '../../../../platform/remote/common/remote.js';
 import { registerEditorToolAction } from '../../../browser/actions/editorToolActions.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
@@ -30,7 +27,8 @@ import { IDialogService, IFileDialogService } from '../../../../platform/dialogs
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IEditorGroupsService } from '../../../services/editor/common/editorGroupsService.js';
 import { COPY_PATH_COMMAND_ID, COPY_RELATIVE_PATH_COMMAND_ID, NEW_UNTITLED_FILE_COMMAND_ID, newUntitledFileTitle, OPEN_FILE_COMMAND_ID, REVEAL_IN_EXPLORER_COMMAND_ID, SAVE_FILE_COMMAND_ID, SAVE_FILE_AS_COMMAND_ID } from './fileConstants.js';
-import { copyFilePath, copyRelativeFilePath, resolveFileResource, revealInExplorer } from './fileCommands.js';
+import { copyFilePath, copyRelativeFilePath, openUntitledTextEditor, resolveFileResource, revealInExplorer } from './fileCommands.js';
+import { registerNewTabButtonActions } from './newTabButtonActions.js';
 import { cancelExplorerCut, CANCEL_CUT_COMMAND_ID, copyExplorerItems, COPY_FILE_COMMAND_ID, createNewFile, createNewFolder, CUT_FILE_COMMAND_ID, deleteExplorerItem, DELETE_FILE_COMMAND_ID, DOWNLOAD_COMMAND_ID, NEW_FILE_COMMAND_ID, NEW_FOLDER_COMMAND_ID, openExplorerItemToSide, OPEN_TO_SIDE_COMMAND_ID, pasteExplorerItems, PASTE_FILE_COMMAND_ID, renameExplorerItem, RENAME_FILE_COMMAND_ID } from './fileActions.js';
 import { FileDownload } from './fileImportExport.js';
 import { FileEditorInput } from './editors/fileEditorInput.js';
@@ -162,19 +160,13 @@ registerEditorToolAction(class NewUntitledTextEditorAction extends Action2 {
 		});
 	}
 
-	override async run(accessor: ServicesAccessor, context?: unknown): Promise<void> {
-		const editors = accessor.get(IEditorService);
+	override run(accessor: ServicesAccessor, context?: unknown): Promise<void> {
 		const target = context === undefined ? undefined : resolveCommandsContext([context], accessor.get(IEditorGroupsService)).groupedEditors[0]?.group;
-		const untitledEditors = accessor.get(IUntitledTextEditorService);
-		const untitled = await untitledEditors.resolve();
-		try {
-			await editors.openEditor(new UntitledTextEditorInput(untitled), { ignoreError: true }, target && { groupId: target.id });
-		} catch (error) {
-			untitledEditors.discardIfUnattached(untitled);
-			if (!isCancellationError(error)) throw error;
-		}
+		return openUntitledTextEditor(accessor, target);
 	}
 });
+
+registerNewTabButtonActions();
 
 registerAction2(class SaveActiveEditorAction extends Action2 {
 	constructor() {

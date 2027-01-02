@@ -71,7 +71,7 @@ import { CommandRegistry, ICommandService } from '../../../../../platform/comman
 import { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
 import { ShowAllCommandsCommandId } from '../../../../browser/quickaccess.js';
 import { DisposableStore, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { IMenuService } from '../../../../../platform/actions/common/actions.js';
+import { IMenuService, MenuId } from '../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
 import { IContextKeyService, ContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
@@ -140,6 +140,7 @@ interface CompositeState {
 declare global {
 	interface Window {
 		ashEditorTitleIntegration: {
+			activeLanguage(): string | undefined;
 			split(): Promise<void>;
 			open(name: string, preview?: boolean): Promise<void>;
 			state(): { active: IEditorPart['activeGroup']['id']; groups: { id: IEditorPart['activeGroup']['id']; visible: boolean; locked: boolean; tabs: string[]; previews: boolean[]; }[]; };
@@ -641,6 +642,7 @@ if (editorMenu) {
 	await import('../../../../../base/browser/ui/styles.css');
 	await import('../../../../browser/media/style.css');
 	await import('../../../../browser/parts/editor/editor.contribution.js');
+	await import('../../../../contrib/files/browser/fileActions.contribution.js');
 	const commands = resources.add(new CommandService(editorServices));
 	editorServices.registerInstance(ICommandService, commands);
 	const menus = new MenuService(commands, editorServices.get(IContextKeyService));
@@ -658,13 +660,24 @@ if (editorMenu) {
 	editorServices.registerInstance(IContextMenuService, contextMenuProvider);
 	editorTitleActions = { menuService: menus, contextMenuProvider };
 }
-const editor = resources.add(editorServices.createInstance(EditorPart, editorHost, { registry: editorRegistry, configurationService: editorServices.get(IConfigurationService), keybindingService: watermarkKeybindings, ...(editorMenu ? { contextKeyService: editorServices.get(IContextKeyService), titleActions: editorTitleActions } : {}) }));
+const editor = resources.add(editorServices.createInstance(EditorPart, editorHost, {
+	registry: editorRegistry,
+	configurationService: editorServices.get(IConfigurationService),
+	keybindingService: watermarkKeybindings,
+	...(editorMenu ? {
+		contextKeyService: editorServices.get(IContextKeyService),
+		titleActions: editorTitleActions,
+		groupViewOptions: { menuIds: { tabsBarAddTab: MenuId.EditorTabsBarAddTab } },
+	} : {}),
+}));
 if (editorMenu) {
 	editorServices.registerInstance(IEditorPart, editor);
 	const editors = resources.add(new EditorService(editor));
+	editorServices.registerInstance(IEditorService, editors);
 	editorServices.registerSingleton(IEditorGroupsService, () => editorServices.createInstance(EditorParts, editor, editorServices.get(IAuxiliaryWindowService), undefined));
 	resources.add(new WorkbenchEditorContextKeysHandler(editorServices.get(IContextKeyService), editor, editors));
 	window.ashEditorTitleIntegration = {
+		activeLanguage() { return editor.activeInput?.languageId; },
 		async split() { await editor.splitActiveGroup(Direction.Right); },
 		async open(name, preview = false) { await editor.activeGroup.openEditor({ resource: URI.file(`/menu/${name}.ts`), label: `${name}.ts`, initialText: name }, { pinned: !preview }); },
 		activate(index) { editor.activateGroup(editor.groups[index]!.id); },

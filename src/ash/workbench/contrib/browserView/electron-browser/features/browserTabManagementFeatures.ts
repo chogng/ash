@@ -1,4 +1,6 @@
 import { registerEditorToolAction } from '../../../../browser/actions/editorToolActions.js';
+import { registerNewTabButtonAction } from '../../../../browser/parts/editor/newTabButton.js';
+import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../../nls.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
@@ -76,6 +78,16 @@ registerEditorToolAction(class QuickOpenBrowserAction extends Action2 {
 import { IFileDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { IEditorPart } from '../../../../browser/parts/editor/editorPart.js';
 import { BrowserEditorInput } from '../../common/browserEditorInput.js';
+
+registerNewTabButtonAction({
+	id: `${BrowserViewCommandId.Open}.fromNewTabButton`,
+	title: localize2('browser.newIntegratedBrowserFromNewTabButton', 'New Integrated Browser'),
+	icon: Lxicon.browserExplore,
+	order: 4,
+	open: (accessor, group, options) => accessor.get(IBrowserViewWorkbenchService).createBrowserView(
+		{ initialUrl: 'about:blank', owner: { type: 'user' } }, undefined, { target: { groupId: group.id }, index: options.index },
+	),
+});
 
 for (const id of [BrowserViewCommandId.Open, BrowserViewCommandId.NewTab]) {
 	registerEditorToolAction(class OpenBrowserAction extends Action2 {

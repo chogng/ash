@@ -25,6 +25,8 @@ export function createSplitActionParts(container: HTMLElement, primary: IAction,
 }
 
 export interface DropdownMenuActionViewItemOptions extends ActionViewItemOptions, DropdownIndicatorOptions {
+	/** Select the first menu entry on open and run it when the trigger is pressed again. */
+	readonly defaultAction?: boolean;
 	/** Toolbars normally hide the indicator on icon-only actions. */
 	readonly indicator?: 'automatic' | 'visible';
 	readonly menuWidth?: IContextMenuDelegate['menuWidth'];
@@ -86,7 +88,7 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 				gap: options.gap,
 				...this.getAnchorOptions?.(button.element),
 			};
-		}));
+		}, options.defaultAction ? { runDefault: action => this.runActionWithContext(action) } : 'button'));
 		this._register(this.dropdown.onDidChangeVisibility(visible => this._onDidChangeVisibility.fire(visible)));
 		if (this.action.onDidChange) {
 			this._register(this.action.onDidChange(event => {

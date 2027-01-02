@@ -6,10 +6,12 @@ import { DndCssClasses } from '../../../../base/browser/ui/dnd/dnd.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
 import { autorun } from '../../../../base/common/observable.js';
+import { MenuId } from '../../../../platform/actions/common/actions.js';
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { Extensions as ConfigurationExtensions, type IConfigurationRegistry, type IRegisteredConfiguration } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
-import { EditorLabelFormatConfiguration, EditorShowIconsConfiguration, EditorTabSizingConfiguration, EditorTabSizingFixedMaxWidthConfiguration, EditorTabSizingFixedMinWidthConfiguration, EditorTabsModeConfiguration } from '../../../common/configuration.js';
+import { EditorLabelFormatConfiguration, EditorNewTabButtonConfiguration, EditorShowIconsConfiguration, EditorTabSizingConfiguration, EditorTabSizingFixedMaxWidthConfiguration, EditorTabSizingFixedMinWidthConfiguration, EditorTabsModeConfiguration } from '../../../common/configuration.js';
+import { NewTabButtonVisible } from './newTabButton.js';
 
 import type { FileElement } from './breadcrumbsModel.js';
 import { EditorHeaderControl, type EditorHeaderActions } from './editorHeaderControl.js';
@@ -82,7 +84,9 @@ export class EditorTitleControl extends Disposable {
 			this.domNode.append(this.localTabRow);
 		}
 		this.domNode.append(this.headerElement);
-		if (viewOptions.showHeader || viewOptions.menuIds?.tabsBarAddTab) {
+		// The IDE uses the trailing actions slot so an empty menu leaves the tab layout unchanged.
+		const addTabMenu = viewOptions.menuIds?.tabsBarAddTab;
+		if (viewOptions.showHeader || (addTabMenu && addTabMenu !== MenuId.EditorTabsBarAddTab)) {
 			this.tabStrip = h(ownerDocument, 'div', { className: 'ash-editor-tab-strip' });
 			if (viewOptions.overlayTabClose) this.tabStrip.classList.add('ash-tab-list-overlay-close');
 			(this.localTabRow ?? this.headerElement).append(this.tabStrip);
@@ -129,6 +133,10 @@ export class EditorTitleControl extends Disposable {
 			}));
 		}
 		if (configurationService) {
+			const newTabButton = addTabMenu === MenuId.EditorTabsBarAddTab && titleActions?.contextKeyService
+				? NewTabButtonVisible.bindTo(titleActions.contextKeyService) : undefined;
+			const updateNewTabButton = () => newTabButton?.set(this.tabsMode === 'multiple' && configurationService.getValue<boolean>(EditorNewTabButtonConfiguration));
+			updateNewTabButton();
 			this._register(configurationService.onDidChangeConfiguration(event => {
 				if (!viewOptions.tabsMode && model.editorLimit !== 1 && event.affectsConfiguration(EditorTabsModeConfiguration)) {
 					this.tabsMode = configurationService.getValue<EditorTabsMode>(EditorTabsModeConfiguration);
@@ -144,6 +152,9 @@ export class EditorTitleControl extends Disposable {
 					|| event.affectsConfiguration(EditorShowIconsConfiguration)
 				)) {
 					this.sizeEmitter.fire();
+				}
+				if (event.affectsConfiguration(EditorNewTabButtonConfiguration) || event.affectsConfiguration(EditorTabsModeConfiguration)) {
+					updateNewTabButton();
 				}
 			}));
 		}

@@ -291,6 +291,23 @@ export const EditorTabsModeConfiguration = configurationRegistry.registerConfigu
 	},
 });
 
+export const EditorNewTabButtonConfiguration = configurationRegistry.registerConfiguration<boolean>({
+	key: 'workbench.editor.newTabButton',
+	defaultValue: false,
+	scope: ConfigurationScope.WINDOW,
+	schema: { type: 'boolean' },
+	agentsWindow: { default: false, readOnly: true },
+	parse(value): boolean {
+		if (typeof value !== 'boolean') throw new TypeError(localize('workbench.editor.newTabButton.invalid', 'New Tab Button must be true or false.'));
+		return value;
+	},
+	setting: {
+		get title() { return localize('workbench.editor.newTabButton.title', 'Workbench › Editor: New Tab Button'); },
+		get description() { return localize('workbench.editor.newTabButton.description', 'Show a button after the editor tabs to create a new tab when multiple tabs are enabled.'); },
+		valueType: 'boolean',
+	},
+});
+
 export const EditorShowIconsConfiguration = configurationRegistry.registerConfiguration<boolean>({
 	key: 'workbench.editor.showIcons',
 	defaultValue: true,
@@ -734,6 +751,7 @@ export const WorkbenchConfiguration = Object.freeze({
 });
 
 const legacyLayoutStyle = 'workbench.layoutStyle';
+const legacyNewTabButton = 'workbench.editor.experimental.newTabButton';
 Registry.as<IConfigurationMigrationRegistry>(Extensions.ConfigurationMigration).registerConfigurationMigrations([{
 	key: legacyLayoutStyle,
 	migrateFn(value, read) {
@@ -743,6 +761,17 @@ Registry.as<IConfigurationMigrationRegistry>(Extensions.ConfigurationMigration).
 			changes.push([WorkbenchConfiguration.modernUI, { value: value === 'modern' }]);
 		}
 		changes.push([legacyLayoutStyle, { value: undefined }]);
+		return changes;
+	},
+}, {
+	key: legacyNewTabButton,
+	migrateFn(value, read) {
+		if (typeof value !== 'boolean') return [];
+		const changes: ConfigurationKeyValuePairs = [];
+		if (read(EditorNewTabButtonConfiguration) === undefined) {
+			changes.push([EditorNewTabButtonConfiguration, { value }]);
+		}
+		changes.push([legacyNewTabButton, { value: undefined }]);
 		return changes;
 	},
 }]);

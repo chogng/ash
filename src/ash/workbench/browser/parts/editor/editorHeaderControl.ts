@@ -16,6 +16,7 @@ import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.
 import { AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { HiddenItemStrategy, WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { type IMenuService, MenuId } from '../../../../platform/actions/common/actions.js';
+import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import {
@@ -113,7 +114,10 @@ export class EditorHeaderControl extends Disposable {
 			trailing.activate(MenuId.EditorTabsTrailing);
 			if (viewOptions.menuIds?.tabsBarAddTab) {
 				const menu = actions.menuService.createMenu(viewOptions.menuIds.tabsBarAddTab, actions.contextKeyService, { emitEventsForSubmenuChanges: true });
-				this.addTabElement = this._register(new EditorAddTabControl(tabStrip ?? trailing.element, menu, actions.contextMenuProvider, group)).element;
+				const recent = viewOptions.menuIds.tabsBarAddTab === MenuId.EditorTabsBarAddTab
+					? instantiationService.invokeFunction(accessor => accessor.get(IStorageService))
+					: undefined;
+				this.addTabElement = this._register(new EditorAddTabControl(tabStrip ?? trailing.element, menu, actions.contextMenuProvider, group, recent)).element;
 			}
 			if (viewOptions.menuIds?.headerPrimary && this.headerRow) {
 				this._register(instantiationService.createInstance(EditorToolbar, actionRow, {

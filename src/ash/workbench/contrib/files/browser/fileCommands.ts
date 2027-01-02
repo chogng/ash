@@ -1,4 +1,5 @@
 import { URI } from '../../../../base/common/uri.js';
+import { isCancellationError } from '../../../../base/common/errors.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { isWindows } from '../../../../base/common/platform.js';
 import { localize } from '../../../../nls.js';
@@ -6,14 +7,34 @@ import { IClipboardService } from '../../../../platform/clipboard/common/clipboa
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { getRemoteWorkspacePath, isRemoteResource } from '../../../../platform/remote/common/remote.js';
 import { IWorkspaceContextService, workspaceRelativePath } from '../../../../platform/workspace/common/workspace.js';
-import { IEditorService } from '../../../services/editor/common/editorService.js';
-import { IEditorGroupsService } from '../../../services/editor/common/editorGroupsService.js';
+import { type EditorOpenOptions, IEditorService } from '../../../services/editor/common/editorService.js';
+import { type IEditorGroup, IEditorGroupsService } from '../../../services/editor/common/editorGroupsService.js';
+import { IUntitledTextEditorService } from '../../../services/untitled/common/untitledTextEditorService.js';
+import { UntitledTextEditorInput } from '../../../services/untitled/common/untitledTextEditorInput.js';
+import { IEditorPart } from '../../../browser/parts/editor/editorPart.js';
+import { CODE_EDITOR_ID } from '../../../browser/parts/editor/textResourceEditor.js';
 import { resolveCommandsContext } from '../../../browser/parts/editor/editorCommandsContext.js';
 import { IViewsService } from '../../../services/views/common/viewsService.js';
 import { IExplorerService } from './files.js';
 import { VIEW_ID } from '../common/files.js';
 import { EditorResourceAccessor, SideBySideEditor } from '../../../common/editor.js';
 import { extractSelection } from '../../../../platform/opener/common/opener.js';
+
+export async function openUntitledTextEditor(accessor: ServicesAccessor, group?: IEditorGroup, options: EditorOpenOptions & { readonly languageId?: string; } = {}): Promise<void> {
+	const editors = accessor.get(IEditorService);
+	const untitledEditors = accessor.get(IUntitledTextEditorService);
+	const { languageId, preferredEditorId, ...openOptions } = options;
+	const part = preferredEditorId && preferredEditorId !== CODE_EDITOR_ID ? accessor.get(IEditorPart) : undefined;
+	const untitled = await untitledEditors.resolve({ languageId });
+	try {
+		const input = new UntitledTextEditorInput(untitled);
+		const editorId = part && !part.getEditorPaneChoices(input).some(pane => pane.id === preferredEditorId) ? CODE_EDITOR_ID : preferredEditorId;
+		await editors.openEditor(input, { ...openOptions, ignoreError: true, preferredEditorId: editorId }, group && { groupId: group.id });
+	} catch (error) {
+		untitledEditors.discardIfUnattached(untitled);
+		if (!isCancellationError(error)) throw error;
+	}
+}
 
 export async function copyFilePath(accessor: ServicesAccessor, resourceArgument?: unknown, selectedResources?: unknown): Promise<void> {
 	const paths = resolveCopyResources(accessor, resourceArgument, selectedResources).map(resource => resource.scheme === Schemas.file ? resource.fsPath : getRemoteWorkspacePath(resource));

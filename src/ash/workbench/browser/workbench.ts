@@ -1212,6 +1212,7 @@ export class Workbench extends Disposable {
 		const breadcrumbsService = new BreadcrumbsService();
 		services.registerInstance(IBreadcrumbsService, breadcrumbsService);
 		const editorOptions: IEditorPartOptions = {
+			groupViewOptions: { menuIds: { tabsBarAddTab: MenuId.EditorTabsBarAddTab } },
 			prepareRestoredInput: (input, paneId, signal) => {
 				if (paneId !== CODE_EDITOR_ID || !untitledTextEditorService.isUntitled(input.resource) || input.readOnly || textModelService.getModel(input.resource)) return;
 				return raceCancellationError(workingCopyBackups.resolve(input.resource, TEXT_FILE_WORKING_COPY_TYPE_ID), signal).then(backup => {

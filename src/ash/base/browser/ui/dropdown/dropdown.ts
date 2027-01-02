@@ -236,22 +236,28 @@ export class DropdownMenu extends Disposable {
 	private readonly visibility = this._register(new Emitter<boolean>());
 	readonly onDidChangeVisibility = this.visibility.event;
 	private visible = false;
+	private defaultAction: IAction | undefined;
 
 	constructor(
 		private readonly button: HTMLElement,
 		private readonly actions: DropdownMenuActions,
 		private readonly provider: IContextMenuProvider,
 		private readonly getOptions?: () => Pick<IContextMenuDelegate, 'actionRunner' | 'getActionsContext' | 'menuWidth' | 'gap' | 'anchorAlignment' | 'anchorAxisAlignment' | 'closeAnimation' | 'skipTelemetry'>,
-		activation: 'button' | 'command' = 'button',
+		private readonly activation: 'button' | 'command' | { readonly runDefault: (action: IAction) => void; } = 'button',
 	) {
 		super();
-		this._register(setupMenuButton(button, () => this.show(true), activation));
-		if (activation === 'button') this._register(addDisposableListener(button, 'click', event => this.toggle(event.detail === 0)));
+		this._register(setupMenuButton(button, () => this.show(true), activation === 'command' ? 'command' : 'button'));
+		if (activation !== 'command') this._register(addDisposableListener(button, 'click', event => this.toggle(event.detail === 0)));
 	}
 
 	toggle(autoSelectItem = false): void {
-		if (this.request.value) this.hide();
-		else this.show(autoSelectItem);
+		if (!this.request.value) return this.show(autoSelectItem);
+		const action = this.defaultAction;
+		if (typeof this.activation === 'object' && action?.enabled && !this.triggerUnavailable) {
+			this.defaultAction = undefined;
+			this.activation.runDefault(action);
+		}
+		this.hide();
 	}
 
 	private get triggerUnavailable(): boolean {
@@ -265,12 +271,14 @@ export class DropdownMenu extends Disposable {
 		const request = this.request.value = new CancellationTokenSource();
 		const close = () => {
 			if (this.request.value !== request) return;
+			this.defaultAction = undefined;
 			this.request.clear();
 			this.setVisible(false);
 		};
 		const present = (actions: readonly IAction[]) => {
 			if (this.request.value !== request) return;
 			if (!actions.length || this.triggerUnavailable || this.button.hidden) return close();
+			if (typeof this.activation === 'object') this.defaultAction = actions[0];
 			this.setVisible(true);
 			if (this.request.value !== request) return;
 			if (request.token.isCancellationRequested) return close();
@@ -281,7 +289,7 @@ export class DropdownMenu extends Disposable {
 				getAnchor: () => this.button,
 				dropdownTrigger: this.button,
 				getActions: () => actions,
-				autoSelectItem,
+				autoSelectItem: autoSelectItem || !!this.defaultAction,
 				cancellationToken: request.token,
 				onHide: close,
 			});
@@ -305,6 +313,7 @@ export class DropdownMenu extends Disposable {
 	hide(): void {
 		const request = this.request.value;
 		if (!request) return;
+		this.defaultAction = undefined;
 		request.cancel();
 		// A visible menu owns its close notification. Pending actions have no host yet.
 		if (this.request.value === request && (!this.visible || this.triggerUnavailable || this.isDisposed)) {

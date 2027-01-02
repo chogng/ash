@@ -13,11 +13,61 @@ import { ChatEditorInput } from '../../../browser/widgetHosts/editor/chatEditorI
 import { registerNewChatActions } from '../../../browser/actions/chatNewActions.js';
 import { CommandsRegistry } from '../../../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
+import { ContextKeyService, IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
+import { MenuId, MenuRegistry, isIMenuItem } from '../../../../../../platform/actions/common/actions.js';
+import { NewTabButtonVisible } from '../../../../../browser/parts/editor/newTabButton.js';
+import { ActiveEditorContext, IsSessionsWindowContext } from '../../../../../common/contextkeys.js';
+import { ChatContextKeys } from '../../../common/actions/chatContextKeys.js';
+import { emptyEditorServiceState } from '../../../../../test/common/testEditorService.js';
 
 registerNewChatActions();
 
 suite('New Chat in an editor', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+
+	test('the IDE tab menu creates a separate draft and replaces the redundant title button only while visible', async () => {
+		using services = new InstantiationService();
+		using context = new ContextKeyService();
+		services.registerInstance(IContextKeyService, context);
+		const enabled = ChatContextKeys.enabled.bindTo(context);
+		const button = NewTabButtonVisible.bindTo(context);
+		ActiveEditorContext.bindTo(context).set(ChatEditorInput.EditorID);
+		const id = 'workbench.action.chat.open.fromNewTabButton';
+		const visible = (menu: MenuId, command: string) => MenuRegistry.getMenuItems(menu).filter(isIMenuItem)
+			.some(item => item.command.id === command && context.contextMatchesRules(item.when));
+		enabled.set(true);
+		assert.equal(visible(MenuId.EditorTitle, 'workbench.action.chatEditor.newChat'), true);
+		assert.equal(visible(MenuId.EditorTabsBarAddTab, id), false);
+		button.set(true);
+		assert.equal(visible(MenuId.EditorTitle, 'workbench.action.chatEditor.newChat'), false);
+		assert.equal(visible(MenuId.EditorTabsBarAddTab, id), true);
+		enabled.set(false);
+		assert.equal(visible(MenuId.EditorTabsBarAddTab, id), false);
+		enabled.set(true);
+
+		using source = new ChatEditorInput('session:source');
+		using draft = new ChatEditorInput('untitled:new');
+		const inputs = [source];
+		const group = { id: 7, inputs, activeInput: source, selectedInputs: inputs } as unknown as IEditorGroup;
+		services.registerInstance(IEditorGroupsService, { getGroup: () => group, activateGroup: () => group } as unknown as IEditorGroupsService);
+		services.registerInstance(IConfigurationService, { getValue: () => false } as unknown as IConfigurationService);
+		services.registerInstance(IViewsService, { openView: async () => ({ createNewChatEditorInput: () => draft }) } as unknown as IViewsService);
+		services.registerInstance(IEditorService, {
+			...emptyEditorServiceState,
+			openEditor: async (input, options, target) => {
+				assert.deepEqual(target, { groupId: 7 });
+				assert.deepEqual(options, { index: 1, pinned: true });
+				assert.ok(input instanceof ChatEditorInput);
+				inputs.push(input);
+			},
+		});
+		const command = CommandsRegistry.getCommand(id)!;
+		await services.invokeFunction(command, { groupId: 7 });
+		assert.deepEqual(inputs, [source, draft]);
+		IsSessionsWindowContext.bindTo(context).set(true);
+		await services.invokeFunction(command, { groupId: 7 });
+		assert.deepEqual(inputs, [source, draft]);
+	});
 
 	test('the editor title targets its active chat even when several tabs are selected', async () => {
 		using services = new InstantiationService();

@@ -58,6 +58,33 @@ test('command buttons keep primary activation and open their dropdown with the m
 	} finally { dom.window.close(); }
 });
 
+test('only an opt-in dropdown runs the first displayed action on a second click', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		for (const defaultAction of [false, true]) {
+			const provider = new TestContextMenuProvider();
+			const host = dom.window.document.createElement('div');
+			dom.window.document.body.append(host);
+			const calls: unknown[] = [];
+			const first = { ...action('first'), run: (context: unknown) => calls.push(context) };
+			using item = new DropdownMenuActionViewItem(action('add'), [first, action('second')], provider, {
+				defaultAction, actionContext: { groupId: 5 },
+			});
+			item.render(host);
+			const trigger = host.querySelector('button')!;
+			const click = () => trigger.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, detail: 1 }));
+			click();
+			assert.equal(provider.lastOptions?.autoSelectItem, defaultAction);
+			const token = provider.lastOptions?.cancellationToken;
+			click();
+			assert.equal(token?.isCancellationRequested, true);
+			assert.deepEqual(calls, defaultAction ? [{ groupId: 5 }] : []);
+			provider.lastOptions?.onHide?.(true);
+			host.remove();
+		}
+	} finally { dom.window.close(); }
+});
+
 test('a second click cancels pending dropdown actions without disturbing a later menu', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {
