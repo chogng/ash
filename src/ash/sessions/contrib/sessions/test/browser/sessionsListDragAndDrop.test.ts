@@ -364,7 +364,10 @@ suite('Sessions list drag and drop', () => {
 		}
 		await expect(headers).toHaveText(['Peer', 'Root', 'Beta', 'Alpha']);
 		await group('Alpha').press('Shift+F10');
-		await menu('Move Up').click();
+		await expect(menu('New subgroup…')).toBeVisible();
+		await expect(page.getByRole('menuitem', { name: /^Move (Up|Down)$/ })).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await group('Alpha').dragTo(group('Beta'), { targetPosition: { x: 16, y: 1 } });
 		await expect(headers).toHaveText(['Peer', 'Root', 'Alpha', 'Beta']);
 		await group('Peer').dragTo(group('Alpha'));
 		await expect(headers).toHaveText(['Root', 'Alpha', 'Peer', 'Beta']);
@@ -380,8 +383,7 @@ suite('Sessions list drag and drop', () => {
 		await group('Peer').dragTo(group('Root'), { targetPosition: { x: 16, y: 1 } });
 		await expect(headers).toHaveText(['Peer', 'Root', 'Alpha', 'Beta']);
 		await expect(sidebar.locator('[data-group-depth="2"] > h3')).toHaveCount(0);
-		await group('Root').press('Shift+F10');
-		await menu('Move Up').click();
+		await group('Root').dragTo(group('Peer'), { targetPosition: { x: 16, y: 1 } });
 		await expect(headers).toHaveText(['Root', 'Alpha', 'Beta', 'Peer']);
 		await sidebar.getByRole('button', { name: 'Task from Host B', exact: true }).press('Shift+F10');
 		await menu('Move to group').press('ArrowRight');

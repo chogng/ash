@@ -1,16 +1,14 @@
 import { addDisposableListener, isHTMLElement } from '../../../../../base/browser/dom.js';
 import type { ListDragOverEffectPosition, ListDragTargetSector } from '../../../../../base/browser/ui/list/list.js';
 import type { ObjectTreeElement, ObjectTreeNode } from '../../../../../base/browser/ui/tree/objectTreeModel.js';
-import type { IAction } from '../../../../../base/common/actions.js';
 import type { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
 import type { ISessionSectionOrderService } from '../../../../services/sessions/browser/sessionSectionOrderService.js';
 import { LocalChatSessionUri } from '../../../chat/common/model/chatUri.js';
 import { sessionPointerDrag } from '../dnd.js';
 import { sidebarListStyles } from '../parts/sidebar/sidebarStyles.js';
-import { getSessionGroupIdOfSection, getSessionGroupSectionId, type ISessionGroupsService, type ISessionGroupPlacement, type SessionGroupTree } from '../sessionGroupsService.js';
+import { getSessionGroupSectionId, type ISessionGroupsService, type ISessionGroupPlacement, type SessionGroupTree } from '../sessionGroupsService.js';
 import type { ISessionsListModelService, ISessionsListTreeNode, SessionsListMode } from '../sessionsListModelService.js';
-import { sessionOrderActions } from './sessionsListActions.js';
 import { attentionSection } from './sessionsListCommon.js';
 import { moveToLabel, SessionsListDragAndDrop, type SessionsListDragOptions } from './sessionsListDragAndDrop.js';
 import { getActiveSessionRow } from './sessionsListHelpers.js';
@@ -47,7 +45,7 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 				if (target.parentSection === attentionSection) return undefined;
 				const id = target.rowOrderId;
 				if (position !== 'over' && source.rowOrderId && id && this.parentOf(source) === this.parentOf(target)) {
-					return () => this.moveOrderedItem(source, 'rowOrderId', id, position);
+					return () => this.moveSessionRow(source, id, position);
 				}
 			},
 			didMove: (source, target, from, position) => {
@@ -56,7 +54,7 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 				const id = target.rowOrderId;
 				const moved = this.model.getElement(source.id);
 				if (position !== 'over' && moved && id && moved.rowOrderId && moved.parentSection !== from && this.parentOf(moved) === this.parentOf(target)) {
-					this.moveOrderedItem(moved, 'rowOrderId', id, position);
+					this.moveSessionRow(moved, id, position);
 				}
 			},
 		});
@@ -299,44 +297,16 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 		}
 	}
 
-	private moveOrderedItem(element: SessionListElement, attribute: 'rowOrderId' | 'sectionOrderId', targetId: string, position?: 'before' | 'after'): void | Promise<void> {
+	private moveSessionRow(element: SessionListElement, targetId: string, position: 'before' | 'after'): void {
 		const parent = this.parentOf(element);
-		const id = element[attribute];
+		const id = element.rowOrderId;
 		if (!id || parent?.element.section === attentionSection) return;
-		const ids = this.orderedSiblingIds(parent, attribute);
-		if (attribute === 'rowOrderId') {
-			const section = parent?.element.section ?? '';
-			this.order.model.moveSession(this.order.mode, section, ids, id, targetId, position);
-		} else if (parent?.element.data.header?.group) {
-			const parentId = parent.element.data.header.group.sectionId;
-			return this.moveGroup(getSessionGroupIdOfSection(id)!, parentId, {
-				siblingId: getSessionGroupIdOfSection(targetId)!, position: ids.indexOf(id) < ids.indexOf(targetId) ? 'after' : 'before',
-			});
-		} else {
-			this.order.sections.reorder(this.order.mode, ids, id, targetId);
-		}
+		const ids = (parent?.children ?? this.model.rootNodes).flatMap(({ element }) => element.rowOrderId ? [element.rowOrderId] : []);
+		this.order.model.moveSession(this.order.mode, parent?.element.section ?? '', ids, id, targetId, position);
 	}
 
 	private parentOf(element: SessionListElement): ObjectTreeNode<SessionListElement> | undefined {
 		return this.model.getParent(element.id);
-	}
-
-	private orderedSiblingIds(parent: ObjectTreeNode<SessionListElement> | undefined, attribute: 'rowOrderId' | 'sectionOrderId'): string[] {
-		return (parent?.children ?? this.model.rootNodes).flatMap(({ element }) => {
-			const id = element[attribute];
-			return id ? [id] : [];
-		});
-	}
-
-	orderActions(element: SessionListElement, kind: 'row' | 'section'): IAction[] {
-		const attribute = kind === 'row' ? 'rowOrderId' : 'sectionOrderId';
-		const id = element[attribute];
-		const parent = this.parentOf(element);
-		if (!id || parent?.element.section === attentionSection) {
-			return [];
-		}
-		const ids = this.orderedSiblingIds(parent, attribute);
-		return sessionOrderActions(ids, id, target => this.moveOrderedItem(element, attribute, target));
 	}
 
 	setSectionCollapsed(key: string, collapsed?: boolean): void {

@@ -40,21 +40,6 @@ export function sessionSortActions(model: ISessionsListModelService, mode: Sessi
 	];
 }
 
-export function sessionOrderActions(ids: readonly string[], id: string, move: (target: string) => void | Promise<void>): IAction[] {
-	const index = ids.indexOf(id);
-	const action = (delta: number, label: string): IAction => ({
-		id: delta < 0 ? 'sessions.list.moveUp' : 'sessions.list.moveDown',
-		label,
-		tooltip: label,
-		enabled: ids[index + delta] !== undefined,
-		run: () => { const target = ids[index + delta]; if (target !== undefined) return move(target); },
-	});
-	return ids.length < 2 ? [] : [
-		action(-1, localize('sessions.list.moveUp', 'Move Up')),
-		action(1, localize('sessions.list.moveDown', 'Move Down')),
-	];
-}
-
 export function automationVisibilityActions(model: ISessionsListModelService, session: ISession): IAction[] {
 	if (session.source !== 'automation') return [];
 	const listed = model.isSessionListed(session);

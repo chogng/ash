@@ -2242,7 +2242,7 @@ test('passive management labels use the installed Chinese catalog and retain unk
 	} finally { resetNlsResolver(); }
 });
 
-test('Sidebar keyboard menus move sections and durable rows independently across refresh and recreation', async () => {
+test('Sidebar keyboard menus and drag order work across refresh and recreation', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	using domLifetime = toDisposable(() => dom.window.close());
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
@@ -2300,23 +2300,12 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 		pointer('pointermove', y);
 		return () => pointer('pointerup', y);
 	};
-	const moveUp = async (button: HTMLButtonElement) => {
-		const tree = button.closest('[role="tree"]')!;
-		const id = button.closest<HTMLElement>('.ash-tree-row')!.dataset.treeId;
-		const actionId = button.closest<HTMLElement>('[data-action-id]')?.dataset.actionId;
-		button.focus();
-		button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
-		const action = menu?.getActions().find(candidate => candidate.id === 'sessions.list.moveUp');
-		assert.ok(action?.enabled);
-		assert.equal(action.label, '上移');
-		assert.equal(menu?.getActions().find(candidate => candidate.id === 'sessions.list.moveDown')?.label, '下移');
-		await action.run();
-		const focused = dom.window.document.activeElement!;
-		assert.ok(tree.contains(focused));
-		assert.equal(focused.closest<HTMLElement>('.ash-tree-row')?.dataset.treeId, id);
-		assert.equal(focused.closest<HTMLElement>('[data-action-id]')?.dataset.actionId, actionId);
-		menu = undefined;
+	const dragTwoBeforeOne = (list: SessionsList) => {
+		const one = list.domNode.querySelector<HTMLElement>('[data-item="session:one"]')!;
+		const two = list.domNode.querySelector<HTMLElement>('[data-item="session:two"]')!;
+		drag(two, one)();
 	};
+	const sectionOrder = new SessionSectionOrderService(storage);
 	{
 		using list = makeList('code');
 		assert.deepEqual(sectionNames(list), ['Quality', 'Release']);
@@ -2333,7 +2322,7 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 		groupTitle.focus();
 		groupTitle.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
 		assert.deepEqual(menu?.getActions().filter(action => action.label).map(action => action.label),
-			['上移', '下移', '新建子分组…', '移动到分组', '重命名', '删除分组']);
+			['新建子分组…', '移动到分组', '重命名', '删除分组']);
 		await menu?.getActions().find(action => action.id === 'sessions.list.renameGroup')!.run();
 		const editor = list.domNode.querySelector<HTMLInputElement>('[data-section="group:quality"] input[aria-label="分组名称"]')!;
 		assert.equal(dom.window.document.activeElement, editor);
@@ -2342,8 +2331,15 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 		editor.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 		assert.equal(dom.window.document.activeElement, groupTitle);
 		assert.deepEqual(sectionNames(list), ['Quality', 'Release']);
-		await moveUp(list.domNode.querySelector<HTMLButtonElement>('[data-section="group:release"] > h3 button')!);
-		await moveUp(list.domNode.querySelector<HTMLButtonElement>('[data-item="session:two"] button')!);
+		menu = undefined;
+		const session = list.domNode.querySelector<HTMLButtonElement>('[data-item="session:two"] .ash-sessions-list-item')!;
+		session.focus();
+		session.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
+		const actions = (menu as IContextMenuDelegate | undefined)?.getActions() ?? [];
+		assert.ok(actions.some(action => action.id === 'agentSession.rename'));
+		assert.ok(!actions.some(action => action.id === 'sessions.list.moveUp' || action.id === 'sessions.list.moveDown'));
+		sectionOrder.reorder('code', ['group:quality', 'group:release'], 'group:release', 'group:quality', 'before');
+		dragTwoBeforeOne(list);
 		assert.deepEqual(sectionNames(list), ['Release', 'Quality']);
 		assert.deepEqual(rows(list), ['two', 'one']);
 		const firstRow = list.domNode.querySelector<HTMLElement>('[data-item="session:two"]')!;
@@ -2358,7 +2354,7 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 		after();
 		assert.equal(list.domNode.querySelector('.ash-dnd-dragging, .ash-dnd-drop-before'), null);
 		assert.deepEqual(rows(list), ['one', 'two']);
-		await moveUp(list.domNode.querySelector<HTMLButtonElement>('[data-item="session:two"] button')!);
+		dragTwoBeforeOne(list);
 		sessions = catalog.filter(session => session.sessionId !== 'two');
 		changed.fire();
 		assert.deepEqual(rows(list), ['one']);
@@ -2379,7 +2375,7 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 	const listModel = new SessionsListModelService(storage);
 	listModel.setSortMode('code', 'created');
 	assert.deepEqual(rows(restored), ['one', 'two']);
-	await moveUp(restored.domNode.querySelector<HTMLButtonElement>('[data-item="session:two"] button')!);
+	dragTwoBeforeOne(restored);
 	assert.deepEqual(rows(restored), ['two', 'one']);
 	listModel.moveSession('code', 'group:quality', ['two', 'one'], 'one', 'two');
 	assert.deepEqual(rows(restored), ['one', 'two']);
@@ -2409,7 +2405,7 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 	assert.deepEqual(headings(), ['pinned', 'project:work', 'group:quality', 'group:release', 'recent']);
 	assert.equal(mixed.domNode.querySelectorAll('[data-item="session:one"]').length, 1);
 	assert.equal(member().dataset.parentSection, 'group:quality');
-	await moveUp(mixed.domNode.querySelector<HTMLButtonElement>('[data-section="group:release"] > h3 button')!);
+	sectionOrder.reorder('chat', ['group:quality', 'group:release'], 'group:release', 'group:quality', 'before');
 	assert.deepEqual(headings(), ['pinned', 'project:work', 'group:release', 'group:quality', 'recent']);
 	assert.ok(mixed.domNode.querySelector('[data-section="group:release"] .ash-sessions-list-more'));
 	listModel.setGrouping('chat', 'status');

@@ -743,7 +743,6 @@ export class SessionsList extends DomWidget {
 				groups: [
 					['navigation', navigation ?? []],
 					['1_state', session ? automationVisibilityActions(this.listModel, session) : []],
-					['2_organize', this.tree.orderActions(item, 'row')],
 				],
 			});
 		} catch (error) {
@@ -788,7 +787,6 @@ export class SessionsList extends DomWidget {
 	}
 
 	private showSectionMenu(element: SessionListElement, section: SessionHeaderTemplate, group: ISessionGroup, anchor: ContextMenuAnchor): void {
-		const order = this.tree.orderActions(element, 'section');
 		const actions: IAction[] = [];
 		if (group.kind !== 'comparison') {
 			const tree = this.groups.getTree(this.mode);
@@ -827,10 +825,10 @@ export class SessionsList extends DomWidget {
 				},
 			});
 		}
-		if (order.length || actions.length) {
+		if (actions.length) {
 			const trigger = section.getMenuTrigger(anchor);
 			this.showRowMenu(element, {
-				getAnchor: () => anchor, getActions: () => Separator.join(order, actions),
+				getAnchor: () => anchor, getActions: () => actions,
 				autoSelectItem: trigger === section.button || !!trigger?.matches(':focus-visible'),
 			});
 		}
@@ -948,11 +946,9 @@ export class SessionsList extends DomWidget {
 
 	private getItemActions(selection: SessionsViewSelection, item: SessionListElement): IAction[] {
 		this.catalogMenu.clear();
-		const order = this.tree.orderActions(item, 'row');
 		if (selection.kind === 'untitled') {
 			return this.getConversationActions(item, {
 				target: { untitledSessionId: selection.session.untitledSessionId },
-				groups: [['2_organize', order]],
 			});
 		}
 		const { session, threadId } = selection.active;
@@ -964,10 +960,7 @@ export class SessionsList extends DomWidget {
 			copy: sessionCopyOperations(selection.active, this.commands),
 			continuation: destination && createProjectContinuationAction(selection.active, destination.id, this.commands),
 			projectMenu: project && this.projectMenu(item, project),
-			groups: [
-				['1_state', automationVisibilityActions(this.listModel, session)],
-				['2_organize', order],
-			],
+			groups: [['1_state', automationVisibilityActions(this.listModel, session)]],
 		});
 	}
 

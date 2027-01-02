@@ -421,7 +421,7 @@ export class SessionGroupRenderer extends SessionTreeRenderer<SessionHeaderTempl
 			actionLabel: open ? localize('sessions.list.openComparison', 'Open comparison {0}', title) : undefined,
 			color: group.color ? `var(${colorCssVariable(group.color)})` : undefined,
 		});
-		template.setContextMenu(anchor => this.delegate.showGroupMenu(element, template, group, anchor));
+		template.setContextMenu(group.kind === 'comparison' ? undefined : anchor => this.delegate.showGroupMenu(element, template, group, anchor));
 	}
 }
 
