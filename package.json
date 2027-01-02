@@ -244,6 +244,7 @@
     "electron": "^45.8.2",
     "fontkit": "2.0.4",
     "harfbuzzjs": "1.6.3",
+    "ignore": "7.0.5",
     "jsdom": "^29.1.1",
     "jsqr": "1.4.0",
     "katex": "0.18.2",

@@ -130,6 +130,7 @@ configuration.registerConfiguration({
 	},
 });
 for (const [key, defaultValue, title, description] of [
+	['explorer.excludeGitIgnore', false, localize('files.excludeGitIgnoreTitle', 'Hide Git-ignored files'), localize('files.excludeGitIgnoreDescription', 'Hide files and folders in Explorer according to .gitignore rules.')],
 	['explorer.enableDragAndDrop', true, localize('files.dragEnabledTitle', 'Enable Explorer drag and drop'), localize('files.dragEnabledDescription', 'Move, copy, or import files by dragging them into a folder.')],
 	['explorer.confirmDragAndDrop', true, localize('files.dragConfirmTitle', 'Confirm file moves by dragging'), localize('files.dragConfirmDescription', 'Ask before moving files with drag and drop.')],
 	['explorer.compactFolders', true, localize('files.compactFoldersTitle', 'Compact folders'), localize('files.compactFoldersDescription', 'Show folders with a single child folder in one row.')],
@@ -138,7 +139,7 @@ for (const [key, defaultValue, title, description] of [
 	['explorer.decorations.badges', true, localize('files.decorationBadgesTitle', 'Explorer decoration badges'), localize('files.decorationBadgesDescription', 'Show file status badges in Explorer.')],
 ] as const) {
 	configuration.registerConfiguration({
-		key, defaultValue, scope: ConfigurationScope.WINDOW, schema: { type: 'boolean' },
+		key, defaultValue, scope: key === 'explorer.excludeGitIgnore' ? ConfigurationScope.RESOURCE : ConfigurationScope.WINDOW, schema: { type: 'boolean' },
 		parse(value: unknown): boolean {
 			if (typeof value !== 'boolean') throw new TypeError(localize('files.invalidBooleanSetting', '{0} must be a boolean.', key));
 			return value;

@@ -27,6 +27,7 @@ test('Explorer file nesting resolves captures, transitive children, and cycles',
 test('Explorer data source nests configured files and keeps folders separate', async () => {
 	const folder = URI.file('C:\\project');
 	const fileService = {
+		hasProvider: () => false,
 		readDirectory: async () => ['src', 'app.js', 'app.ts', 'readme.md'].map(name => ({
 			name,
 			resource: URI.file(`C:\\project\\${name}`),

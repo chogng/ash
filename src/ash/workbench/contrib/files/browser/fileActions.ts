@@ -6,18 +6,18 @@ import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
-import { FileKind, FileNotFoundError, IFileService } from '../../../../platform/files/common/files.js';
+import { FileKind, type IFileEntry, IFileService } from '../../../../platform/files/common/files.js';
 import { ISystemFileTransferService } from '../../../../platform/files/common/systemFileTransferService.js';
 import { IPathService } from '../../../../platform/path/common/pathService.js';
 import { IProgressService } from '../../../../platform/progress/common/progress.js';
-import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import { IWorkspaceContextService, type IWorkspaceFolder } from '../../../../platform/workspace/common/workspace.js';
 import { IWorkingCopyFileService } from '../../../services/workingCopy/common/workingCopyFileService.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IFilesConfigurationService } from '../../../services/filesConfiguration/common/filesConfigurationService.js';
 import { IExplorerService } from './files.js';
-import { copyFileWithProgress, importLocalFile } from './fileImportExport.js';
+import { availablePasteTarget, copyFileWithProgress, importLocalFile, resolveFolderConflicts } from './fileImportExport.js';
 import { IWorkspaceEditingService } from '../../../services/workspaces/common/workspaceEditing.js';
 import { FileEditorInput } from './editors/fileEditorInput.js';
 import { extractSelection } from '../../../../platform/opener/common/opener.js';
@@ -81,6 +81,7 @@ export async function pasteExplorerItems(accessor: ServicesAccessor, fileList?: 
 	if (fileList !== undefined && !(fileList instanceof FileList)) throw new TypeError('Invalid files to paste');
 	if (moveRequested !== undefined && typeof moveRequested !== 'boolean') throw new TypeError('Invalid system paste operation');
 	const move = moveRequested === true;
+	const services = accessor.get(IInstantiationService);
 	const explorer = accessor.get(IExplorerService);
 	const clipboard = accessor.get(IClipboardService);
 	const selection = explorer.getContext()[0];
@@ -95,18 +96,18 @@ export async function pasteExplorerItems(accessor: ServicesAccessor, fileList?: 
 	const nativeFiles = resources.length === 0 && fileList && fileList.length > 0 ? [...fileList] : [];
 	const localClipboard = explorer.getToCopy();
 	const cut = nativeFiles.length === 0 && (operation === 'move' || move);
-	const workingCopyFiles = cut ? accessor.get(IWorkingCopyFileService) : undefined;
-	const files = accessor.get(IFileService);
-	const filesConfiguration = accessor.get(IFilesConfigurationService);
-	const paths = accessor.get(IPathService);
-	if (!resources.length && await accessor.get(ISystemFileTransferService).pasteSystemFiles(directory, move)) {
+	const workingCopyFiles = cut ? services.get(IWorkingCopyFileService) : undefined;
+	const files = services.get(IFileService);
+	const filesConfiguration = services.get(IFilesConfigurationService);
+	const paths = services.get(IPathService);
+	if (!resources.length && await services.get(ISystemFileTransferService).pasteSystemFiles(directory, move)) {
 		explorer.setToCopy([], false);
 		status(localize('accessibility.explorerSystemFilesPasted', 'Files pasted into the selected folder.'));
 		return;
 	}
 	if (move && !resources.length) return;
 	if (!nativeFiles.length && !resources.length) return;
-	const progress = accessor.get(IProgressService);
+	const progress = services.get(IProgressService);
 	using transfer = new CancellationTokenSource();
 	using changed = workspaceContext.onDidChangeWorkspace(() => {
 		if (workspaceContext.getWorkspace().id !== workspaceId) transfer.cancel();
@@ -118,6 +119,7 @@ export async function pasteExplorerItems(accessor: ServicesAccessor, fileList?: 
 		if (workspaceContext.getWorkspace().id !== workspaceId) return;
 		if (!await importLocalFile(files, progress, target, file, transfer.token)) return;
 	}
+	const items: IFileEntry[] = [];
 	for (const resource of resources) {
 		if (workspaceContext.getWorkspace().id !== workspaceId) return;
 		const local = localClipboard.items.find(item => extUriBiasedIgnorePathCase.isEqual(item.resource, resource));
@@ -129,8 +131,13 @@ export async function pasteExplorerItems(accessor: ServicesAccessor, fileList?: 
 		}
 		const desired = directory.joinPathSegment(name);
 		if (cut && extUriBiasedIgnorePathCase.isEqual(desired, resource)) continue;
+		items.push({ resource, kind, name });
+	}
+	const remaining = await resolveFolderConflicts(services, files, items, directory, !cut, transfer.token);
+	if (!remaining) return;
+	for (const { resource, kind, name } of remaining) {
 		const target = await availablePasteTarget(files, directory, name);
-		if (workspaceContext.getWorkspace().id !== workspaceId) return;
+		if (transfer.token.isCancellationRequested) return;
 		const assertWritable = (): void => {
 			if (filesConfiguration.isReadonly(resource)) {
 				throw new Error(localize('files.moveReadonly', 'Cannot move {0} because it is configured as read-only.', name));
@@ -155,7 +162,7 @@ export async function pasteExplorerItems(accessor: ServicesAccessor, fileList?: 
 		} else if (!await copy()) return;
 	}
 	if (cut) {
-		await accessor.get(IClipboardService).writeResources([], 'copy');
+		await clipboard.writeResources([], 'copy');
 		explorer.setToCopy([], false);
 	}
 }
@@ -163,19 +170,6 @@ export async function pasteExplorerItems(accessor: ServicesAccessor, fileList?: 
 /** Matches the ordered clipboard resources so a later write cannot inherit an earlier cut. */
 function sameResources(left: readonly URI[], right: readonly URI[]): boolean {
 	return left.length === right.length && left.every((resource, index) => extUriBiasedIgnorePathCase.isEqual(resource, right[index]));
-}
-
-/** Never overwrites a paste target; name conflicts receive ` copy`, then ` copy 2`, and so on. */
-async function availablePasteTarget(files: IFileService, directory: URI, name: string): Promise<URI> {
-	const dot = name.lastIndexOf('.');
-	const stem = dot > 0 ? name.slice(0, dot) : name;
-	const extension = dot > 0 ? name.slice(dot) : '';
-	for (let index = 0; index < 10_000; index++) {
-		const candidate = directory.joinPathSegment(index === 0 ? name : `${stem} copy${index === 1 ? '' : ` ${index}`}${extension}`);
-		try { await files.stat(candidate); }
-		catch (error) { if (error instanceof FileNotFoundError) return candidate; throw error; }
-	}
-	throw new Error(localize({ bundle: 'ash', key: 'files.pasteNoName' }, 'Could not find an available file name.'));
 }
 
 /** Handles {@link RENAME_FILE_COMMAND_ID} for the selected non-root item. */

@@ -18,7 +18,7 @@ const registry = Registry.as<IConfigurationRegistry>(Extensions.Configuration);
 const expressionSettings = [
 	['files.readonlyInclude', localize('files.readonlyIncludeTitle', 'Read-only file patterns'), localize('files.readonlyIncludeDescription', 'Open matching files as read-only. Add writable exceptions below to allow editing specific files.')],
 	['files.readonlyExclude', localize('files.readonlyExcludeTitle', 'Writable file exceptions'), localize('files.readonlyExcludeDescription', 'Allow editing matching files even when they match a read-only rule. Filesystem permissions still apply.')],
-	['files.exclude', localize('files.excludeTitle', 'File exclusion patterns'), localize('files.excludeDescription', 'Hide matching files and folders in Explorer. Removing a default rule makes those files visible again.')],
+	['files.exclude', localize('files.excludeTitle', 'File exclusion patterns'), localize('files.excludeDescription', 'Hide matching files and folders in Explorer. Start a pattern with ! to keep matches visible, for example !build/keep.txt.')],
 	['search.exclude', localize('files.searchExcludeTitle', 'Search exclusion patterns'), localize('files.searchExcludeDescription', 'Skip matching files and folders when searching the workspace.')],
 	['explorer.autoRevealExclude', localize('files.autoRevealExcludeTitle', 'Auto-reveal exclusion patterns'), localize('files.autoRevealExcludeDescription', 'Keep Explorer from automatically revealing and selecting matching files when you open them. The files remain visible in Explorer.')],
 	['workbench.localHistory.exclude', localize('files.historyExcludeTitle', 'Local history exclusion patterns'), localize('files.historyExcludeDescription', 'Do not save local history entries for matching files.')],

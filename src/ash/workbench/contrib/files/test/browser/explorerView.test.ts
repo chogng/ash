@@ -60,6 +60,8 @@ test('ExplorerView opens workspace files on single click', async () => {
 	const installedGlobals = installDomGlobals(browser);
 	const root = URI.file('/project');
 	const nextRoot = URI.file('/next-project');
+	const ignoreFile = nextRoot.joinPathSegment('.gitignore');
+	let ignoreContents: string | undefined;
 	const directoryReads: string[] = [];
 	const metadataChecks: string[] = [];
 	let mainExists = true;
@@ -121,6 +123,7 @@ test('ExplorerView opens workspace files on single click', async () => {
 			}
 			if (resource.toString() === nextRoot.toString()) {
 				return [
+					...(ignoreContents === undefined ? [] : [{ resource: ignoreFile, name: '.gitignore', kind: FileKind.File }]),
 					{
 						resource: URI.file('/next-project/next.txt'),
 						name: 'next.txt',
@@ -148,7 +151,10 @@ test('ExplorerView opens workspace files on single click', async () => {
 				kind: FileKind.File,
 			}] : [])];
 		},
-		readFile: async (_resource) => {
+		readFile: async resource => {
+			if (resource.path === ignoreFile.path && ignoreContents !== undefined) {
+				return { resource, bytes: new TextEncoder().encode(ignoreContents), revision: '1' };
+			}
 			throw new Error('Explorer must delegate file content resolution to the selected editor');
 		},
 		writeFile: async (resource: URI, bytes: Uint8Array, options: IFileWriteOptions): Promise<IFileWriteResult> => {
@@ -771,6 +777,15 @@ test('ExplorerView opens workspace files on single click', async () => {
 		await waitFor(() => !rowLabels(pane.element).includes('next.txt'));
 		await configurationService.updateValue('files.exclude', {});
 		await waitFor(() => rowLabels(pane.element).includes('next.txt'));
+		ignoreContents = '*.txt';
+		await configurationService.updateValue('explorer.excludeGitIgnore', true);
+		await waitFor(() => rowLabels(pane.element).includes('.gitignore') && !rowLabels(pane.element).includes('next.txt'));
+		ignoreContents = 'unknown';
+		fileChanges.fire({ resources: [ignoreFile] });
+		await waitFor(() => rowLabels(pane.element).includes('next.txt') && !rowLabels(pane.element).includes('unknown'));
+		ignoreContents = undefined;
+		fileChanges.fire({ resources: [ignoreFile] });
+		await waitFor(() => !rowLabels(pane.element).includes('.gitignore') && rowLabels(pane.element).includes('unknown'));
 	} finally {
 		browser.window.close();
 		for (const name of installedGlobals) {

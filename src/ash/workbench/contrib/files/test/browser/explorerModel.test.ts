@@ -31,6 +31,7 @@ test('Explorer hides default metadata entries at every depth and honors user ove
 	const directories = ['.git', '.svn', '.hg', '.jj', '.vscode', 'src'];
 	const names = [...directories, '.DS_Store', 'Thumbs.db', '.gitignore', 'README.md'];
 	const files = {
+		hasProvider: () => false,
 		readDirectory: async (resource: URI) => names.map(name => ({
 			resource: URI.joinPath(resource, name),
 			name,
@@ -62,6 +63,7 @@ test('Explorer applies exclusion conditions before nesting and reorders files wh
 	configuration.getValue = ((section?: string) => section ? getValue(section) : getValue()) as typeof configuration.getValue;
 	const entries = ['.git', 'folder', 'file10.ts', 'file2.ts', 'file2.js', 'file3.js', 'Upper.ts', 'lower.ts'].map(name => ({ resource: URI.joinPath(root, name), name, kind: name === '.git' || name === 'folder' ? FileKind.Directory : FileKind.File }));
 	const files = {
+		hasProvider: () => false,
 		readDirectory: async () => entries,
 		stat: async (resource: URI) => ({ resource, modifiedAtMillis: resource.path.includes('file2.ts') ? 20 : 10 }),
 	} as unknown as IFileService;
@@ -95,7 +97,7 @@ test('Explorer preserves filename ties and configured case groups when loading d
 		name,
 		kind: name === 'folder' ? FileKind.Directory : FileKind.File,
 	}));
-	const files = { readDirectory: async () => entries } as unknown as IFileService;
+	const files = { hasProvider: () => false, readDirectory: async () => entries } as unknown as IFileService;
 	using source = new ExplorerDataSource(new FileSorter(configuration), files, configuration, workspace);
 	const input = new ExplorerItem(root, 'project', FileKind.Directory);
 	const names = async () => (await source.getChildren(input)).map(item => item.name);
@@ -121,7 +123,7 @@ test('Explorer model groups generated files and keeps directories as separate ro
 		{ resource: URI.file('C:\\project\\link.js'), name: 'link.js', kind: FileKind.SymbolicLink },
 		{ resource: URI.file('C:\\project\\unknown.pipe'), name: 'unknown.pipe', kind: FileKind.Other },
 	];
-	const files = { readDirectory: async () => entries } as unknown as IFileService;
+	const files = { hasProvider: () => false, readDirectory: async () => entries } as unknown as IFileService;
 	const registry = new ConfigurationRegistry();
 	registry.registerConfiguration({ key: ExplorerFileNestingSettingId.Enabled, defaultValue: false, parse: value => Boolean(value) });
 	registry.registerConfiguration({ key: ExplorerFileNestingSettingId.Patterns, defaultValue: {}, parse: value => value as Record<string, string> });

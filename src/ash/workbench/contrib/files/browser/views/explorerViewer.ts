@@ -1,3 +1,4 @@
+import ignore from 'ignore';
 import { InputBox } from '../../../../../base/browser/ui/inputbox/inputbox.js';
 import { DataTransfers } from '../../../../../base/browser/dnd.js';
 import { UriList } from '../../../../../base/common/dataTransfer.js';
@@ -6,7 +7,7 @@ import { Schemas } from '../../../../../base/common/network.js';
 import { CodeDataTransfers } from '../../../../../platform/dnd/browser/dnd.js';
 import { isMacintosh } from '../../../../../base/common/platform.js';
 import { compareFileNames, compareFileNamesUnicode } from '../../../../../base/common/comparers.js';
-import { basename, dirname, extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
+import { basename, dirname, extUri, extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { IPathService } from '../../../../../platform/path/common/pathService.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
@@ -19,7 +20,7 @@ import type { WorkbenchCompressibleAsyncDataTree } from '../../../../../platform
 import { addDisposableListener, h, stopEvent } from '../../../../../base/browser/dom.js';
 import { AbstractDisposable, Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../nls.js';
-import { FileKind, FileNotFoundError, FileSystemProviderCapabilities, IFileService } from '../../../../../platform/files/common/files.js';
+import { FileKind, FileNotFoundError, FileSystemProviderCapabilities, type IFileEntry, IFileService } from '../../../../../platform/files/common/files.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IHoverService } from '../../../../../platform/hover/browser/hoverService.js';
 import { ILabelService } from '../../../../../platform/label/common/label.js';
@@ -34,10 +35,10 @@ import { ExplorerItem } from '../../common/explorerModel.js';
 import { ExplorerFileNestingSettingId, ExplorerFileNestingTrie } from '../../common/explorerFileNestingTrie.js';
 import { provideDecorations } from './explorerDecorationsProvider.js';
 import { explorerFileContribRegistry } from '../explorerFileContrib.js';
-import { copyFileWithProgress, importLocalFile } from '../fileImportExport.js';
-import type { IExpression } from '../../../../../base/common/glob.js';
+import { availablePasteTarget, copyFileWithProgress, importLocalFile, resolveFolderConflicts } from '../fileImportExport.js';
+import { parseExcludeExpression, type IExpression, type IParsedExcludeExpression } from '../../../../../base/common/glob.js';
+import { ResourceMap } from '../../../../../base/common/map.js';
 import { SortOrder, LexicographicOptions } from '../../common/files.js';
-import { ResourceGlobMatcher } from '../../../../common/resources.js';
 
 /** Finds workspace names using the tree's cache without changing folder expansion. */
 export class ExplorerFindProvider extends Disposable {
@@ -182,17 +183,109 @@ function extension(name: string): string {
 	return dot > 0 ? name.slice(dot + 1) : '';
 }
 
+/** One workspace root owns its glob rules and the ignore files encountered below it. */
+export class FilesFilter extends Disposable {
+	private readonly excludes: IParsedExcludeExpression;
+	private readonly absolute: boolean;
+	private readonly ignoreFiles = new ResourceMap<Promise<ignore.Ignore | undefined>>();
+	private readonly excludedParents = new Set<string>();
+	private readonly useIgnoreFiles: boolean;
+
+	constructor(
+		private readonly root: URI,
+		readonly ignoreCase: boolean,
+		private readonly files: IFileService,
+		configuration: IConfigurationService,
+	) {
+		super();
+		const expression = configuration.getValue<IExpression>('files.exclude', { resource: root }) ?? {};
+		this.excludes = parseExcludeExpression(expression, { ignoreCase });
+		this.absolute = Object.keys(expression).some(pattern => /^(?:[\\/]|[a-z]:[\\/])/i.test(pattern));
+		this.useIgnoreFiles = configuration.getValue<boolean>('explorer.excludeGitIgnore', { resource: root });
+		if (this.useIgnoreFiles) {
+			this._register(files.onDidChangeFiles(event => {
+				for (const resource of this.ignoreFiles.keys()) {
+					if (event.contains(resource)) this.ignoreFiles.delete(resource);
+				}
+			}));
+		}
+	}
+
+	private async readIgnoreFile(resource: URI): Promise<ignore.Ignore | undefined> {
+		try {
+			const { content } = await this.files.readFile(resource);
+			return ignore({ ignoreCase: this.ignoreCase }).add(content);
+		} catch (error) {
+			// A missing or unreadable ignore file must not hide the directory itself.
+			if (!(error instanceof FileNotFoundError)) console.warn('Could not load Explorer ignore rules', error);
+			return undefined;
+		}
+	}
+
+	private async rulesFor(directory: URI, entries: readonly IFileEntry[]) {
+		const rules: Promise<{ start: number; matcher: ignore.Ignore | undefined; }>[] = [];
+		for (let folder = directory; ; folder = dirname(folder)) {
+			const resource = folder.joinPathSegment('.gitignore');
+			let pending = this.ignoreFiles.get(resource);
+			if (!pending) {
+				const missing = extUri.isEqual(folder, directory) && !entries.some(entry => entry.kind === FileKind.File &&
+					(this.ignoreCase ? entry.name.toLowerCase() : entry.name) === '.gitignore');
+				pending = missing ? Promise.resolve(undefined) : this.readIgnoreFile(resource);
+				this.ignoreFiles.set(resource, pending);
+			}
+			const start = folder.path.replace(/\/$/, '').length + 1;
+			rules.push(pending.then(matcher => ({ start, matcher })));
+			if (folder.path.length <= this.root.path.length) break;
+		}
+		return Promise.all(rules);
+	}
+
+	async filter(parent: ExplorerItem, entries: readonly IFileEntry[]): Promise<ExplorerItem[]> {
+		const rules = this.useIgnoreFiles ? await this.rulesFor(parent.resource, entries) : [];
+		const normalize = (name: string) => this.ignoreCase ? name.toLowerCase() : name;
+		const siblings = new Set(entries.map(entry => normalize(entry.name)));
+		const hasSibling = (name: string) => siblings.has(normalize(name));
+		const result: ExplorerItem[] = [];
+		const start = this.root.path.replace(/\/$/, '').length + 1;
+		const parentExcluded = this.excludedParents.has(parent.resource.path.slice(start));
+		const ignored = (entry: IFileEntry) => {
+			for (const rule of rules) {
+				const match = rule.matcher?.test(entry.resource.path.slice(rule.start) + (entry.kind === FileKind.Directory ? '/' : ''));
+				if (match?.ignored || match?.unignored) return match.ignored;
+			}
+			return false;
+		};
+		for (const entry of entries) {
+			const relative = entry.resource.path.slice(start);
+			const directory = entry.kind === FileKind.Directory;
+			const hidden = !this.excludes.isExcepted(relative) && (
+				parentExcluded || this.excludes.matchesExclude(relative, entry.name, hasSibling) !== null ||
+				this.absolute && this.excludes.matchesExclude(entry.resource.fsPath, entry.name, hasSibling) !== null || ignored(entry)
+			);
+			if (hidden && !(directory && this.excludes.couldExceptionMatchBeneath(relative))) continue;
+			if (hidden) this.excludedParents.add(relative);
+			else if (directory) this.excludedParents.delete(relative);
+			result.push(ExplorerItem.fromFileEntry(entry));
+		}
+		return result;
+	}
+}
+
 export class ExplorerDataSource extends Disposable {
-	private readonly excludes: ResourceGlobMatcher;
+	private readonly filters = this._register(new DisposableMap<string, FilesFilter>());
 
 	constructor(
 		private readonly sorter: FileSorter,
 		@IFileService private readonly fileService: IFileService,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
-		@IWorkspaceContextService workspaceContextService: IWorkspaceContextService,
+		@IWorkspaceContextService private readonly workspaceContextService: IWorkspaceContextService,
 	) {
 		super();
-		this.excludes = this._register(new ResourceGlobMatcher(folder => configurationService.getValue<IExpression>('files.exclude', { resource: folder }), event => event.affectsConfiguration('files.exclude'), workspaceContextService, configurationService));
+		const reset = () => this.filters.clearAndDisposeAll();
+		this._register(workspaceContextService.onDidChangeWorkspace(reset));
+		this._register(configurationService.onDidChangeConfiguration(event => {
+			if (event.affectsConfiguration('files.exclude') || event.affectsConfiguration('explorer.excludeGitIgnore')) reset();
+		}));
 	}
 
 	public hasChildren(item: ExplorerItem): boolean {
@@ -203,9 +296,15 @@ export class ExplorerDataSource extends Disposable {
 		if (item.children) {
 			return item.children;
 		}
+		const root = this.workspaceContextService.getWorkspaceFolder(item.resource)?.uri ?? item.resource;
+		const ignoreCase = this.fileService.hasProvider(root) && !this.fileService.hasCapability(root, FileSystemProviderCapabilities.PathCaseSensitive);
+		const key = extUri.getComparisonKey(root);
+		let filter = this.filters.get(key);
+		if (!filter || filter.ignoreCase !== ignoreCase) {
+			filter = this.filters.set(key, new FilesFilter(root, ignoreCase, this.fileService, this.configurationService));
+		}
 		const raw = await this.fileService.readDirectory(item.resource);
-		const siblings = new Set(raw.map(entry => entry.name));
-		let entries = raw.filter(entry => !this.excludes.matches(entry.resource, name => siblings.has(name))).map(ExplorerItem.fromFileEntry);
+		let entries = await filter.filter(item, raw);
 		if (this.configurationService.getValue<SortOrder>('explorer.sortOrder') === SortOrder.Modified) {
 			entries = await Promise.all(entries.map(async entry => {
 				const stat = await this.fileService.stat(entry.resource);
@@ -407,7 +506,11 @@ export class FileDragAndDrop extends AbstractDisposable implements TreeDragAndDr
 		for (const item of items) {
 			if (this.isDisposed || workspaceId !== this.workspace.getWorkspace().id) return;
 			if (!await this.paths.hasValidBasename(directory, item.name)) throw new Error(localize('files.invalidDropName', 'Invalid file name: {0}', item.name));
-			const target = await this.copyTarget(directory, item.name, copy);
+		}
+		const remaining = await resolveFolderConflicts(this.instantiationService, this.files, items, directory, copy, transfer.token);
+		if (!remaining) return;
+		for (const item of remaining) {
+			const target = copy ? await availablePasteTarget(this.files, directory, item.name) : directory.joinPathSegment(item.name);
 			if (this.isDisposed || workspaceId !== this.workspace.getWorkspace().id) return;
 			if (!copy) await this.workingCopyFiles.move(item.resource, target);
 			else if (item.kind !== FileKind.File) await this.files.copy(item.resource, target);
@@ -416,24 +519,10 @@ export class FileDragAndDrop extends AbstractDisposable implements TreeDragAndDr
 		for (const file of data.files) {
 			if (this.isDisposed || workspaceId !== this.workspace.getWorkspace().id) return;
 			if (!await this.paths.hasValidBasename(directory, file.name)) throw new Error(localize('files.invalidDropName', 'Invalid file name: {0}', file.name));
-			const target = await this.copyTarget(directory, file.name, true);
+			const target = await availablePasteTarget(this.files, directory, file.name);
 			if (this.isDisposed || workspaceId !== this.workspace.getWorkspace().id) return;
 			if (!await importLocalFile(this.files, this.progress, target, file, transfer.token)) return;
 		}
 		status(localize('accessibility.explorerDropComplete', 'Finished transferring files.'));
-	}
-
-	private async copyTarget(directory: URI, name: string, copy: boolean): Promise<URI> {
-		const target = directory.joinPathSegment(name);
-		if (!copy) return target;
-		const dot = name.lastIndexOf('.');
-		const stem = dot > 0 ? name.slice(0, dot) : name;
-		const extension = dot > 0 ? name.slice(dot) : '';
-		for (let index = 0; index < 10000; index++) {
-			const candidate = index === 0 ? target : directory.joinPathSegment(`${stem} copy${index === 1 ? '' : ` ${index}`}${extension}`);
-			try { await this.files.stat(candidate); }
-			catch (error) { if (error instanceof FileNotFoundError) return candidate; throw error; }
-		}
-		throw new Error(localize('files.pasteNoName', 'Could not find an available file name.'));
 	}
 }

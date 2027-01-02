@@ -22,7 +22,8 @@ import { ExplorerItem } from '../../common/explorerModel.js';
 import { ExplorerFileNestingSettingId } from '../../common/explorerFileNestingTrie.js';
 import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import { ExplorerDataSource, ExplorerFindProvider, FileDragAndDrop, FileSorter, FilesRenderer } from './explorerViewer.js';
-import { dirname, extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
+import { basename, dirname, extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
+import { Event } from '../../../../../base/common/event.js';
 import { IExplorerService, type IExplorerView } from '../files.js';
 import { ExplorerFocusedContext } from '../files.js';
 import { IContextKeyService, type IScopedContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
@@ -265,7 +266,7 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 		this._register(configurationService.onDidChangeConfiguration(event => {
 			if (event.affectsConfiguration(AccessibilityVerbositySettingId.Explorer)) updateAriaLabel();
 			if (event.affectsConfiguration('explorer.compactFolders')) this.tree.updateOptions({ compressionEnabled: configurationService.getValue<boolean>('explorer.compactFolders') });
-			if (event.affectsConfiguration('explorer.compactFolders') || event.affectsConfiguration('files.exclude') || event.affectsConfiguration('explorer.sortOrder') || event.affectsConfiguration('explorer.sortOrderLexicographicOptions') || event.affectsConfiguration('explorer.sortOrderReverse') || event.affectsConfiguration('explorer.decorations') || event.affectsConfiguration(ExplorerFileNestingSettingId.Enabled) || event.affectsConfiguration(ExplorerFileNestingSettingId.Patterns)) {
+			if (event.affectsConfiguration('explorer.compactFolders') || event.affectsConfiguration('files.exclude') || event.affectsConfiguration('explorer.excludeGitIgnore') || event.affectsConfiguration('explorer.sortOrder') || event.affectsConfiguration('explorer.sortOrderLexicographicOptions') || event.affectsConfiguration('explorer.sortOrderReverse') || event.affectsConfiguration('explorer.decorations') || event.affectsConfiguration(ExplorerFileNestingSettingId.Enabled) || event.affectsConfiguration(ExplorerFileNestingSettingId.Patterns)) {
 				const roots = this.root?.children ?? (this.root ? [this.root] : []);
 				for (const root of roots) void this.refreshRoot(root);
 			}
@@ -300,6 +301,12 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 		this._register(explorerFileContribRegistry.onDidRegisterDescriptor(() => {
 			const roots = this.root?.children ?? (this.root ? [this.root] : []);
 			for (const root of roots) void this.refreshRoot(root);
+		}));
+		this._register(Event.any(fileService.onDidChangeFileSystemProviderCapabilities, fileService.onDidChangeFileSystemProviderRegistrations)(({ scheme }) => {
+			const roots = this.root?.children ?? (this.root ? [this.root] : []);
+			for (const root of roots) {
+				if (root.resource.scheme === scheme) void this.refreshRoot(root);
+			}
 		}));
 		this._register(explorerService.onDidChangeRoot(() => { this.initialization = this.initialize(); }));
 		this._register(explorerService.onDidChangeResources(resources => {
@@ -649,10 +656,11 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 			for (const resource of changed) {
 				const key = extUriBiasedIgnorePathCase.getComparisonKey(resource);
 				const item = items.get(key);
+				const rulesChanged = basename(resource) === '.gitignore' && this.configurationService.getValue<boolean>('explorer.excludeGitIgnore', { resource: root.resource });
 				// Watcher paths are coarse hints. Verify the existing entry before treating a change as content-only.
 				// Exact spelling matters for case-only renames; the tree currently sorts by name, not metadata.
 				// Bursts reconcile each affected directory once instead of sending one stat per changed file.
-				if (this.configurationService.getValue<string>('explorer.sortOrder') !== 'modified' && changed.length === 1 && item?.kind === FileKind.File && item.resource.path === resource.path) {
+				if (!rulesChanged && this.configurationService.getValue<string>('explorer.sortOrder') !== 'modified' && changed.length === 1 && item?.kind === FileKind.File && item.resource.path === resource.path) {
 					try {
 						const stat = await this.fileService.stat(resource);
 						if (stat.kind === FileKind.File) continue;
@@ -672,7 +680,7 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 				}
 				if (directory) {
 					const directoryKey = extUriBiasedIgnorePathCase.getComparisonKey(directory.resource);
-					if (!targets.has(directoryKey)) targets.set(directoryKey, { item: directory, recursive: false });
+					if (rulesChanged || !targets.has(directoryKey)) targets.set(directoryKey, { item: directory, recursive: rulesChanged });
 				}
 				if (item?.kind === FileKind.Directory) targets.set(key, { item, recursive: true });
 			}

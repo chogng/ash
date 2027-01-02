@@ -1,8 +1,33 @@
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
-import { match, parse } from '../../common/glob.js';
+import { match, parse, parseExcludeExpression } from '../../common/glob.js';
 
 suite('Configured path globs', () => {
+	test('only enabled relative exceptions override excludes, including sibling rules', () => {
+		const rules = parseExcludeExpression({
+			'!keep.js': true, '*.js': { when: '$(basename).ts' }, '!drop.js': false, '!/absolute.js': true, '!': true, '{!}notes': true,
+		});
+		assert.deepEqual(rules.exceptions, ['keep.js']);
+		assert.equal(rules.matches('keep.js', undefined, () => true), null);
+		assert.equal(rules.matches('drop.js', undefined, () => true), '*.js');
+		assert.equal(rules.matches('!notes'), '{!}notes');
+		assert.equal(parse('!notes')('!notes'), true);
+	});
+
+	test('wildcards traverse only possible exception paths and skip unnamed version control folders', () => {
+		const rules = parseExcludeExpression({ '**': true, '!src/{one,two}/**/Keep': true }, { ignoreCase: true });
+		assert.equal(rules.couldExceptionMatchBeneath('src/ONE/lib'), true);
+		assert.equal(rules.couldExceptionMatchBeneath('src/three'), false);
+		assert.equal(rules.couldExceptionMatchBeneath('src/one/.git'), false);
+		assert.equal(rules.isExcepted('src/two/a/b/keep/foo'), true);
+		assert.equal(rules.isExcepted('src/one/.git/keep'), false);
+		const branches = parseExcludeExpression({ '!{lib/js,lib/ts,docs}/entry': true });
+		assert.equal(branches.couldExceptionMatchBeneath('lib'), true);
+		assert.equal(branches.couldExceptionMatchBeneath('lib/js'), true);
+		assert.equal(branches.couldExceptionMatchBeneath('lib/private'), false);
+		assert.equal(parse({ base: '/Root', pattern: '*.TS' }, { ignoreCase: true })('/root/main.ts'), true);
+	});
+
 	test('matches zero or more directories, alternatives and character classes', () => {
 		assert.deepEqual([
 			match('**/*.ts', 'main.ts'),
