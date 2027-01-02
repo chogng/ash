@@ -13,7 +13,15 @@
 .ash-code-editor-groups
 	.ash-desktop-auxiliarybar.has-docked-title
 	> .ash-workbench-part-title {
-	border-bottom: var(--ash-strokeThickness) solid var(--ash-border);
+	--ash-pane-titleHeight: calc(
+		var(--ash-toolbar-actionSize) + 2 * var(--ash-spacing-size80)
+	);
+	box-sizing: content-box;
+	border-block-end: var(--ash-strokeThickness) solid var(--ash-sessions-divider);
+
+	> .ash-pane-composite-title-actions {
+		padding-inline: var(--ash-spacing-size80);
+	}
 }
 
 .ash-floating-details
