@@ -327,7 +327,14 @@ export class TabList<T> extends Disposable {
 	updateTabState(id: string, value: T, state: string | undefined, ariaLabel: string): void {
 		const action = this.actions.get(id);
 		if (!action || (action.tab.value === value && action.tab.state === state && action.tab.ariaLabel === ariaLabel)) return;
-		action.tab = { ...action.tab, value, state, ariaLabel };
+		this.updateTabPresentation(id, { value, state, ariaLabel });
+	}
+
+	/** Refresh fixed-size indicators and action slots without changing order, selection or focus. */
+	protected updateTabPresentation(id: string, changes: Partial<Pick<TabListItem<T>, 'value' | 'state' | 'ariaLabel' | 'ariaDescription' | 'icon' | 'actions'>>): void {
+		const action = this.actions.get(id);
+		if (!action) return;
+		action.tab = { ...action.tab, ...changes };
 		this.views.get(id)!.update();
 	}
 

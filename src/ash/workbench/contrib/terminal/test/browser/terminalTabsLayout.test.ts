@@ -21,11 +21,14 @@ import { MenuService } from '../../../../../platform/actions/common/menuService.
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { CommandService } from '../../../../services/commands/common/commandService.js';
 import { ITerminalService, ITerminalGroupService, type ITerminalInstance } from '../../browser/terminal.js';
+import { TerminalStatusList } from '../../browser/terminalStatusList.js';
+import Severity from '../../../../../base/common/severity.js';
+import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { TerminalGroupService } from '../../browser/terminalGroupService.js';
 import { TerminalGroup } from '../../browser/terminalGroup.js';
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
-import { Disposable } from '../../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { IWorkbenchLayoutService, Position, positionToString } from '../../../../services/layout/browser/layoutService.js';
 
 import assert from 'node:assert/strict';
@@ -161,13 +164,14 @@ suite('Terminal Panel orientation', () => {
 	});
 });
 
-test('Terminal instance list sash resizes the right column within its bounds', () => {
+function setupTerminalTabs(resources: DisposableStore) {
 	const dom = new JSDOM('<!doctype html><body></body>');
+	resources.add(toDisposable(() => dom.window.close()));
 	setIconResolver(dom.window.document, icon => getIconDefinition(icon));
 	const parent = h(dom.window.document, 'main');
-	using changed = new Emitter<void>();
-	using created = new Emitter<ITerminalInstance>();
-	using disposed = new Emitter<ITerminalInstance>();
+	const changed = resources.add(new Emitter<void>());
+	const created = resources.add(new Emitter<ITerminalInstance>());
+	const disposed = resources.add(new Emitter<ITerminalInstance>());
 	const createInstance = (id: string): ITerminalInstance => ({
 		...Disposable.None, id, instanceId: id === 'one' ? 1 : id === 'two' ? 2 : 3, dirId: 'folder', processId: 1, initialCwd: '/folder', title: id,
 		profile: { profileId: 'shell', title: 'Shell', isDefault: true }, state: 'running', exitCode: undefined,
@@ -184,9 +188,9 @@ test('Terminal instance list sash resizes the right column within its bounds', (
 		moveToTerminalView: async () => { throw new Error('Unexpected panel move'); },
 		relaunchTerminal: async () => { }, setActiveInstance() { }, moveTerminal() { }, whenConnected: Promise.resolve(), importTerminalState: async () => { throw new Error('Transfer is not used in this fixture'); }, shouldConfirmTerminalClose: async () => false, confirmTerminalClose: async () => true, safeDisposeTerminal: async () => { }, closeTerminal: async () => { },
 	};
-	using services = new InstantiationService();
-	using context = new ContextKeyService();
-	using commands = new CommandService(services);
+	const services = resources.add(new InstantiationService());
+	const context = resources.add(new ContextKeyService());
+	const commands = resources.add(new CommandService(services));
 	services.registerInstance(ITerminalService, terminals);
 	services.registerSingleton(IWorkspaceContextService, () => new TestWorkspaceService({ id: 'terminal-tabs-test', folders: [] }));
 	services.registerSingleton(IEnvironmentVariableService, () => services.createInstance(EnvironmentVariableService));
@@ -199,24 +203,98 @@ test('Terminal instance list sash resizes the right column within its bounds', (
 		onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { },
 	});
 	registerTestComponentServices(services, dom.window.document);
-	using hoverConfiguration = new TestConfigurationService();
+	const hoverConfiguration = resources.add(new TestConfigurationService());
 	services.registerInstance(IConfigurationService, hoverConfiguration);
-	using hoverContext = new ContextViewService(dom.window.document.body);
-	using hoverService = new HoverService(hoverConfiguration, hoverContext, services.get(IContextMenuService));
+	const hoverContext = resources.add(new ContextViewService(dom.window.document.body));
+	const hoverService = resources.add(new HoverService(hoverConfiguration, hoverContext, services.get(IContextMenuService)));
 	services.registerInstance(IHoverService, hoverService);
 	services.registerInstance(IViewsService, { openView: async () => null } as unknown as IViewsService);
-	using positionChanged = new Emitter<string>();
-	let panelPosition = Position.BOTTOM;
+	const positionChanged = resources.add(new Emitter<string>());
+	const panel = { position: Position.BOTTOM };
 	services.registerInstance(IWorkbenchLayoutService, {
-		getPanelPosition: () => panelPosition, onDidChangePanelPosition: positionChanged.event,
+		getPanelPosition: () => panel.position, onDidChangePanelPosition: positionChanged.event,
 	} as unknown as IWorkbenchLayoutService);
-	using groups = services.createInstance(TerminalGroupService);
+	const groups = resources.add(services.createInstance(TerminalGroupService));
 	services.registerInstance(ITerminalGroupService, groups);
 	services.get(IStorageService).store('tabs-list-width-horizontal', 120, StorageScope.WORKSPACE, StorageTarget.MACHINE);
-	using layout = services.createInstance(TerminalTabbedView, parent);
+	const layout = resources.add(services.createInstance(TerminalTabbedView, parent));
 	const tabs = layout.element.querySelector<HTMLElement>('.ash-terminal-tabs')!;
 	dom.window.document.body.append(layout.element);
 	layout.layout(1_000, 200);
+	return { dom, parent, services, groups, instances, created, disposed, changed, createInstance, layout, tabs, panel, positionChanged };
+}
+
+test('terminal state and status update only the affected row and preserve split context', () => {
+	using resources = new DisposableStore();
+	const { dom, groups, instances, created, disposed, createInstance, tabs } = setupTerminalTabs(resources);
+	using stateChanged = new Emitter<ITerminalInstance['state']>();
+	using statusList = new TerminalStatusList();
+	let state: ITerminalInstance['state'] = 'running';
+	const third = { ...createInstance('three'), get state() { return state; }, onDidChangeState: stateChanged.event, statusList };
+	instances.push(third);
+	created.fire(third);
+	groups.joinInstances([instances[0]!, third]);
+	const tab = tabs.querySelector<HTMLElement>('#three-tab')!;
+	const split = (id: string) => tabs.querySelector<HTMLButtonElement>(`[data-action-id="${id}"] [data-action-id="workbench.action.terminal.split"] button`)!;
+	const sibling = split('one');
+	const original = split('three');
+	sibling.focus();
+	assert.equal(tab.getAttribute('aria-description'), 'Split 2 of 2 in terminal group 1');
+	assert.equal(original.disabled, false);
+	statusList.add({ id: 'connection', severity: Severity.Error, icon: Lxicon.debugDisconnect, tooltip: 'Disconnected' });
+	assert.ok(tab.querySelector('.ash-icon-debug-disconnect'));
+	assert.equal(tab.getAttribute('aria-description'), 'Split 2 of 2 in terminal group 1, Disconnected');
+	assert.equal(split('three'), original, 'A status icon does not replace the split action');
+	state = 'disconnected';
+	stateChanged.fire(state);
+	assert.equal(tab.closest<HTMLElement>('.ash-tab')?.dataset.state, 'disconnected');
+	assert.equal(split('three').disabled, true);
+	assert.equal(split('one'), sibling);
+	assert.equal(dom.window.document.activeElement, sibling);
+	groups.unsplitInstance(third);
+	const unsplit = tabs.querySelector<HTMLElement>('#three-tab')!;
+	assert.equal(unsplit.getAttribute('aria-description'), 'Disconnected');
+	statusList.remove('connection');
+	assert.equal(unsplit.hasAttribute('aria-description'), false);
+	assert.equal(unsplit.querySelector('.ash-icon-debug-disconnect'), null);
+	state = 'running';
+	stateChanged.fire(state);
+	assert.equal(split('three').disabled, false);
+	instances.pop();
+	disposed.fire(third);
+	assert.equal(unsplit.isConnected, false);
+	assert.equal(stateChanged.hasListeners(), false);
+});
+
+test('a terminal added during pointer activation mounts with its latest state and status', async () => {
+	using resources = new DisposableStore();
+	const { dom, tabs, instances, createInstance, created } = setupTerminalTabs(resources);
+	const first = tabs.querySelector<HTMLElement>('#one-tab')!;
+	const pointer = (type: string) => {
+		const event = new dom.window.MouseEvent(type, { bubbles: true, button: 0 });
+		Object.defineProperties(event, { isPrimary: { value: true }, pointerId: { value: 1 } });
+		return event;
+	};
+	first.dispatchEvent(pointer('pointerdown'));
+	const statusList = resources.add(new TerminalStatusList());
+	const third = { ...createInstance('three'), statusList };
+	instances.push(third);
+	created.fire(third);
+	assert.equal(tabs.querySelector('#three-tab'), null);
+	third.state = 'disconnected';
+	statusList.add({ id: 'connection', severity: Severity.Error, icon: Lxicon.debugDisconnect, tooltip: 'Disconnected' });
+	first.dispatchEvent(pointer('pointercancel'));
+	await Promise.resolve();
+	const tab = tabs.querySelector<HTMLElement>('#three-tab')!;
+	assert.equal(tab.closest<HTMLElement>('.ash-tab')?.dataset.state, 'disconnected');
+	assert.equal(tab.getAttribute('aria-description'), 'Disconnected');
+	assert.ok(tab.querySelector('.ash-icon-debug-disconnect'));
+	assert.equal(tab.closest('.ash-tab')?.querySelector<HTMLButtonElement>('[data-action-id="workbench.action.terminal.split"] button')?.disabled, true);
+});
+
+test('Terminal instance list sash resizes the right column within its bounds', () => {
+	using resources = new DisposableStore();
+	const { dom, parent, services, groups, instances, created, disposed, changed, createInstance, layout, tabs, panel, positionChanged } = setupTerminalTabs(resources);
 	const panes = layout.element.querySelectorAll<HTMLElement>(':scope > .ash-split-view-pane');
 	const sash = layout.element.querySelector<HTMLElement>(':scope > .ash-sash');
 	assert.equal(panes.length, 2);
@@ -275,10 +353,10 @@ test('Terminal instance list sash resizes the right column within its bounds', (
 	group.setVisible(true);
 	group.layout(500, 800);
 	group.resizePanes([2, 1, 1]);
-	const paneSizes = () => [...layout.element.querySelectorAll<HTMLElement>('.ash-terminal-group > .ash-split-view-pane')].map(pane => panelPosition === Position.BOTTOM || panelPosition === Position.TOP ? Number.parseFloat(pane.style.width) : Number.parseFloat(pane.style.height));
+	const paneSizes = () => [...layout.element.querySelectorAll<HTMLElement>('.ash-terminal-group > .ash-split-view-pane')].map(pane => panel.position === Position.BOTTOM || panel.position === Position.TOP ? Number.parseFloat(pane.style.width) : Number.parseFloat(pane.style.height));
 	const relativeSizes = group.getLayoutInfo(true).terminals.map(terminal => terminal.relativeSize);
 	for (const position of [Position.LEFT, Position.RIGHT, Position.TOP, Position.BOTTOM]) {
-		panelPosition = position;
+		panel.position = position;
 		positionChanged.fire(positionToString(position));
 		// Enough height permits unequal vertical panes and demonstrates the axis follows position.
 		group.layout(500, 800);
@@ -332,10 +410,7 @@ test('Terminal instance list sash resizes the right column within its bounds', (
 		invalid.layout(1_000, 200);
 		assert.equal(invalid.element.querySelectorAll<HTMLElement>(':scope > .ash-split-view-pane')[1]?.style.width, '120px');
 	}
-
-	dom.window.close();
 });
-
 
 suite('Terminal screen resize lifecycle', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();

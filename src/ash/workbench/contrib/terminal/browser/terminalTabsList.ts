@@ -1,8 +1,8 @@
-import { addDisposableListener } from '../../../../base/browser/dom.js';
+import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { TabList, type TabListDropPosition } from '../../../../base/browser/ui/tablist/tabList.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { IconLabel } from '../../../../base/browser/ui/iconlabel/iconlabel.js';
-import { DisposableMap, DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { killTerminalIcon } from './terminalIcons.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { TerminalInstanceHover } from './terminalTooltip.js';
@@ -17,7 +17,7 @@ import { TerminalActiveInstanceStateContext, TerminalContextKeys } from '../comm
 import { ITerminalService, ITerminalGroupService, TerminalDataTransfers, type ITerminalInstance } from './terminal.js';
 import { InstanceContext, openContextMenu } from './terminalContextMenu.js';
 import { terminalProfileIcon } from './terminalIcon.js';
-import { TerminalCommandId } from '../common/terminal.js';
+import { TerminalCommandId, type ITerminalStatus } from '../common/terminal.js';
 
 export const enum TerminalTabsListSizes {
 	NarrowViewWidth = 46,
@@ -27,12 +27,16 @@ export const enum TerminalTabsListSizes {
 	MaximumWidth = 500,
 }
 
+interface TerminalTabRow {
+	readonly hover: TerminalInstanceHover;
+	readonly branch: HTMLElement;
+	readonly label: IconLabel;
+	splitDescription: string | undefined;
+}
+
 /** Owns terminal row identity, input and rendering; geometry belongs to the tabbed view. */
 export class TerminalTabList extends TabList<ITerminalInstance> {
-	private readonly instanceListeners = this._register(new DisposableMap<ITerminalInstance, IDisposable>());
-	private readonly labels = new Map<ITerminalInstance, IconLabel>();
-	private readonly branches = new Map<ITerminalInstance, HTMLElement>();
-	private readonly hovers = new Map<ITerminalInstance, TerminalInstanceHover>();
+	private readonly rows = new Map<ITerminalInstance, TerminalTabRow>();
 	private readonly focused = this._register(new Emitter<void>());
 	public readonly onDidFocusInstance = this.focused.event;
 	private draggedTerminal: ITerminalInstance | undefined;
@@ -126,73 +130,87 @@ export class TerminalTabList extends TabList<ITerminalInstance> {
 	}
 
 	public refresh(): void {
-		for (const instance of this.instanceListeners.keys()) {
-			if (!this.terminals.instances.includes(instance)) this.instanceListeners.deleteAndDispose(instance);
-		}
-		for (const instance of this.terminals.instances) {
-			if (!this.instanceListeners.has(instance)) {
-				const lifetime = new DisposableStore();
-				lifetime.add(instance.onDidChangeState(() => this.refresh()));
-				if (instance.statusList) lifetime.add(instance.statusList.onDidChangePrimaryStatus(() => this.refresh()));
-				this.instanceListeners.set(instance, lifetime);
-			}
-		}
 		// Group membership owns adjacency and pane order; the process list alone can interleave groups.
 		const positions = new Map(this.terminals.instances.map((instance, index) => [instance, index]));
-		const firstPosition = (group: typeof this.groups.groups[number]): number =>
-			Math.min(...group.terminalInstances.map(instance => positions.get(instance) ?? Number.POSITIVE_INFINITY));
-		const orderedGroups = [...this.groups.groups].sort((left, right) => firstPosition(left) - firstPosition(right));
-		// Disposal may notify listeners between group membership and lookup updates.
-		const memberships = new Map(orderedGroups.flatMap(group => group.terminalInstances.map(instance => [instance, group] as const)));
-		const rows = [...memberships.keys()];
-		const active = this.terminals.activeInstance;
-		this.setTabs(rows.map(instance => {
-			const group = memberships.get(instance)!;
-			const status = instance.statusList?.primary;
-			const splitDescription = group.terminalInstances.length > 1
-				? localize('terminal.tabs.splitDescription', 'Split {0} of {1} in terminal group {2}', group.terminalInstances.indexOf(instance) + 1, group.terminalInstances.length, orderedGroups.indexOf(group) + 1)
+		const groups = this.groups.groups.map(group => ({
+			members: group.terminalInstances,
+			position: Math.min(...group.terminalInstances.map(instance => positions.get(instance) ?? Number.POSITIVE_INFINITY)),
+		})).sort((left, right) => left.position - right.position);
+		const tabs = groups.flatMap(({ members }, groupIndex) => members.map((instance, index) => {
+			const splitDescription = members.length > 1
+				? localize('terminal.tabs.splitDescription', 'Split {0} of {1} in terminal group {2}', index + 1, members.length, groupIndex + 1)
 				: undefined;
+			const branch = members.length < 2 ? '' : index === 0 ? '┌' : index === members.length - 1 ? '└' : '├';
 			return {
-				// The row's custom label owns the interactive instance card.
-				id: instance.id, value: instance, label: instance.title, tooltip: '',
-				ariaDescription: [splitDescription, status?.tooltip].filter(Boolean).join(', ') || undefined,
-				icon: status?.icon ?? terminalProfileIcon(instance.profile), state: instance.state, tabId: `${instance.id}-tab`,
-				actions: {
-					ariaLabel: localize('terminal.title.actions', 'Terminal actions'),
-					items: [{
-						id: TerminalCommandId.Split,
-						label: localize('terminal.group.splitMenu', 'Split Terminal'),
-						tooltip: localize('terminal.group.splitMenu', 'Split Terminal'),
-						icon: Lxicon.splitHorizontal,
-						enabled: instance.state === 'running' && !instance.isReadOnly && !instance.shellLaunchConfig?.customPtyImplementation,
-						// Row actions must target their own terminal, even when another pane has focus.
-						run: () => this.commands.executeCommand(TerminalCommandId.Split, new InstanceContext(instance)),
-					}],
-				},
-				renderLabel: (container: HTMLElement) => {
-					const hover = this.instantiation.createInstance(TerminalInstanceHover, container, instance);
-					this.hovers.set(instance, hover);
-					const branch = container.ownerDocument.createElement('span');
-					branch.className = 'ash-terminal-group-branch';
-					branch.setAttribute('aria-hidden', 'true');
-					container.append(branch);
-					this.branches.set(instance, branch);
-					const label = new IconLabel(container, { label: instance.title, icon: status?.icon ?? terminalProfileIcon(instance.profile) });
-					this.labels.set(instance, label);
-					return toDisposable(() => { this.hovers.delete(instance); this.branches.delete(instance); this.labels.delete(instance); label.dispose(); hover.dispose(); });
-				},
+				id: instance.id, value: instance, label: instance.title, tooltip: '', tabId: `${instance.id}-tab`,
+				splitDescription, branch,
+				...this.statusPresentation(instance, splitDescription, instance.statusList?.primary),
+				...this.statePresentation(instance),
+				renderLabel: (container: HTMLElement) => this.renderLabel(container, instance),
 			};
-		}), active && rows.includes(active) ? active.id : undefined);
-		for (const [instance, label] of this.labels) {
-			const statusIcon = instance.statusList?.primary?.icon;
-			label.setLabel(instance.title, undefined, { icon: statusIcon ?? terminalProfileIcon(instance.profile) });
-			label.iconElement.style.color = !statusIcon && instance.profile.color ? `var(${colorCssVariable(instance.profile.color)})` : '';
-			const branch = this.branches.get(instance)!;
-			const members = memberships.get(instance)!.terminalInstances;
-			const index = members.indexOf(instance);
-			branch.hidden = members.length < 2;
-			branch.textContent = members.length < 2 ? '' : index === 0 ? '┌' : index === members.length - 1 ? '└' : '├';
-		}
+		}));
+		const active = this.terminals.activeInstance;
+		this.setTabs(tabs, tabs.find(tab => tab.value === active)?.id, undefined, () => {
+			// A pointer gesture can defer mounting. Apply group metadata and the latest status together.
+			for (const tab of tabs) {
+				const row = this.rows.get(tab.value)!;
+				row.splitDescription = tab.splitDescription;
+				row.branch.hidden = !tab.branch;
+				row.branch.textContent = tab.branch;
+				const status = tab.value.statusList?.primary;
+				this.updateLabel(row.label, tab.value, status);
+				if (tab.status !== status) this.updateTabPresentation(tab.id, this.statusPresentation(tab.value, tab.splitDescription, status));
+				if (tab.state !== tab.value.state) this.updateTabPresentation(tab.id, this.statePresentation(tab.value));
+			}
+		});
+	}
+
+	private renderLabel(container: HTMLElement, instance: ITerminalInstance): IDisposable {
+		const lifetime = new DisposableStore();
+		const hover = lifetime.add(this.instantiation.createInstance(TerminalInstanceHover, container, instance));
+		const branch = h(container.ownerDocument, 'span', { className: 'ash-terminal-group-branch' });
+		branch.setAttribute('aria-hidden', 'true');
+		container.append(branch);
+		const label = lifetime.add(new IconLabel(container, { label: instance.title }));
+		const row: TerminalTabRow = { hover, branch, label, splitDescription: undefined };
+		this.rows.set(instance, row);
+		lifetime.add(toDisposable(() => this.rows.delete(instance)));
+		lifetime.add(instance.onDidChangeState(() => this.updateTabPresentation(instance.id, this.statePresentation(instance))));
+		if (instance.statusList) lifetime.add(instance.statusList.onDidChangePrimaryStatus(status => {
+			this.updateLabel(label, instance, status);
+			this.updateTabPresentation(instance.id, this.statusPresentation(instance, row.splitDescription, status));
+		}));
+		return lifetime;
+	}
+
+	private updateLabel(label: IconLabel, instance: ITerminalInstance, status: ITerminalStatus | undefined): void {
+		const statusIcon = status?.icon;
+		label.setLabel(instance.title, undefined, { icon: statusIcon ?? terminalProfileIcon(instance.profile) });
+		label.iconElement.style.color = !statusIcon && instance.profile.color ? `var(${colorCssVariable(instance.profile.color)})` : '';
+	}
+
+	private statusPresentation(instance: ITerminalInstance, splitDescription: string | undefined, status: ITerminalStatus | undefined) {
+		return {
+			status,
+			icon: status?.icon ?? terminalProfileIcon(instance.profile),
+			ariaDescription: [splitDescription, status?.tooltip].filter(Boolean).join(', ') || undefined,
+		};
+	}
+
+	private statePresentation(instance: ITerminalInstance) {
+		const label = localize('terminal.group.splitMenu', 'Split Terminal');
+		return {
+			state: instance.state,
+			actions: {
+				ariaLabel: localize('terminal.title.actions', 'Terminal actions'),
+				items: [{
+					id: TerminalCommandId.Split, label, tooltip: label, icon: Lxicon.splitHorizontal,
+					enabled: instance.state === 'running' && !instance.isReadOnly && !instance.shellLaunchConfig?.customPtyImplementation,
+					// Row actions must target their own terminal, even when another pane has focus.
+					run: () => this.commands.executeCommand(TerminalCommandId.Split, new InstanceContext(instance)),
+				}],
+			},
+		};
 	}
 
 	public layout(_height?: number, width = this.element.clientWidth): void {
@@ -204,7 +222,7 @@ export class TerminalTabList extends TabList<ITerminalInstance> {
 		const row = this.element.ownerDocument.activeElement?.closest('[role="tab"]');
 		const focused = this.terminals.instances.find(instance => row?.id === `${instance.id}-tab`);
 		const instance = focused ?? this.groups.activeGroup?.activeInstance;
-		if (instance) this.hovers.get(instance)?.focus();
+		if (instance) this.rows.get(instance)?.hover.focus();
 	}
 
 	private async closeTerminal(instance: ITerminalInstance): Promise<void> {
